@@ -204,11 +204,23 @@ function useSheet(initial: DesignMeta) {
   const version = useRef(initial.version);
   const pieces = useRef(initial.pieces ?? "");
   const put = useCallback((d: DesignMeta) => { version.current = d.version; pieces.current = d.pieces ?? ""; setDesign(d); }, []);
+  // One asking at a time, and asked again if something changed meanwhile. A model changing a sheet
+  // quickly had two in flight, and the older answer, landing last, put the board back a version: its
+  // frames then had the old code's pictures and heights until the next change. An answer older than
+  // what the board has (the person's own change can land first) is let go.
+  const asking = useRef(false), askAgain = useRef(false);
   const refresh = useCallback(async () => {
+    if (asking.current) { askAgain.current = true; return; }
+    asking.current = true;
     try {
-      const r = await api.designs.board(initial.id, version.current, pieces.current);
-      if (!("same" in r)) put(r);
-    } catch { /* the next change asks again */ }
+      do {
+        askAgain.current = false;
+        try {
+          const r = await api.designs.board(initial.id, version.current, pieces.current);
+          if (!("same" in r) && r.version >= version.current) put(r);
+        } catch { /* the next change asks again */ }
+      } while (askAgain.current);
+    } finally { asking.current = false; }
   }, [initial.id, put]);
   useEffect(() => {
     let t: ReturnType<typeof setTimeout> | undefined;

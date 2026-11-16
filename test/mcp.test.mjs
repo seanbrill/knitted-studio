@@ -372,6 +372,10 @@ test("a call on a design sheet says which frames it works on, so the board outli
   assert.deepEqual(lastCall().where.frameIds, ids, "the frame copied and its copy");
   await tools.get_design({ designId: d.id });
   assert.equal(lastCall().where.frameIds, undefined, "reading the whole sheet is no frame in particular");
+  // Reading one section is its frames: the board outlines them, and Follow goes there.
+  const s1 = (await tools.get_design({ designId: d.id })).sections[0];
+  await tools.get_design({ designId: d.id, sectionId: s1.id });
+  assert.deepEqual(lastCall().where.frameIds, s1.frames.map((f) => f.id));
   // A frame it adds has its id only once it is made: set_design_frame says it.
   assert.deepEqual(endOf("set_design_frame", { designId: d.id }, { frameId: "f9" }, store).where.frameIds, ["f9"]);
 });

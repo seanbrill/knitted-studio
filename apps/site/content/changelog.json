@@ -1,5 +1,13 @@
 {
   "note": "Newest first. Each version's entry is added when main gives the app that version: what is under next, or else the commits that changed the app (docs/RELEASING.md).",
+  "next": {
+    "title": "A design sheet keeps up with your model",
+    "items": [
+      "Fixed: while your model changed a design sheet quickly, the board could fall back to an earlier version of the sheet and stay there. Zoomed out, its frames then showed old pictures and old sizes, while zoomed in they showed the new design. The board now always ends on the newest version.",
+      "A frame's picture is now only kept by the window when it shows the code it was asked for.",
+      "When your model looks at or reads one section of a sheet, its frames are outlined, and Follow takes you there."
+    ]
+  },
   "entries": [
     {
       "version": "0.1.59",

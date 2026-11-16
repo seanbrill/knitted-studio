@@ -1,5 +1,5 @@
 import { designVersion, getDesignMeta, piecesKey } from "@knitted/core/node";
-import { ok, route, store } from "@/lib/server";
+import { route, store } from "@/lib/server";
 
 export const dynamic = "force-dynamic";
 
@@ -15,6 +15,8 @@ export const GET = route(async (req: Request, { params }: { params: Promise<{ di
   const q = new URL(req.url).searchParams;
   const since = q.get("since"), pieces = q.get("pieces") ?? "";
   const s = store();
-  if (since && Number(since) === designVersion(s, did) && (!pieces || pieces === piecesKey(s, did))) return ok({ same: true });
-  return ok(getDesignMeta(s, did));
+  // Never kept by the window: asked again at the same version, the answer can be another.
+  const fresh = (data: unknown) => Response.json(data, { headers: { "cache-control": "no-store" } });
+  if (since && Number(since) === designVersion(s, did) && (!pieces || pieces === piecesKey(s, did))) return fresh({ same: true });
+  return fresh(getDesignMeta(s, did));
 });

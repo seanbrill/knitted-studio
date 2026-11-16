@@ -122,6 +122,42 @@ test("the model designs a page while the board is open, and sees it", async () =
   await page.getByRole("button", { name: /^Zoom: fit to screen/ }).waitFor();
 });
 
+test("a model's quick changes leave the board on the newest: an older answer that lands late does not put it back", async () => {
+  await page.goto(`${studio.url}/projects/${projectId}/designs/${designId}`);
+  await page.getByRole("heading", { name: "Foundations", exact: true }).waitFor();
+  // The board's first asking after a change is held back, so its older answer lands after a newer one could.
+  // Once it lands, the board has a moment to ask again; after that it is not answered, so a board put
+  // back a version would stay so, as it did until something else changed.
+  // An answer that the sheet is the same puts nothing back, so the first with a change in it is held.
+  let held = 0, landed = 0;
+  await page.route(`**/api/designs/${designId}/board*`, async (route) => {
+    if (landed && Date.now() - landed > 250) return route.abort();
+    const answer = await route.fetch();
+    if (held || (await answer.json().catch(() => ({}))).same) return route.fulfill({ response: answer });
+    held++;
+    await new Promise((r) => setTimeout(r, 2500));
+    landed = Date.now();
+    await route.fulfill({ response: answer });
+  });
+  assert.equal((await call("set_design_frame", { designId, frameId: "f1", name: "Colours, step one" })).isError, undefined);
+  await page.waitForTimeout(900);
+  assert.equal((await call("set_design_frame", { designId, frameId: "f1", name: "Colours, step two" })).isError, undefined);
+  await page.waitForTimeout(4500);
+  await page.unroute(`**/api/designs/${designId}/board*`);
+  assert.ok(held >= 1, "the board asked");
+  await page.getByRole("button", { name: /^Colours, step two,/ }).waitFor({ timeout: 3000 });
+  assert.equal(await page.getByRole("button", { name: /^Colours, step one,/ }).count(), 0, "not put back to the older version");
+  await call("set_design_frame", { designId, frameId: "f1", name: "Colours" });
+  await page.getByRole("button", { name: /^Colours, Desktop/ }).waitFor();
+
+  // A frame's picture is kept for good only under its own address: asked for by an older one, it is not.
+  const meta = (await j("GET", `/api/designs/${designId}/board`)).body;
+  const f1 = meta.sections[0].frames[0];
+  const pic = await fetch(`${studio.url}/api/designs/${designId}/frames/f1/thumb?v=0000000000000000-1440.old`);
+  if (pic.status === 200) assert.match(pic.headers.get("cache-control"), /no-cache/);
+  assert.ok(f1.code);
+});
+
 test("each frame keeps its own unsaved changes: picking another shows that one's code, and going back shows them again", async () => {
   await page.getByRole("button", { name: "Product, Mobile 390" }).click();
   const product = page.getByRole("complementary", { name: "Frame: Product" });

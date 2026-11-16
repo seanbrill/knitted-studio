@@ -4,7 +4,7 @@
 //
 // Nothing here may break a call: a lookup that fails only makes the words plainer.
 
-import { folderNames, parentOf } from "@knitted/core";
+import { findSection, folderNames, parentOf } from "@knitted/core";
 import { getDesign, getPart, getYarn } from "@knitted/core/node";
 
 const safe = (f) => { try { return f(); } catch { return undefined; } };
@@ -142,7 +142,9 @@ export function describeCall(name, a, store) {
   // A call on folders works in one section: the page Follow opens. Moving things of several kinds, the first.
   const section = (name === "move_to_folder" ? moving(a)[0]?.[0] : undefined) ?? ((name === "move_to_folder" || name === "list_folders" || (name === "rename" && a.folder)) && HOLDS[a.section] ? a.section : undefined)
     ?? (BRIEF_TOOLS.has(name) || (a.reference && (name === "list_yarn" || name.startsWith("import_yarn"))) || yarn?.shelf === "reference" ? "reference" : undefined);
-  const frameIds = design ? framesOf(name, a) : [];
+  let frameIds = design ? framesOf(name, a) : [];
+  // Reading or looking at one section: its frames, so the board outlines them and Follow goes there.
+  if (design && !frameIds.length && a.sectionId && (name === "view_design" || name === "get_design")) frameIds = safe(() => findSection(design.sections, a.sectionId).frames.map((f) => f.id)) ?? [];
   // Filing or renaming, the folder it works on, the one to open to watch it, and what it moves.
   const path = typeof a.folder === "string" ? safe(() => folderNames(a.folder).join("/")) : undefined;
   const folders = (name === "move_to_folder" && path) || (name === "rename" && a.folder && path) ? [path] : undefined;
