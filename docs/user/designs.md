@@ -47,6 +47,7 @@ Select a frame to open it beside the board. You can change its name, width, heig
 - Colours, fonts and corners come from the Swatch as CSS variables, like `var(--color-primary)`, `var(--font-display)` and `var(--radius)`. Change the Swatch, and every frame follows.
 - A picture from Yarn is `yarn:` and its id, like `<img src="yarn:yn_01..." alt="...">`. Your logo is `yarn:logo`.
 - A design is a picture of a site: scripts do not run, and nothing loads from the web. Show each state as its own frame, such as *Menu, open*.
+- A class in the HTML that no CSS rule names is drawn unstyled, so the code shows a warning naming it.
 - **Make a copy**, **Picture**, **Delete** and the **Section** list work on the frame you have open.
 
 ## Patterns, Yarn and parts on the sheet
@@ -98,7 +99,7 @@ A comment can be replied to, resolved, opened again or deleted. **Comments** on 
 
 ## Your model
 
-Your model uses `create_design`, `set_design_frame`, `arrange_design`, `get_design` and `view_design`. Each frame it designs is drawn back to it, so it checks its own work. Its frames are marked **by your model** on the board. It puts patterns, Yarn and parts on a sheet with `arrange_design` too, and changes a pattern on the sheet with its pattern tools.
+Your model uses `create_design`, `set_design_frame`, `arrange_design`, `get_design` and `view_design`. Each frame it designs is drawn back to it, so it checks its own work. It is also told in words what is off: classes no CSS rule styles, boxes with a colour but no size, and what is cut off or wider than the frame. A model that reads only text, such as a small one on your own computer, can fix a frame from that alone. `get_design` marks the frames whose code is still the starter's. Its frames are marked **by your model** on the board. It puts patterns, Yarn and parts on a sheet with `arrange_design` too, and changes a pattern on the sheet with its pattern tools.
 
 On a big sheet, your model can add up to 50 frames in one go with `arrange_design`, then look at the section they are in once, instead of a picture for every frame. It can copy a section, with all its frames, from one of the project's sheets to another. Several models can work on one sheet at the same time: each change is kept whole, and each picture a model gets is of the frame it asked for.
 

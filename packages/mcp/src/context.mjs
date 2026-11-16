@@ -13,9 +13,9 @@ export async function loadEngine(store) {
   return { ...engineMod, activeVoice: () => engineMod.activeVoice(store) };
 }
 
-/** @param {{ store?: import("@knitted/core/node").Store, limits?: { maxKnits?: number, knitted?: number }, client?: string }} [o] */
-export async function toolContext({ store = getStore(), limits, client } = {}) {
-  return { store, engine: await loadEngine(store), limits, client };
+/** @param {{ store?: import("@knitted/core/node").Store, limits?: { maxKnits?: number, knitted?: number }, client?: string, tools?: { name: string }[] | null }} [o] */
+export async function toolContext({ store = getStore(), limits, client, tools } = {}) {
+  return { store, engine: await loadEngine(store), limits, client, ...(tools ? { tools: tools.map((t) => t.name) } : {}) };
 }
 
 // What an MCP client calls itself in initialize, as a person would say it.
@@ -64,5 +64,6 @@ export async function runTool(name, args, ctx) {
 }
 
 export { TOOLS };
+export { toolsFor, TOOL_SETS } from "./tools.mjs";
 // A call in words, for a run's steps in the studio: "Filling headline on Story".
 export { describeCall };

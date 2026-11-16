@@ -795,7 +795,7 @@ test("design sheets: the model starts one from the brand, designs a frame and se
   const { READ_ONLY } = await import("@knitted/mcp/tools");
   const drawn = [];
   // The engine draws in a browser (test/e2e/design.e2e.mjs covers that); here it says what it was asked to draw.
-  const engine = { renderDesign: async (_s, id, o) => { drawn.push({ id, ...o }); return Buffer.from("png"); }, forModel: async (b) => b };
+  const engine = { renderDesign: async (_s, id, { checks: _c, ...o }) => { drawn.push({ id, ...o }); return Buffer.from("png"); }, forModel: async (b) => b };
   const t = toolByName();
   const d = await tools.create_design({ projectId: project.id, name: "Website" });
   assert.deepEqual(d.sections.map((s) => s.name), ["Foundations", "Components", "Pages"]);
@@ -841,6 +841,70 @@ test("design sheets: the model starts one from the brand, designs a frame and se
   assert.equal(pathFor(lastCall()), `/projects/${project.id}/designs/${d.id}`);
 });
 
+test("a model that reads only words is told in words what is off in a frame, and fixes it from that", async () => {
+  // The engine measures in a browser (test/render/design.test.mjs); here it says what a broken frame measured.
+  let measure = {};
+  const engine = { renderDesign: async (_s, _id, o) => { o.checks?.(measure); return Buffer.from("png"); }, forModel: async (b) => b };
+  const t = toolByName();
+  const d = await tools.create_design({ projectId: project.id, name: "Text only" });
+  const start = await tools.get_design({ designId: d.id });
+  assert.ok(start.sections.flatMap((s) => s.frames).every((f) => f.starter.join() === "html,css"), "get_design marks the starter's code");
+  assert.equal(start.sections[0].frames[0].by, undefined);
+
+  // Its own classes, and no css: as the local model did.
+  measure = { f1: { width: 1440, height: 610, fixed: null, wide: [], flat: [["div.color-swatch", 6]], empty: false } };
+  const html = '<main class="color-grid"><div class="color-card"><div class="color-swatch"></div><p>Cosmic Purple</p></div></main>';
+  const r = await t.set_design_frame.handler({ designId: d.id, frameId: "f1", html }, { store, engine });
+  assert.match(r.caption, /css was left out, so the frame kept the CSS it had, the starter's, written for its old HTML \(it styles [^)]*\)\. Send css with every rule the new HTML needs\./);
+  assert.match(r.caption, /No CSS rule names the classes color-grid, color-card, color-swatch, so they are drawn unstyled\./);
+  assert.match(r.caption, /Checked in words: f1 "Colours", 1440 wide, 610 tall: with a background or border but 0 pixels wide or tall, so not seen: div\.color-swatch \(6\)\. Give them a size, or something in them; its CSS is still the starter's\./);
+  assert.equal((r.caption.match(/No CSS rule names|no CSS rule names/g) ?? []).length, 1, "the classes are said once");
+  assert.deepEqual((await tools.get_design({ designId: d.id, frameId: "f1" })).frame.starter, ["css"]);
+
+  // Its CSS too: nothing to fix, and the code is its own.
+  measure = { f1: { width: 1440, height: 720, fixed: null, wide: [], flat: [], empty: false } };
+  const css = ".color-grid{display:grid;gap:24px}.color-card{padding:16px}.color-swatch{height:120px;background:var(--color-primary)}";
+  const fixed = await t.set_design_frame.handler({ designId: d.id, frameId: "f1", html, css }, { store, engine });
+  assert.match(fixed.caption, /Checked in words: f1 "Colours", 1440 wide, 720 tall: nothing found wrong\.$/);
+  assert.doesNotMatch(fixed.caption, /left out|No CSS rule/);
+  assert.equal((await tools.get_design({ designId: d.id, frameId: "f1" })).frame.starter, undefined);
+
+  // A batch says the same, as warnings.
+  const a = await tools.arrange_design({ designId: d.id, changes: [{ op: "updateFrame", frameId: "f7", html: '<section class="hero-section"><h1>Hi</h1></section>' }] });
+  assert.match(a.warnings.f7.join(" "), /kept the CSS it had, the starter's.*No CSS rule names the class hero-section/);
+
+  // view_design says it for each frame, with what was measured drawing it.
+  measure = { f7: { width: 1440, height: 900, fixed: null, wide: [["p.wide", 1800]], flat: [], empty: false } };
+  const v = await t.view_design.handler({ designId: d.id, frameId: "f7" }, { store, engine });
+  assert.match(v.caption, /Checked in words: f7 "Home", 1440 wide, 900 tall: reaching past its right edge \(1440\): p\.wide to 1800; no CSS rule names hero-section; its CSS is still the starter's\./);
+  measure = {};
+  const sheet = await t.view_design.handler({ designId: d.id }, { store, engine });
+  assert.match(sheet.caption, /f7 "Home": no CSS rule names hero-section; its CSS is still the starter's\./);
+  assert.match(sheet.caption, /f2 "Type": its code is still the starter's\./);
+  assert.doesNotMatch(sheet.caption, /f1 "Colours"/, "a frame with nothing to fix is counted, not listed");
+});
+
+test("a smaller set of tools, for a model that pays for every tool's words: ?tools=design, or tools by name", async () => {
+  const { toolsFor, TOOLS } = await import("@knitted/mcp/tools");
+  const { answer } = await import("@knitted/mcp/protocol");
+  const design = toolsFor("design");
+  assert.ok(design.length < TOOLS.length / 2);
+  assert.ok(["create_design", "set_design_frame", "view_design", "propose_swatch", "get_brief", "get_studio_info"].every((n) => design.some((x) => x.name === n)));
+  assert.deepEqual(toolsFor("list_patterns").map((x) => x.name), ["get_studio_info", "list_patterns"], "with get_studio_info, which says how many there are");
+  assert.equal(toolsFor(""), null);
+  assert.equal(toolsFor("all"), null);
+  assert.throws(() => toolsFor("desgin"), /tools=desgin is not a set .* The sets are design/);
+  const listed = await answer({ jsonrpc: "2.0", id: 1, method: "tools/list" }, null, { tools: design });
+  assert.equal(listed.result.tools.length, design.length);
+  const all = await answer({ jsonrpc: "2.0", id: 1, method: "tools/list" }, null);
+  assert.ok(JSON.stringify(listed.result).length < JSON.stringify(all.result).length / 2, "less than half the words");
+  const init = await answer({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} }, null, { tools: design });
+  assert.match(init.result.instructions, new RegExp(`This connection has ${design.length} of knitted's ${TOOLS.length} tools`));
+  const info = await toolByName().get_studio_info.handler({}, { store, tools: design.map((x) => x.name) });
+  assert.equal(info.toolCount, design.length);
+  assert.equal(info.of, TOOLS.length);
+});
+
 test("a model puts a pattern on a sheet beside the pages, reads it as a piece without code, and is told to change the pattern itself", async () => {
   const engine = { renderDesign: async () => Buffer.from("png"), forModel: async (b) => b };
   const t = toolByName();
@@ -871,7 +935,7 @@ test("a model puts a pattern on a sheet beside the pages, reads it as a piece wi
 
 test("a big sheet: frames added many at a time without a drawing each, read a page at a time, and sections copied from another sheet", async () => {
   const drawn = [];
-  const engine = { renderDesign: async (_s, id, o) => { drawn.push({ id, ...o }); return Buffer.from("png"); }, forModel: async (b) => b };
+  const engine = { renderDesign: async (_s, id, { checks: _c, ...o }) => { drawn.push({ id, ...o }); return Buffer.from("png"); }, forModel: async (b) => b };
   const t = toolByName();
   const old = await tools.create_design({ projectId: project.id, name: "Old site", start: "blank" });
   // A new section and its frames in one call, all or none: the section named by its name, as it is new.
@@ -932,7 +996,7 @@ test("a big sheet: frames added many at a time without a drawing each, read a pa
 
   // A big sheet's view names its sections with how many frames each, not every frame.
   const v = await t.view_design.handler({ designId: site.id }, { store, engine });
-  assert.match(v.caption, /^This is New site: Shop \(s\d+, 45\); Pages \(s1, 0\); Shop, again \(s\d+, 45\), at version \d+\.$/);
+  assert.match(v.caption, /^This is New site: Shop \(s\d+, 45\); Pages \(s1, 0\); Shop, again \(s\d+, 45\), at version \d+\. Checked in words: All 90 frames: nothing found wrong in the code \(the drawing was not measured\)\.$/);
   assert.deepEqual(drawn.at(-1), { id: site.id, model: true, sectionId: undefined, frameId: undefined });
 });
 

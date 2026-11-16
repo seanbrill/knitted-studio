@@ -1,5 +1,16 @@
 {
   "note": "Newest first. Each version's entry is added when main gives the app that version: what is under next, or else the commits that changed the app (docs/RELEASING.md).",
+  "next": {
+    "title": "Design sheets for models that read only text",
+    "items": [
+      "When your model changes a frame on a design sheet, it is now told in words what is off, not only shown a picture: classes in the HTML that no CSS rule styles, boxes with a colour but no size, and anything cut off or wider than the frame. A model that cannot see pictures, such as a small one running on your own computer, can fix a frame from that.",
+      "If your model rewrites a frame's HTML and leaves out its CSS, it is told that the frame kept its old CSS, and which classes that CSS styles.",
+      "get_design marks the frames whose code is still the starter's, so you and your model can tell what has been designed and what has not.",
+      "A frame's code shows a warning for a class no CSS rule names.",
+      "When your model proposes a swatch, it is told the project keeps the swatch in use until you press Use for this project, so it does not describe the new colours as the project's.",
+      "A smaller set of tools for a model on your own computer: add ?tools=design to the address in Settings, Model for the 24 tools a design sheet needs, about 6,000 tokens a request instead of 15,000."
+    ]
+  },
   "entries": [
     {
       "version": "0.1.58",

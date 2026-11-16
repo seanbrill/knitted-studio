@@ -50,6 +50,12 @@ export interface DesignFrame {
   note?: string;
   /** Who changed it last. Absent for a frame the sheet started with. */
   by?: "human" | "model";
+  /**
+   * The parts of its code that are still as the sheet started them: both for a starter frame
+   * no one has changed, "css" when its HTML was rewritten over the starter's styles. Absent
+   * once both are someone's own, and on a frame the sheet did not start with.
+   */
+  starter?: ("html" | "css")[];
   updatedAt: string;
 }
 export interface DesignSection {
@@ -120,9 +126,41 @@ const RULES: [RegExp, "error" | "warning", string][] = [
   [/\b(src|srcset|poster|data|background)\s*=\s*["']?\s*(https?:)?\/\//i, "error", "A design cannot load anything from the web. Add the picture to Yarn and use yarn:<id> instead."],
   [/url\(\s*["']?\s*(https?:)?\/\//i, "error", "A design cannot load anything from the web. Add the picture to Yarn and use url(yarn:<id>) instead."],
 ];
+// ── which classes the CSS styles ──────────────────────────────────────────────
+// A class in the HTML that no rule names is drawn as plain text and boxes: the commonest way
+// a frame comes out unstyled, as when its HTML is rewritten and its old CSS kept.
+const CLASS_ATTR = /\sclass\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/gi;
+/** The classes an HTML fragment uses, in order, once each. */
+export function classesInHtml(html: string): string[] {
+  const out = new Set<string>();
+  for (const m of html.matchAll(CLASS_ATTR)) for (const c of (m[1] ?? m[2] ?? m[3] ?? "").split(/\s+/)) if (c) out.add(c);
+  return [...out];
+}
+/** The classes a stylesheet's selectors name, or null when it picks classes some other way ([class...]) and so cannot be told. */
+export function classesInCss(css: string): Set<string> | null {
+  const text = css.replace(/\/\*[\s\S]*?\*\//g, "").replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g, '""');
+  const out = new Set<string>();
+  // A selector is what stands before a {; a declaration block holds no {, so it is never read as one.
+  for (const m of text.matchAll(/([^{}]*)\{/g)) {
+    const sel = m[1];
+    if (/^\s*@/.test(sel)) continue;
+    if (/\[\s*class\b/i.test(sel)) return null;
+    for (const c of sel.matchAll(/\.((?:\\.|[_a-zA-Z\u00a0-\uffff-])(?:\\.|[\w\u00a0-\uffff-])*)/g)) out.add(c[1].replace(/\\(.)/g, "$1"));
+  }
+  return out;
+}
+/** The classes in the HTML that no rule in the CSS names. */
+export function unstyledClasses(html: string, css: string): string[] {
+  const styled = classesInCss(css);
+  return styled ? classesInHtml(html).filter((c) => !styled.has(c)) : [];
+}
+const listed = (xs: string[], n = 12) => (xs.length > n ? `${xs.slice(0, n).join(", ")} and ${xs.length - n} more` : xs.join(", "));
+
 export function lintDesignCode(html: string, css: string): DesignLint[] {
   const text = `${html}\n${css}`;
   const out: DesignLint[] = RULES.filter(([re]) => re.test(text)).map(([, level, message]) => ({ level, message }));
+  const bare = unstyledClasses(html, css);
+  if (bare.length) out.push({ level: "warning", message: `No CSS rule names ${bare.length === 1 ? "the class" : "the classes"} ${listed(bare)}, so ${bare.length === 1 ? "it is" : "they are"} drawn unstyled. Style ${bare.length === 1 ? "it" : "them"} in css.` });
   const imgs = html.match(/<img\b[^>]*>/gi) ?? [];
   if (imgs.some((t) => !/\balt\s*=/.test(t))) out.push({ level: "warning", message: "A picture has no alt text. Say what it shows, or alt=\"\" when it is only decoration." });
   if (html.length > DESIGN_LIMITS.html) out.push({ level: "error", message: `The HTML is ${Math.round(html.length / 1000)} KB. Keep a frame under ${DESIGN_LIMITS.html / 1000} KB: split it into frames.` });
@@ -376,6 +414,13 @@ export function applyDesignOps(design: { name: string; sections: DesignSection[]
         const html = o.html ?? found?.frame.html ?? "";
         const css = o.css ?? found?.frame.css ?? "";
         const problems = lintDesignCode(html, css);
+        // New HTML over the CSS it had: said, since the CSS was written for other HTML.
+        const was = found?.frame;
+        if (was && o.html !== undefined && o.html !== was.html && o.css === undefined && was.css.trim()) {
+          const starter = was.starter?.includes("css");
+          const theirs = [...(classesInCss(was.css) ?? [])];
+          problems.unshift({ level: "warning", message: `css was left out, so the frame kept the CSS it had${starter ? ", the starter's" : ""}, written for its old HTML${theirs.length ? ` (it styles ${listed(theirs)})` : ""}. Send css with every rule the new HTML needs.` });
+        }
         const errors = problems.filter((p) => p.level === "error");
         if (errors.length) throw new DesignProblem(errors.map((p) => p.message).join(" "));
         if (found) {
@@ -383,6 +428,9 @@ export function applyDesignOps(design: { name: string; sections: DesignSection[]
           if (o.name !== undefined) f.name = cleanName(o.name, "frame");
           if (size.width) f.width = size.width;
           if (size.height === null) delete f.height; else if (size.height) f.height = size.height;
+          // What is still the starter's: a part is someone's own once it differs.
+          const still = (f.starter ?? []).filter((p) => (p === "html" ? html === f.html : css === f.css));
+          if (still.length) f.starter = still; else delete f.starter;
           f.html = html; f.css = css;
           if (o.note !== undefined) f.note = cleanNote(o.note);
           f.by = by; f.updatedAt = now;
@@ -611,7 +659,7 @@ export function designStarter(start: "brand" | "blank", o: { brand: string; hasL
   <section class="band"><h2>Ready when you are</h2><a class="btn on" href="#">Start today</a></section>
 </main>
 ${footer}`;
-  const frame = (id: string, name: string, width: number, html: string, css: string, note?: string): DesignFrame => ({ id, name, width, html, css, ...(note ? { note } : {}), updatedAt: o.now });
+  const frame = (id: string, name: string, width: number, html: string, css: string, note?: string): DesignFrame => ({ id, name, width, html, css, ...(note ? { note } : {}), starter: ["html", "css"], updatedAt: o.now });
   const swatchChip = (role: string, label: string) => `<figure><div class="chip" style="background:var(--color-${role})"></div><figcaption><b>${label}</b><code>--color-${role}</code></figcaption></figure>`;
   const pair = (role: string, label: string) => `<div class="pair" style="background:var(--color-${role});color:var(--color-on-${role})"><b>Aa</b> Text on ${label.toLowerCase()}</div>`;
   return [

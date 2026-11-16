@@ -192,6 +192,48 @@ async function settle(page, n) {
   });
 }
 
+/**
+ * What each frame's page drew, measured in it, for a model that cannot see the picture: how
+ * tall what is in it is, what reaches past its right edge, and boxes that paint (a background or
+ * a border) but are 0 pixels wide or tall, which is how a block with no styles for its size looks.
+ * Runs in the board page, once every frame has settled.
+ */
+function measureFrames() {
+  const out = {};
+  // A colour's opacity, however the browser writes it: rgba(r, g, b, a), or a / a at the end of color(), oklab() and the rest.
+  const alpha = (c) => {
+    if (!c || c === "transparent") return 0;
+    const slash = /\/\s*([\d.]+)(%?)\s*\)\s*$/.exec(c);
+    if (slash) return parseFloat(slash[1]) / (slash[2] ? 100 : 1);
+    const m = /^rgba\(([^)]*)\)/.exec(c);
+    return m ? parseFloat(m[1].split(",")[3]) : 1;
+  };
+  const name = (el) => `${el.tagName.toLowerCase()}${el.classList.length ? `.${[...el.classList].slice(0, 3).join(".")}` : ""}`;
+  for (const f of document.querySelectorAll("iframe[data-id]:not([data-piece])")) {
+    const doc = f.contentDocument, win = f.contentWindow;
+    if (!doc?.body) continue;
+    const W = parseFloat(f.style.width), H = f.dataset.fixed ? parseFloat(f.style.height) : null;
+    let bottom = 0;
+    const wide = new Map(), flat = new Map();
+    let painted = 0;
+    const text = (doc.body.innerText || "").trim().length;
+    const clipsX = (el) => { for (let p = el.parentElement; p && p !== doc.body; p = p.parentElement) { const o = win.getComputedStyle(p).overflowX; if (o !== "visible") return true; } return false; };
+    for (const el of doc.body.querySelectorAll("*")) {
+      const cs = win.getComputedStyle(el);
+      if (cs.display === "none" || cs.visibility === "hidden" || cs.display === "contents") continue;
+      const r = el.getBoundingClientRect();
+      if (cs.position !== "fixed") bottom = Math.max(bottom, r.bottom);
+      const paints = alpha(cs.backgroundColor) > 0 || cs.backgroundImage !== "none" || ["Top", "Right", "Bottom", "Left"].some((s) => parseFloat(cs[`border${s}Width`]) > 0 && cs[`border${s}Style`] !== "none" && alpha(cs[`border${s}Color`]) > 0);
+      if (paints && r.width >= 1 && r.height >= 1) painted++;
+      if (paints && (r.width < 1 || r.height < 1) && !["BR", "WBR", "HR"].includes(el.tagName)) { const k = name(el); flat.set(k, (flat.get(k) ?? 0) + 1); }
+      // Past the right edge: only the outermost, and not inside something that clips it.
+      if (r.right > W + 1 && r.width > 0 && !(el.parentElement && el.parentElement.getBoundingClientRect().right > W + 1) && !clipsX(el)) { const k = name(el); wide.set(k, Math.max(wide.get(k) ?? 0, Math.round(r.right))); }
+    }
+    out[f.dataset.id] = { width: W, height: Math.round(Math.max(bottom, H ? 0 : doc.documentElement.scrollHeight)), fixed: H, wide: [...wide].slice(0, 6), flat: [...flat].slice(0, 8), empty: !text && !painted && !doc.body.querySelector("img,svg,video,canvas") };
+  }
+  return out;
+}
+
 /** Heights the engine measured, kept for the board, under each frame as it was drawn. */
 function keepHeights(store, designId, frames, heights) {
   const sizes = {};
@@ -244,10 +286,12 @@ async function capture(page, size, s) {
  * each a page of its own with a tall picture in it, is too heavy to draw live.
  * @param {any} store
  * @param {string} designId
- * @param {{ sectionId?: string, frameId?: string, scale?: number, renderer?: any, model?: boolean }} [opts]
+ * `checks`: given what each frame drawn live measured (measureFrames), for a model that reads
+ * words: a sheet drawn from its kept pictures measures nothing.
+ * @param {{ sectionId?: string, frameId?: string, scale?: number, renderer?: any, model?: boolean, checks?: (m: Record<string, any>) => void }} [opts]
  * @returns {Promise<Buffer>}
  */
-export async function renderDesign(store, designId, { sectionId, frameId, scale = 1, renderer: injected, model = false } = {}) {
+export async function renderDesign(store, designId, { sectionId, frameId, scale = 1, renderer: injected, model = false, checks } = {}) {
   const design = getDesign(store, designId);
   const picked = pick(design, { sectionId, frameId });
   // One section is drawn on its own, from the top left, wherever it is on the board.
@@ -270,6 +314,7 @@ export async function renderDesign(store, designId, { sectionId, frameId, scale 
       await page.goto(pathToFileURL(file).href);
       let size = frames ? await settle(page, frames) : await page.evaluate(() => ({ width: document.body.scrollWidth, height: document.body.scrollHeight }));
       if (frames) keepHeights(store, designId, sections.flatMap((x) => x.frames), size.heights);
+      if (checks && frames) checks(await page.evaluate(measureFrames).catch(() => ({})));
       if (frames && !one) size = await placeBoard(page, sections, size.heights);
       if (Math.max(size.width, size.height) * s > MAX_SIDE) return { again: MAX_SIDE / Math.max(size.width, size.height) };
       if (one) {

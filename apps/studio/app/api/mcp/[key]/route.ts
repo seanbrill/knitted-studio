@@ -16,7 +16,7 @@
 
 import { createHash, randomBytes } from "node:crypto";
 import { answer } from "@knitted/mcp/protocol";
-import { clientLabel, runTool, toolContext, TOOLS } from "@knitted/mcp/context";
+import { clientLabel, runTool, toolContext, toolsFor, TOOLS } from "@knitted/mcp/context";
 import { isMcpKey } from "@/lib/mcp-key";
 import { fail, store } from "@/lib/server";
 
@@ -51,8 +51,11 @@ export async function POST(req: Request, { params }: Ctx) {
   if (origin && origin !== `http://${req.headers.get("host")}`) return fail(403, "forbidden", "Web pages cannot use this address.");
   let msg: unknown;
   try { msg = await req.json(); } catch { return rpcError(-32700, "That was not JSON.", 400); }
+  // ?tools=design, or tools by name: a shorter list for a client that pays for every tool's words on each request.
+  let only: ReturnType<typeof toolsFor>;
+  try { only = toolsFor(new URL(req.url).searchParams.get("tools")); } catch (e) { return rpcError(-32602, String((e as Error).message), 400); }
   const s = store();
-  const call = async (name: string, args: Record<string, unknown>) => runTool(name, args, await toolContext({ store: s, client: clientLabel(g.__knittedMcpClient) }));
+  const call = async (name: string, args: Record<string, unknown>) => runTool(name, args, await toolContext({ store: s, client: clientLabel(g.__knittedMcpClient), tools: only }));
   const messages: unknown[] = Array.isArray(msg) ? msg : [msg];
   const replies: unknown[] = [];
   const was = staleSince(req.headers.get("mcp-session-id"));
@@ -61,7 +64,7 @@ export async function POST(req: Request, { params }: Ctx) {
     const init = m as { method?: string; params?: { clientInfo?: { name?: unknown } } };
     if (init?.method === "initialize") started = true;
     if (init?.method === "initialize" && typeof init.params?.clientInfo?.name === "string") g.__knittedMcpClient = init.params.clientInfo.name;
-    const r = (await answer(m, call)) as { result?: { content?: { type: string; text: string }[] } } | null;
+    const r = (await answer(m, call, { tools: only })) as { result?: { content?: { type: string; text: string }[] } } | null;
     if (was && init?.method === "tools/call" && Array.isArray(r?.result?.content)) r.result.content.push({ type: "text", text: reconnect(was) });
     if (r) replies.push(r);
   }

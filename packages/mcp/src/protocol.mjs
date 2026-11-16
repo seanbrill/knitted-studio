@@ -18,10 +18,10 @@ export const INSTRUCTIONS = `This is knitted.studio, open on this person's compu
  * The reply to one JSON-RPC message, or null when it needs none: a notification, or a
  * reply from the client. `call(name, args)` runs a tool.
  */
-export async function answer(msg, call) {
+export async function answer(msg, call, { tools = null } = {}) {
   if (typeof msg?.method !== "string" || msg.id === undefined || msg.id === null) return null;
   try {
-    return { jsonrpc: "2.0", id: msg.id, result: await result(msg, call) };
+    return { jsonrpc: "2.0", id: msg.id, result: await result(msg, call, tools) };
   } catch (e) {
     return { jsonrpc: "2.0", id: msg.id, error: { code: e?.code ?? -32000, message: String(e?.message ?? e) } };
   }
@@ -31,14 +31,19 @@ export async function answer(msg, call) {
 // build inlines it (next.config.mjs); the stdio server reads it when it starts (server.mjs).
 const appVersion = () => process.env.KNITTED_VERSION || "unknown";
 
-async function result(msg, call) {
+/**
+ * `tools`: the tools this client asked for (toolsFor), or null for all. A tool it was not given
+ * still runs when called by name: the set only keeps the list, and its cost, short.
+ */
+async function result(msg, call, tools) {
   if (msg.method === "initialize") {
     const asked = msg.params?.protocolVersion;
-    return { protocolVersion: VERSIONS.includes(asked) ? asked : VERSIONS[0], capabilities: { tools: {} }, serverInfo: { name: "knitted-studio", version: appVersion() }, instructions: `${INSTRUCTIONS} This is knitted ${appVersion()}.` };
+    const some = tools ? ` This connection has ${tools.length} of knitted's ${TOOLS.length} tools, as its address asked: a tool named here that is not among yours is not on this connection.` : "";
+    return { protocolVersion: VERSIONS.includes(asked) ? asked : VERSIONS[0], capabilities: { tools: {} }, serverInfo: { name: "knitted-studio", version: appVersion() }, instructions: `${INSTRUCTIONS} This is knitted ${appVersion()}.${some}` };
   }
   if (msg.method === "ping") return {};
   if (msg.method === "tools/list") {
-    return { tools: TOOLS.map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema, annotations: { readOnlyHint: READ_ONLY.has(t.name) } })) };
+    return { tools: (tools ?? TOOLS).map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema, annotations: { readOnlyHint: READ_ONLY.has(t.name) } })) };
   }
   if (msg.method === "tools/call") {
     // A tool that fails is a RESULT with isError set, not a protocol error: that is

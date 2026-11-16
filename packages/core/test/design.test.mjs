@@ -3,7 +3,7 @@ import test from "node:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { applyDesignOps, designStarter, framePage, frameSize, lintDesignCode, tokensCss, yarnIn, DesignProblem, FALLBACK_SWATCH, LIBRARY_ID } from "../src/index.ts";
+import { applyDesignOps, classesInCss, designStarter, framePage, frameSize, lintDesignCode, unstyledClasses, tokensCss, yarnIn, DesignProblem, FALLBACK_SWATCH, LIBRARY_ID } from "../src/index.ts";
 import { changeDesign, createDesign, deleteDesign, duplicateDesign, getDesign, listDesigns, openStore, restoreDesign, undoDesign } from "../src/node.ts";
 
 const store = openStore(join(mkdtempSync(join(tmpdir(), "knitted-design-")), "k.db"));
@@ -234,7 +234,7 @@ test("Undo keeps each frame's code once, not a copy of the sheet a change, and b
   assert.equal(rows, distinct + 5, "the starting frames once, and each earlier Home once");
   for (const r of store.db.prepare("select data from design_versions where design_id = ?").all(d.id)) {
     assert.match(r.data, /^\{"refs":1,/);
-    assert.doesNotMatch(r.data, /"html"/, "no code in a kept version");
+    assert.doesNotMatch(r.data, /"html":/, "no code in a kept version");
   }
   for (let i = 5; i >= 1; i--) assert.equal(undoDesign(store, d.id).sections[2].frames[0].html, `<h1>Version ${i}</h1>`);
   assert.deepEqual(undoDesign(store, d.id).sections, before.sections, "the sheet as it started, to the letter");
@@ -359,4 +359,29 @@ test("a pattern on a sheet can be shown at another of its sizes, laid out there,
   assert.throws(() => changeDesign(store, d.id, [{ op: "setFrame", section: s, frameId: f.id, size: "Poster" }]), /its own size or one of: Story, Post, Square, Landscape, Banner/);
   const part = listParts(store, p.id)[0];
   assert.throws(() => changeDesign(store, d.id, [{ op: "addPiece", section: s, kind: "part", id: part.id, size: "Story" }]), /Only a pattern can be shown at another size/);
+});
+
+test("a class no CSS rule names is said, and new HTML over the CSS a frame had is said, naming the starter's", () => {
+  assert.deepEqual(unstyledClasses('<div class="color-grid"><i class="btn  x"></i><b class=solo></b></div>', ".btn:hover,.grid>a{color:red}@media (max-width:37.5em){.color-grid{gap:1px}}"), ["x", "solo"]);
+  assert.deepEqual([...classesInCss(".md\\:flex{display:flex} a[href='.no']{x:1} /* .gone{} */ :is(.a,.b) .c::before{content:'.d{'}")], ["md:flex", "a", "b", "c"]);
+  assert.equal(classesInCss("[class^=col]{x:1}"), null, "picked some other way, it cannot be told");
+  // The starter is styled throughout.
+  for (const s of designStarter("brand", { brand: "Acme", hasLogo: true, now: "2026-11-16T00:00:00Z" })) for (const f of s.frames) assert.deepEqual(lintDesignCode(f.html, f.css), [], f.name);
+
+  const start = { name: "Site", sections: designStarter("brand", { brand: "Acme", hasLogo: false, now: "2026-11-16T00:00:00Z" }) };
+  assert.ok(start.sections.flatMap((s) => s.frames).every((f) => f.starter.join() === "html,css"), "every frame starts as the starter's");
+  // A model rewrites the HTML with its own classes and leaves out css: both are said.
+  const r = applyDesignOps(start, [{ op: "setFrame", frameId: "f1", html: '<section class="color-grid"><div class="color-card"></div></section>' }], "model");
+  const said = r.lint.f1.map((l) => l.message).join(" ");
+  assert.match(said, /^css was left out, so the frame kept the CSS it had, the starter's, written for its old HTML \(it styles [^)]*grid/);
+  assert.match(said, /No CSS rule names the classes color-grid, color-card, so they are drawn unstyled/);
+  const f1 = r.sections[0].frames[0];
+  assert.deepEqual(f1.starter, ["css"], "its CSS is still the starter's");
+  // With its own CSS, nothing is said, and none of its code is the starter's.
+  const fixed = applyDesignOps(r, [{ op: "setFrame", frameId: "f1", css: ".color-grid{display:grid}.color-card{height:80px;background:var(--color-primary)}" }], "model");
+  assert.equal(fixed.lint.f1, undefined);
+  assert.equal(fixed.sections[0].frames[0].starter, undefined);
+  // A name alone leaves the starter's code the starter's.
+  const named = applyDesignOps(start, [{ op: "setFrame", frameId: "f2", name: "Type scale" }], "model");
+  assert.deepEqual(named.sections[0].frames[1].starter, ["html", "css"]);
 });

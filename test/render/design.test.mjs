@@ -169,3 +169,21 @@ test("a model's view of a big sheet is drawn from the frames' kept pictures, in 
   await renderDesign(store, small.id, { renderer, model: true });
   assert.equal(readdirSync(join(store.paths.cacheDir, "sheets")).includes(small.id), false);
 });
+
+test("a frame drawn for a model is measured too: how tall it is, what reaches past its edge, and boxes that paint but have no size", async () => {
+  const html = '<main class="page"><div class="grid"><div class="chip"></div><div class="chip"></div></div><p class="wide">Too wide</p><p>Words</p></main>';
+  const css = ".page{padding:20px}.chip{background:var(--color-primary)}.wide{width:900px}";
+  const d = createDesign(store, project.id, { name: "Measured", start: "blank", ops: [{ op: "setFrame", section: "s1", name: "Broken", width: 600, html, css }, { op: "setFrame", section: "s1", name: "Short", width: 600, height: 200, html: '<div style="height:500px;background:#123">Tall</div>', css: "" }] });
+  const [broken, short] = d.sections[0].frames.map((f) => f.id);
+  let m = {};
+  await renderDesign(store, d.id, { frameId: broken, renderer, checks: (x) => { m = x; } });
+  assert.equal(m[broken].width, 600);
+  assert.ok(m[broken].height > 40 && m[broken].height < 400, `as tall as what is in it: ${m[broken].height}`);
+  assert.deepEqual(m[broken].flat, [["div.chip", 2]], "a coloured box with nothing in it and no height is not seen");
+  assert.deepEqual(m[broken].wide.map(([k]) => k), ["p.wide"]);
+  assert.ok(m[broken].wide[0][1] >= 900);
+  assert.equal(m[broken].empty, false);
+  await renderDesign(store, d.id, { frameId: short, renderer, checks: (x) => { m = x; } });
+  assert.equal(m[short].fixed, 200);
+  assert.ok(m[short].height >= 500, "what is in it reaches past its fixed height");
+});

@@ -46,6 +46,8 @@ Each answer says which model gave it. In Auto, **What it did** says why it picke
 
 Then restart your model's app so it picks up the new tools.
 
+**For a model on your own computer.** A model is sent every tool's description with each request: about 15,000 tokens for all of knitted's tools, a lot for a small model. Add `?tools=design` to the address for the 24 tools a design sheet needs, about 6,000 tokens. Or name the tools you want, separated by commas, like `?tools=design,list_patterns`. From a clone, give the stdio server `--tools=design`.
+
 ## What to ask
 
 - "List my projects."
