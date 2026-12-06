@@ -9,6 +9,7 @@ knitted makes social posts, ads and web graphics from patterns: a layout set onc
 
 The order that works:
 1. list_projects, then get_project for the one you are working in. A new brand: create_project, then propose_swatch from its website.
+   To design a site rather than posts, read the designing topic: list_designs, or create_design, then set_design_frame for each page.
 2. get_brief: what the business is, offers and sounds like. Never write what it does not say.
 3. get_brand_guidelines before you write a word: the voice, the do and do-not lists.
 4. describe_pattern before you change one. get_pattern only when you need every stitch's numbers.
@@ -171,6 +172,8 @@ Before designing:
 Sections: Foundations for the brand's colours, type and controls; Components for what pages share; then Pages, or a section per part of the site ("Home", "Shop", "Checkout") when there are many pages. Name frames for what they are: "Home", "Home, mobile", "Pricing card".
 
 Writing a frame (set_design_frame):
+- html is only what goes inside <body>, and the styles go in css. Sent a whole page (<!doctype>, <head>, <style>), knitted keeps the body, moves each <style> into css, leaves out <meta>, <title> and <link>, and says so: send it split next time.
+- Changing a frame, send its css with its html. Left out, the frame keeps its old CSS, written for its old html, and the answer names the classes no rule styles.
 - The brand is in CSS variables, so a change to the Swatch restyles every frame: var(--color-primary), --color-secondary, --color-accent, --color-neutral, --color-background, --color-text, var(--color-on-primary) (and on-secondary, on-accent, on-neutral) for text on a coloured fill, var(--font-display) for headings, var(--font-body), var(--font-mono), var(--radius), --radius-sm, --radius-lg. Use them, not hex values. A tint: color-mix(in srgb, var(--color-primary) 12%, var(--color-background)).
 - Pictures: <img src="yarn:yn_..." alt="what it shows">, or background-image: url(yarn:yn_...). The logo is yarn:logo. Give every picture alt text.
 - Each frame is its own page: its CSS is its own, so a page carries the styles of its header and footer too. Copy the Components' code into each page, and keep them the same.
@@ -187,9 +190,11 @@ Big sheets, and many frames at once:
 - set_design_frame draws what it saved; draw "small" for the layout at a fraction of the cost, "none" when you will look at a section after. A new name or note alone is not drawn.
 - get_design lists 80 frames a page (page 2 for the next), get_design with a sectionId reads one section, and with a frameId one frame and its code. Each frame has a hash of its code: the same hash, the same code, to check a copy without reading it.
 - copySection copies a section and all its frames, from this sheet or another of the project's, keeping their code, sizes and notes; the result maps each old frame id to its copy's. To move a section between sheets, copy it, then removeSection it on the other.
+- Where sections stand: placeSection puts a section's top left corner at x, y in the frames' pixels (multiples of 40 line up with the grid); null for both puts it back in the column of sections not placed, under the placed ones. A section's width wraps its frames into rows; null is one row.
+- Sections and frames can be named instead of given by id, in every change, where the name is unique on the sheet.
 - Working on one sheet with others at once is safe: each change is kept whole. Each agent adds to its own sections.
 
-Pieces: a sheet can hold the project's own things beside its pages, such as a campaign's posts beside the landing page they go with. arrange_design addPiece puts a pattern, a Yarn picture or video, or a part in a section, drawn as it is now by the same renderer as the editor. A piece is the thing itself, not a copy and not code: get_design lists it with its kind and id, set_design_frame will not take its HTML, and to change it you change the thing (a pattern with describe_pattern, then update_stitch or apply_batch; a part with edit_part). The sheet shows the change at once. A pattern can be shown at another of the sizes it knits at, laid out there, with size on addPiece or set_design_frame (own for its own): a campaign's Story beside its Post, from one pattern. That changes only the sheet; the pattern keeps its size.
+Pieces: a sheet can hold the project's own things beside its pages, such as a campaign's posts beside the landing page they go with. arrange_design addPiece puts a pattern, a Yarn picture or video, or a part in a section (kind pattern, yarn or part, and its id), drawn as it is now by the same renderer as the editor, at its own size or width pixels wide in its own shape. A piece is the thing itself, not a copy and not code: get_design lists it with its kind and id, set_design_frame will not take its HTML, and to change it you change the thing (a pattern with describe_pattern, then update_stitch or apply_batch; a part with edit_part). The sheet shows the change at once. A pattern can be shown at another of the sizes it knits at, laid out there, with size on addPiece or set_design_frame (own for its own): a campaign's Story beside its Post, from one pattern. That changes only the sheet; the pattern keeps its size.
 
 When you are done, say what you designed, section by section, and what the person should look at: copy to check, pictures still to choose.`,
 

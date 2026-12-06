@@ -572,27 +572,41 @@ body:has(.dialog, .viewer) .toasts { top: var(--space-4); bottom: auto; }
 .canvas-bar-x { bottom: 3px; height: 4px; }
 .canvas-bar-y { right: 3px; width: 4px; }
 
-/* Where a model works (ModelLayer.tsx), in the model's red. */
+/* Where a model works (ModelLayer.tsx), in the model's own colour (--model, set where it is drawn; red for the first). */
 .model-layer { position: absolute; inset: 0; z-index: 3; pointer-events: none; overflow: hidden; }
-.model-frame { position: absolute; border: 2px solid var(--red); border-radius: 6px; box-shadow: 0 0 0 4px color-mix(in srgb, var(--red) 16%, transparent); }
+.model-frame { position: absolute; border: 2px solid var(--model, var(--red)); border-radius: 6px; box-shadow: 0 0 0 4px color-mix(in srgb, var(--model, var(--red)) 16%, transparent); }
 .model-frame[data-running] { animation: model-glow 2.4s ease-in-out infinite; }
-@keyframes model-glow { 50% { box-shadow: 0 0 0 8px color-mix(in srgb, var(--red) 8%, transparent); } }
-.model-mark { position: absolute; border: 2px solid var(--red); border-radius: 2px; }
+@keyframes model-glow { 50% { box-shadow: 0 0 0 8px color-mix(in srgb, var(--model, var(--red)) 8%, transparent); } }
+.model-mark { position: absolute; border: 2px solid var(--model, var(--red)); border-radius: 2px; }
 .model-mark[data-lead="false"] { border-width: 1.5px; opacity: 0.5; }
-.model-tag { position: absolute; display: inline-flex; align-items: center; gap: 5px; overflow: hidden; background: var(--red); color: var(--on-red); font-size: 11px; font-weight: 600; line-height: 16px; padding: 2px 7px; border-radius: 4px; white-space: nowrap; }
+.model-tag { position: absolute; display: inline-flex; align-items: center; gap: 5px; overflow: hidden; background: var(--model, var(--red)); color: var(--on-model, var(--on-red)); font-size: 11px; font-weight: 600; line-height: 16px; padding: 2px 7px; border-radius: 4px; white-space: nowrap; }
 .model-mark-tag { left: -2px; bottom: 100%; margin-bottom: 2px; padding: 1px 6px; }
 .model-tag-what { font-weight: 400; overflow: hidden; text-overflow: ellipsis; }
 .model-tag-dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
-.model-pointer { position: absolute; pointer-events: auto; display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border: 0; border-radius: var(--radius-pill); background: var(--red); color: var(--on-red); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; box-shadow: var(--shadow-lift); }
+.model-pointer { position: absolute; pointer-events: auto; display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border: 0; border-radius: var(--radius-pill); background: var(--model, var(--red)); color: var(--on-model, var(--on-red)); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; box-shadow: var(--shadow-lift); }
 .model-pointer-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .model-pointer:focus-visible, .model-dot:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 /* The same, on a card anywhere in the studio (ModelMark.tsx), and on a design sheet's frame. */
-.model-on { position: absolute; inset: -4px; z-index: 3; pointer-events: none; border: 2px solid var(--red); border-radius: calc(var(--radius-lg) + 4px); box-shadow: 0 0 0 4px color-mix(in srgb, var(--red) 16%, transparent); }
+.model-on { position: absolute; inset: -4px; z-index: 3; pointer-events: none; border: 2px solid var(--model, var(--red)); border-radius: calc(var(--radius-lg) + 4px); box-shadow: 0 0 0 4px color-mix(in srgb, var(--model, var(--red)) 16%, transparent); }
 .model-on[data-running] { animation: model-glow 2.4s ease-in-out infinite; }
 .model-on-tag { left: 8px; top: -11px; max-width: calc(100% - 16px); }
-.design-frame-box > .model-on { inset: calc(-5px / var(--z)); border-width: calc(2px / var(--z)); border-radius: calc(4px / var(--z)); box-shadow: 0 0 0 calc(4px / var(--z)) color-mix(in srgb, var(--red) 16%, transparent); }
+.design-frame-box > .model-on { inset: calc(-5px / var(--z)); border-width: calc(2px / var(--z)); border-radius: calc(4px / var(--z)); box-shadow: 0 0 0 calc(4px / var(--z)) color-mix(in srgb, var(--model, var(--red)) 16%, transparent); }
 .design-frame-box > .model-on > .model-on-tag { left: 0; top: auto; bottom: 100%; margin-bottom: calc(4px / var(--z)); font-size: calc(11px / var(--z)); line-height: calc(16px / var(--z)); padding: calc(2px / var(--z)) calc(7px / var(--z)); border-radius: calc(4px / var(--z)); gap: calc(5px / var(--z)); max-width: 100%; }
 .design-frame-box > .model-on .model-tag-dot { width: calc(6px / var(--z)); height: calc(6px / var(--z)); }
+/* A model's frame off the board's view: a pointer at the view's edge, the way to it (DesignBoard.tsx). */
+.design-model-away { z-index: 6; max-width: 260px; }
+.design-model-away svg { flex-shrink: 0; }
+/* Following one model: who, and what it is doing where nothing on the page is outlined (FollowBar). */
+.follow-bar { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); z-index: 40; display: inline-flex; align-items: center; gap: 10px; max-width: min(560px, calc(100vw - 32px)); padding: 6px 6px 6px 12px; border-radius: var(--radius-pill); background: var(--model, var(--red)); color: var(--on-model, var(--on-red)); font-size: 13px; box-shadow: var(--shadow-lift); }
+.follow-bar-what { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.follow-bar button { flex-shrink: 0; border: 0; border-radius: var(--radius-pill); padding: 4px 10px; background: var(--on-model, #fff); color: var(--model, var(--red)); font: inherit; font-weight: 600; cursor: pointer; }
+.follow-bar button:focus-visible { outline: 2px solid var(--on-model, #fff); outline-offset: 2px; }
+/* Which model to follow, when more than one is at work. */
+.follow-choose { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.follow-choose button { width: 100%; display: grid; grid-template-columns: 10px 1fr; gap: 0 10px; align-items: center; text-align: left; padding: 6px 10px; border-radius: var(--radius-md); border: 1px solid var(--line); background: transparent; color: inherit; font: inherit; font-size: 13px; cursor: pointer; }
+.follow-choose button[aria-pressed="true"] { border-color: var(--model, var(--red)); box-shadow: inset 0 0 0 1px var(--model, var(--red)); }
+.follow-choose-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--model, var(--red)); }
+.follow-choose-what { grid-column: 2; font-size: 12px; color: var(--ink-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* A tab of a project where a model works now. */
 .tab[data-model] { box-shadow: inset 0 0 0 2px var(--red); }
 /* Which model answers, beside a message box (ModelPicker.tsx), and which one did, on an answer. */

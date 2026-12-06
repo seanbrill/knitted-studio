@@ -19,6 +19,7 @@
 // is how brand consistency dies quietly. Unlocking is a human act in the UI.
 
 import { readFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
 import { getStore } from "@knitted/core/node";
 import { clientLabel, runTool, toolContext, toolsFor, TOOLS } from "./context.mjs";
 import { answer } from "./protocol.mjs";
@@ -36,7 +37,9 @@ const store = () => getStore();
 let client;
 // --tools=design, or tool names separated by commas: a shorter list for a client that pays for each tool's words (TOOL_SETS).
 const only = toolsFor(process.argv.find((a) => a.startsWith("--tools="))?.slice(8) ?? process.env.KNITTED_MCP_TOOLS);
-const call = async (name, args) => runTool(name, args, await toolContext({ store: store(), client: clientLabel(client), tools: only }));
+// This process serves one client, so it is one session: told apart from another model of the same name.
+const session = `stdio.${process.pid}.${randomBytes(4).toString("hex")}`;
+const call = async (name, args) => runTool(name, args, await toolContext({ store: store(), client: clientLabel(client), session, tools: only }));
 
 /** The tools as plain async functions, one per registry entry, so tests and scripts can call them without MCP. */
 export const tools = Object.fromEntries(TOOLS.map((t) => [t.name, (args) => call(t.name, args)]));

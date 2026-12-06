@@ -27,7 +27,8 @@ import { KnitDialog } from "./editor/KnitDialog";
 import { ModelPresence } from "./ModelPresence";
 import { ModelAtWork } from "./ModelAtWork";
 import { ModelMark } from "./ModelMark";
-import { leadOf, useMarks, type Mark } from "@/lib/agent";
+import { leadOf, modelColor, placeOf, useAgent, useMarks, type Mark } from "@/lib/agent";
+import { useFollow } from "@/lib/follow";
 import { ZoomControls } from "./ZoomControls";
 import { keyText } from "./Shortcuts";
 import { CommentThreads, PinCatch, Pins, shownThreads, useCommentState, useComments, type CommentsOn } from "./Comments";
@@ -122,6 +123,35 @@ type Mode = "live" | "pic";
 interface Rect { x: number; y: number; w: number; h: number }
 /** The part of the board in view, and at what zoom. */
 interface Seen extends Rect { z: number }
+/** The box round several, or null for none. */
+const unionOf = (bs: Rect[]): Rect | null => {
+  if (!bs.length) return null;
+  const x = Math.min(...bs.map((b) => b.x)), y = Math.min(...bs.map((b) => b.y));
+  return { x, y, w: Math.max(...bs.map((b) => b.x + b.w)) - x, h: Math.max(...bs.map((b) => b.y + b.h)) - y };
+};
+/** Whether a box is wholly in view, or near enough: the most of it that the view can hold. */
+const inside = (b: Rect, v: Rect) => b.x >= v.x - 1 && b.y >= v.y - 1 && (b.x + b.w <= v.x + v.w + 1 || b.w > v.w) && (b.y + b.h <= v.y + v.h + 1 || b.h > v.h);
+/**
+ * Where to go to see one frame a model works on: its top, as much of it as a view in the shape of a
+ * screen holds. A tall page fitted whole is too small to read, and its height is only a guess until
+ * it is drawn; its top has the model's name on it.
+ */
+const topOf = (b: Rect): Rect => ({ ...b, h: Math.min(b.h, b.w * 0.75) });
+/** Whether two boxes meet at all. */
+const meets = (a: Rect, b: Rect) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+/**
+ * Where on the view's edge to point at a box out of sight, in the view's pixels, and which way:
+ * on the line from the view's middle to the box's, `room` in from the edge.
+ */
+function pointAt(b: Rect, v: Seen, room = 44): { x: number; y: number; turn: number } {
+  const vx = v.x + v.w / 2, vy = v.y + v.h / 2;
+  const dx = b.x + b.w / 2 - vx, dy = b.y + b.h / 2 - vy;
+  const hw = Math.max(1, v.w / 2 - room / v.z), hh = Math.max(1, v.h / 2 - room / v.z);
+  const t = Math.min(dx ? hw / Math.abs(dx) : Infinity, dy ? hh / Math.abs(dy) : Infinity);
+  // Kept whole in the view: the pointer is up to 260 wide, centred on its point.
+  const x = Math.min(Math.max((vx + dx * t - v.x) * v.z, 140), v.w * v.z - 140), y = Math.min(Math.max((vy + dy * t - v.y) * v.z, 24), v.h * v.z - 24);
+  return { x, y, turn: (Math.atan2(dy, dx) * 180) / Math.PI };
+}
 /** A point on the board, to be at a point of the view. */
 interface Anchor { bx: number; by: number; sx: number; sy: number }
 /** What is being moved, before it is saved: a section to a place (and those not placed yet pinned where they stand), a section's wrap, or a frame. */
@@ -315,8 +345,20 @@ export function DesignBoard({ projectId, initial, swatch }: { projectId: string;
   }, [design.id, metaOf]);
 
   // The frames a model is designing or looking at, outlined; following it, the newest is brought into view.
-  const marks = useMarks((w) => (w.designId === initial.id ? w.frameIds : null));
-  const leadFrame = leadOf(marks);
+  const marked = useMarks((w) => (w.designId === initial.id ? w.frameIds : null));
+  // Following one model, where it last was on this sheet stays outlined after its call ends, so a
+  // model that stopped to think, or has finished, still shows the person where it was.
+  const followWho = useFollow((f) => (f.on ? f.who : null));
+  const agent = useAgent();
+  const lastHere = followWho ? placeOf(agent, followWho)?.call : undefined;
+  const marks = useMemo(() => {
+    if (!lastHere || lastHere.where.designId !== initial.id || !lastHere.where.frameIds?.length) return marked;
+    const out = new Map(marked);
+    const color = agent?.sessions?.find((x) => x.id === followWho)?.color ?? lastHere.color ?? 0;
+    for (const id of lastHere.where.frameIds) if (!out.has(id)) out.set(id, { who: lastHere.client, by: followWho!, color, what: `Last here: ${lastHere.summary}`, running: false, at: Date.parse(lastHere.startedAt) });
+    return out;
+  }, [marked, lastHere, followWho, agent, initial.id]);
+  const leadFrame = leadOf(marks, followWho);
   const where = design.sections.map((section) => ({ section, frame: section.frames.find((x) => x.id === selected) })).find((w): w is { section: SectionMeta; frame: FrameMeta } => !!w.frame) ?? null;
   const selectedCode = where ? codeOf(where.frame.id) : undefined;
   const full: DesignFrame | null = where && selectedCode ? { ...where.frame, html: selectedCode.html, css: selectedCode.css } : null;
@@ -560,6 +602,31 @@ export function DesignBoard({ projectId, initial, swatch }: { projectId: string;
   const lookSoon = useCallback(() => { if (!settle.current) settle.current = setTimeout(() => { settle.current = undefined; look(); }, 100); }, [look]);
   useEffect(() => { if (ready) lookSoon(); }, [ready, z, lay, viewW, viewH, lookSoon]);
   useEffect(() => () => clearTimeout(settle.current), []);
+
+  // ── where models are on the sheet ──
+  // Each model's newest frames: those of its newest call here, all of them when it works on several at once.
+  const modelSpots = useMemo(() => {
+    const by = new Map<string, { ids: string[]; mark: Mark }>();
+    for (const [id, m] of marks) {
+      const was = by.get(m.by);
+      if (!was || m.at > was.mark.at) by.set(m.by, { ids: [id], mark: m });
+      else if (m.at === was.mark.at) was.ids.push(id);
+    }
+    return [...by.values()].map((x) => ({ ...x, box: unionOf(x.ids.map((id) => boxOf.get(id)).filter((b): b is LaidFrame => !!b)) })).filter((x): x is { ids: string[]; mark: Mark; box: Rect } => !!x.box);
+  }, [marks, boxOf]);
+  // Following: glide to the followed model's frames as each of its calls comes in, unless they are in view already.
+  const followed = modelSpots.find((x) => x.mark.by === followWho);
+  const seenRef = useRef(seen);
+  useEffect(() => { seenRef.current = seen; }, [seen]);
+  // Not while the board is first drawn: its first frames are measured then, and the view placed, which would undo a glide.
+  const [settled, setSettled] = useState(false);
+  useEffect(() => { if (!ready) return; const t = setTimeout(() => setSettled(true), 600); return () => clearTimeout(t); }, [ready]);
+  useEffect(() => {
+    if (!followed || !settled) return;
+    const v = seenRef.current;
+    if (v && inside(followed.ids.length > 1 ? followed.box : topOf(followed.box), v)) return;
+    if (followed.ids.length > 1) zoomToBox(followed.box, FRAME_ROOM, 1); else zoomToBox(topOf(followed.box), FRAME_ROOM);
+  }, [followed?.mark.at, followed?.ids.join(","), followWho, settled]); // eslint-disable-line react-hooks/exhaustive-deps
   // At the zoom the board was seen at: ahead of React's while a pinch runs.
   const modes = useMemo(() => (seen ? pickModes(lay, seen, seen.z, selected, pics, noPic) : new Map<string, Mode>()), [seen, lay, selected, pics, noPic]);
   useEffect(() => { need([...modes].filter(([, m]) => m === "live").map(([id]) => id)); }, [modes, need]);
@@ -870,10 +937,11 @@ export function DesignBoard({ projectId, initial, swatch }: { projectId: string;
   };
 
   // A frame's handlers, the same from one drawing to the next, so a frame that has not changed is not drawn again.
-  const act = useRef<Act>({ select: () => {}, zoom: () => {}, height: onHeight, comment: () => {}, picFailed, down: () => {} });
+  const act = useRef<Act>({ select: () => {}, zoom: () => {}, height: onHeight, comment: () => {}, picFailed, down: () => {}, box: () => {} });
   useLayoutEffect(() => {
     act.current.select = (id) => setSelected(id);
     act.current.zoom = zoomToFrame;
+    act.current.box = (r, most) => zoomToBox(r, FRAME_ROOM, most);
     act.current.height = onHeight;
     act.current.picFailed = picFailed;
     act.current.down = frameDown;
@@ -1024,6 +1092,8 @@ export function DesignBoard({ projectId, initial, swatch }: { projectId: string;
           </div>
         </div>
         {showMap && <BoardMap lay={lay} box={mapView} onGo={(bx, by) => { const v = view.current; if (!v) return; stopGlide(); bring({ bx, by, sx: v.clientWidth / 2, sy: v.clientHeight / 2 }); lookSoon(); mapSoon(); }} />}
+        {/* A model working out of sight: a pointer at the view's edge, the way there, whether or not it is followed. */}
+        {seen && <ModelsAway spots={modelSpots} seen={seen} act={act} />}
         </div>
 
         {(commenting || where) && (
@@ -1097,6 +1167,8 @@ type Act = {
   comment: (id: string, x: number, y: number) => void; picFailed: (id: string, url: string) => void;
   /** A press on the frame, which may become a drag. */
   down: (e: React.PointerEvent, id: string) => void;
+  /** Glide to part of the board: where a model is working. `most`: the zoom it goes to at most. */
+  box: (r: Rect, most?: number) => void;
 };
 
 /**
@@ -1127,6 +1199,22 @@ function BoardMap({ lay, box, onGo }: { lay: BoardLayout; box: React.RefObject<S
  * One frame on the board: its label, the frame drawn live (`doc`), as a picture (`pic`) or as its
  * outline, and the button that selects it. Drawn again only when something it shows changes.
  */
+/** A pointer at the view's edge for each model whose frames are out of sight: pressing it glides there. */
+function ModelsAway({ spots, seen, act }: { spots: { ids: string[]; mark: Mark; box: Rect }[]; seen: Seen; act: { current: Act } }) {
+  return <>{spots.filter((x) => !meets(x.box, seen)).map((x) => {
+    const p = pointAt(x.box, seen);
+    return (
+      <Tip key={x.mark.by} text={x.mark.what}>
+        <button type="button" className="model-pointer design-model-away" data-testid="model-away" onClick={() => (x.ids.length > 1 ? act.current.box(x.box, 1) : act.current.box(topOf(x.box)))}
+          style={{ left: p.x, top: p.y, transform: "translate(-50%, -50%)", "--model": modelColor(x.mark.color) } as CSSProperties}>
+          <ArrowLeft size={14} aria-hidden style={{ transform: `rotate(${p.turn - 180}deg)` }} />
+          <span className="model-pointer-text">Show where {x.mark.who} is working</span>
+        </button>
+      </Tip>
+    );
+  })}</>;
+}
+
 const FrameView = memo(function FrameView({ f, x, y, h, rev, doc, pic, selected, mark, lead, act, pins, catching, lifted, piece }: {
   f: Pick<FrameMeta, "id" | "name" | "width" | "height" | "by" | "piece">; x: number; y: number; h: number; rev: string; doc: string | null; pic: string | null;
   selected: boolean; mark?: Mark; lead: boolean; act: { current: Act };
@@ -1159,7 +1247,7 @@ const FrameView = memo(function FrameView({ f, x, y, h, rev, doc, pic, selected,
             onError={() => act.current.picFailed(f.id, pic)} /> : null}
         {/* data-pan-ok: with a frame focused, Space still drags the board about. */}
         <button type="button" className="design-frame-hit" data-pan-ok aria-label={`${f.name}, ${frameSize(f)}`} aria-pressed={selected} onPointerDown={(e) => act.current.down(e, f.id)} onClick={() => act.current.select(f.id)} onDoubleClick={() => act.current.zoom(f.id)} />
-        <ModelMark mark={mark} lead={lead} />
+        <ModelMark mark={mark} lead={lead} scroll={false} />
         {pins}
         {catching && <PinCatch label={`Place a comment on ${f.name}`} onSpot={(px, py) => act.current.comment(f.id, px, py)} />}
       </div>

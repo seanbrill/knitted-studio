@@ -18,15 +18,19 @@ import { createHash, randomBytes } from "node:crypto";
 import { answer } from "@knitted/mcp/protocol";
 import { clientLabel, runTool, toolContext, toolsFor, TOOLS } from "@knitted/mcp/context";
 import { isMcpKey } from "@/lib/mcp-key";
+import { agentState } from "@knitted/core/node";
 import { fail, store } from "@/lib/server";
 
 export const dynamic = "force-dynamic";
 type Ctx = { params: Promise<{ key: string }> };
 
-// Who connected last, from initialize's clientInfo, so the studio can say "Claude Code is
-// filling headline". With no sessions there is no telling two clients apart; the last to
-// connect names the calls, and a client that never said gets "A model".
-const g = globalThis as unknown as { __knittedMcpClient?: string };
+// Who each session is, from its initialize's clientInfo, so the studio can say "Claude Code 2
+// is filling headline" and tell two Claude Codes apart. A session the studio has not seen since
+// it started is found in what the library remembers of its calls (core agent.ts). A client that
+// never sends its session id back is named by the last to connect, as before; one that never
+// said who it is gets "A model".
+const g = globalThis as unknown as { __knittedMcpClient?: string; __knittedMcpSessions?: Map<string, string> };
+const sessions = (g.__knittedMcpSessions ??= new Map());
 
 /** What names the tools a client is given: their names, descriptions and inputs. */
 const toolsKey = createHash("sha1").update(JSON.stringify(TOOLS.map((t: { name: string; description: string; inputSchema: unknown }) => [t.name, t.description, t.inputSchema]))).digest("hex").slice(0, 12);
@@ -55,21 +59,32 @@ export async function POST(req: Request, { params }: Ctx) {
   let only: ReturnType<typeof toolsFor>;
   try { only = toolsFor(new URL(req.url).searchParams.get("tools")); } catch (e) { return rpcError(-32602, String((e as Error).message), 400); }
   const s = store();
-  const call = async (name: string, args: Record<string, unknown>) => runTool(name, args, await toolContext({ store: s, client: clientLabel(g.__knittedMcpClient), tools: only }));
+  const sent = req.headers.get("mcp-session-id");
+  // A new session is named for the tools it is given now; an old one keeps its name, so it is told until it reconnects.
+  let session: string | null = sent;
+  const clientOf = (id: string | null) => (id && (sessions.get(id) ?? agentState(s).sessions?.find((x) => x.id === id)?.client)) || null;
+  const call = async (name: string, args: Record<string, unknown>) => runTool(name, args, await toolContext({
+    store: s, client: clientOf(session) ?? clientLabel(g.__knittedMcpClient), ...(session ? { session } : {}), tools: only,
+  }));
   const messages: unknown[] = Array.isArray(msg) ? msg : [msg];
   const replies: unknown[] = [];
-  const was = staleSince(req.headers.get("mcp-session-id"));
+  const was = staleSince(sent);
   let started = false;
   for (const m of messages) {
     const init = m as { method?: string; params?: { clientInfo?: { name?: unknown } } };
-    if (init?.method === "initialize") started = true;
-    if (init?.method === "initialize" && typeof init.params?.clientInfo?.name === "string") g.__knittedMcpClient = init.params.clientInfo.name;
+    if (init?.method === "initialize") {
+      started = true;
+      session = newSession();
+      const name = typeof init.params?.clientInfo?.name === "string" ? init.params.clientInfo.name : undefined;
+      if (name) g.__knittedMcpClient = name;
+      sessions.set(session, clientLabel(name));
+      if (sessions.size > 200) sessions.delete(sessions.keys().next().value!);
+    }
     const r = (await answer(m, call, { tools: only })) as { result?: { content?: { type: string; text: string }[] } } | null;
     if (was && init?.method === "tools/call" && Array.isArray(r?.result?.content)) r.result.content.push({ type: "text", text: reconnect(was) });
     if (r) replies.push(r);
   }
-  // A new session is named for the tools it is given now; an old one keeps its name, so it is told until it reconnects.
-  const headers = started ? { "mcp-session-id": newSession() } : undefined;
+  const headers = started && session ? { "mcp-session-id": session } : undefined;
   // Only notifications, which get no reply.
   if (!replies.length) return new Response(null, { status: 202, headers });
   return Response.json(Array.isArray(msg) ? replies : replies[0], { headers });

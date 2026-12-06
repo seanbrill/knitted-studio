@@ -67,3 +67,42 @@ test("a call whose process stopped without ending it reads as failed, not as wor
   assert.equal(d.state, "failed");
   assert.match(d.note, /stopped without saying how it went/);
 });
+
+test("two models of one name at work at once are told apart, each by a number and a colour of its own", () => {
+  const store = openStore(file());
+  agentEnd(store, agentBegin(store, { ...call(), session: "a" }), { state: "done" });
+  agentEnd(store, agentBegin(store, { ...call(), session: "b" }), { state: "done" });
+  agentBegin(store, { ...call(), client: "Cursor", session: "c" });
+  const { calls, sessions } = agentState(store);
+  assert.deepEqual(calls.map((c) => c.client), ["Claude Code", "Claude Code 2", "Cursor"]);
+  assert.deepEqual(calls.map((c) => c.color), [0, 1, 2]);
+  assert.deepEqual(calls.map((c) => c.session), ["a", "b", "c"]);
+  assert.equal(sessions.length, 3);
+  // The first keeps its name and colour as it goes on.
+  agentBegin(store, { ...call(), session: "a" });
+  assert.equal(agentState(store).calls.at(-1).client, "Claude Code");
+  assert.equal(agentState(store).calls.at(-1).color, 0);
+  // A call with no session is named as it says, as before.
+  agentBegin(store, call());
+  assert.equal(agentState(store).calls.at(-1).client, "Claude Code");
+  assert.equal(agentState(store).calls.at(-1).session, undefined);
+});
+
+test("a session remembers the last place it worked or looked, past its last calls, for Follow to go to", () => {
+  const store = openStore(file());
+  const read = { client: "Claude Code", tool: "get_design", summary: "Reading Website", edits: false, where: { projectId: "pj", designId: "ds", frameIds: ["f4"] }, session: "a" };
+  agentEnd(store, agentBegin(store, read), { state: "done" });
+  // A call with no place (listing projects) does not take its last place away.
+  agentEnd(store, agentBegin(store, { ...read, tool: "list_projects", summary: "Listing projects", where: {} }), { state: "done" });
+  for (let i = 0; i < 40; i++) agentEnd(store, agentBegin(store, { ...call(`other ${i}`), session: "b" }), { state: "done" });
+  const a = agentState(store).sessions.find((x) => x.id === "a");
+  assert.equal(a.last.tool, "get_design");
+  assert.deepEqual(a.last.where.frameIds, ["f4"]);
+  assert.ok(!agentState(store).calls.some((c) => c.session === "a"), "its calls are gone, its place is not");
+  // What a call made is added to its place when it ends; a call that failed leaves the place it had.
+  const id = agentBegin(store, { ...read, tool: "set_design_frame", summary: "Designing", edits: true, where: { projectId: "pj", designId: "ds" } });
+  agentEnd(store, id, { state: "done", where: { frameIds: ["f9"] } });
+  assert.deepEqual(agentState(store).sessions.find((x) => x.id === "a").last.where.frameIds, ["f9"]);
+  agentEnd(store, agentBegin(store, { ...read, where: { projectId: "pj2" } }), { state: "failed" });
+  assert.equal(agentState(store).sessions.find((x) => x.id === "a").last.where.projectId, "pj2", "where it went to look still counts");
+});

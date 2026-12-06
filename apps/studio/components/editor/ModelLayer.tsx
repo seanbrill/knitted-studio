@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import { bounds, union, type Box, type Stitch } from "@knitted/core";
 import { Tip, icons } from "@knitted/ui";
-import { marksOn, useAgent, useNow } from "@/lib/agent";
+import { marksOn, modelColor, useAgent, useNow } from "@/lib/agent";
 import { ENDED_MS, focusOn, liveOn, meets, stepOf, workOn, type Rect } from "@/lib/editor/live";
 import { ModelBubble } from "./ModelBubble";
 import { useFollow } from "@/lib/follow";
@@ -61,7 +61,8 @@ export function ModelLayer({ patternId, stitches, box, scale, at, size, frame, s
     pointer = { left, top, w, h, turn: (Math.atan2(cy - (top + h / 2), cx - (left + w / 2)) * 180) / Math.PI - 180 };
   }
   // Following, the canvas goes to what it changes when that is out of sight, each time it moves on.
-  const following = useFollow((f) => f.on);
+  // Only the model followed moves it: another at work here is outlined, and left where it is.
+  const following = useFollow((f) => f.on && (!f.who || f.who === marks?.by));
   const goTo = (lead.length ? lead : marked).map((s) => s.id).join(",");
   useEffect(() => {
     if (following && away) onShow(away);
@@ -86,7 +87,7 @@ export function ModelLayer({ patternId, stitches, box, scale, at, size, frame, s
     : live.done && live.text ? `${live.kind === "note" ? `${live.client} thought` : `${live.client} answered`}: ${live.text}` : "";
 
   return (
-    <div className="model-layer">
+    <div className="model-layer" style={marks ? ({ "--model": modelColor(marks.color) } as CSSProperties) : undefined}>
       {work && <div aria-hidden className="model-frame" data-running={work.running || undefined} style={{ left: at.x - 5, top: at.y - 5, width: frame.w + 10, height: frame.h + 10 }} />}
       {tag && work && (
         <span aria-hidden className="model-tag" style={{ left: tag.x, top: tag.y, maxWidth: tag.w }}>

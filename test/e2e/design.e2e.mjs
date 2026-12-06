@@ -75,7 +75,7 @@ test("a frame's code is changed in the inspector, shows on the board, and Undo t
   await page.getByRole("status").filter({ hasText: "Saved" }).waitFor();
 
   await inspector.getByLabel("HTML").fill("<script>alert(1)</script>");
-  await inspector.getByText(/Scripts do not run in a design/).waitFor();
+  await inspector.getByText(/<script> does not run in a design/).waitFor();
   assert.equal(await inspector.getByRole("button", { name: "Save" }).isDisabled(), true);
   await inspector.getByRole("button", { name: "Discard" }).click();
 

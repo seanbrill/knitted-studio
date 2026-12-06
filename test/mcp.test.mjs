@@ -813,7 +813,7 @@ test("design sheets: the model starts one from the brand, designs a frame and se
   assert.match(r.caption, /This is f9 as saved, at version \d+ of the sheet, drawn\./, "it names the frame and the version it drew");
   assert.deepEqual(drawn.at(-1), { id: d.id, frameId: "f9" });
   await assert.rejects(t.set_design_frame.handler({ designId: d.id, section: "s9", name: "X", html: "" }, { store, engine }), /no section "s9"/);
-  await assert.rejects(t.set_design_frame.handler({ designId: d.id, section: "Pages", name: "X", html: "<script>1</script>" }, { store, engine }), /Scripts do not run/);
+  await assert.rejects(t.set_design_frame.handler({ designId: d.id, section: "Pages", name: "X", html: "<script>1</script>" }, { store, engine }), /<script> does not run/);
   // One frame is that frame, not the sheet with it.
   const one = await tools.get_design({ designId: d.id, frameId: "f9" });
   assert.deepEqual([one.section, one.frame.id, one.frame.html, one.sections], [{ id: "s4", name: "Pricing" }, "f9", '<h1>Plans</h1><img src="yarn:logo">', undefined]);
@@ -869,7 +869,7 @@ test("a model that reads only words is told in words what is off in a frame, and
   measure = { f1: { width: 1440, height: 720, fixed: null, wide: [], flat: [], empty: false } };
   const css = ".color-grid{display:grid;gap:24px}.color-card{padding:16px}.color-swatch{height:120px;background:var(--color-primary)}";
   const fixed = await t.set_design_frame.handler({ designId: d.id, frameId: "f1", html, css }, { store, engine });
-  assert.match(fixed.caption, /Checked in words: f1 "Colours", 1440 wide, 720 tall: nothing found wrong\.$/);
+  assert.match(fixed.caption, /Checked in words: f1 "Colours", 1440 wide, 720 tall: nothing found wrong\. Next: set_design_frame /);
   assert.doesNotMatch(fixed.caption, /left out|No CSS rule/);
   assert.equal((await tools.get_design({ designId: d.id, frameId: "f1" })).frame.starter, undefined);
 
@@ -951,7 +951,7 @@ test("a big sheet: frames added many at a time without a drawing each, read a pa
   assert.deepEqual(a.sections, [{ id: a.made.sections[0], name: "Shop", index: 1, frames: 45 }]);
   assert.ok(JSON.stringify(a).length < 2000, `the result stays small: ${JSON.stringify(a).length}`);
   await assert.rejects(tools.arrange_design({ designId: old.id, changes: [{ op: "addFrame", section: "Shop", name: "No code" }] }), /needs its html/);
-  await assert.rejects(tools.arrange_design({ designId: old.id, changes: [{ op: "addFrame", section: "Shop", name: "Bad", html: "<script>x</script>" }] }), /Scripts do not run/);
+  await assert.rejects(tools.arrange_design({ designId: old.id, changes: [{ op: "addFrame", section: "Shop", name: "Bad", html: "<script>x</script>" }] }), /<script> does not run/);
   // Many notes at once, the code kept.
   const u = await tools.arrange_design({ designId: old.id, changes: [{ op: "updateFrame", frameId: a.made.frames[0], note: "hero" }, { op: "updateFrame", frameId: a.made.frames[1], name: "Shop, phone", height: 844 }] });
   assert.deepEqual(u.made.frames, []);
@@ -985,22 +985,22 @@ test("a big sheet: frames added many at a time without a drawing each, read a pa
   // 90 frames and the empty Pages: a page of 80, then the rest, each section saying how many it has.
   const p1 = await tools.get_design({ designId: site.id });
   assert.deepEqual([p1.frameCount, p1.page, p1.pages], [90, 1, 2]);
-  assert.match(p1.next, /^page 2 for frames 81 to 90 of 90/);
+  assert.match(p1.next, /^Next: get_design \{"designId":"[^"]+","page":2\} for frames 81 to 90 of 90\.$/);
   assert.deepEqual(p1.sections.map((s) => [s.name, s.frameCount, s.frames?.length ?? 0]), [["Shop", 45, 45], ["Pages", 0, 0], ["Shop, again", 45, 35]]);
   const p2 = await tools.get_design({ designId: site.id, page: 2 });
   assert.deepEqual(p2.sections.map((s) => s.frames?.length ?? 0), [0, 0, 10]);
-  assert.equal(p2.next, undefined);
+  assert.doesNotMatch(p2.next, /"page"/, "the last page sends the model on, not to another page");
   assert.ok(p1.sections[0].frames.every((f) => /^[0-9a-f]{16}$/.test(f.hash) && f.html === undefined));
   assert.equal((await tools.get_design({ designId: site.id, code: true })).sections[0].frames.length, 15, "code a few frames at a time");
   // The list says what each sheet holds, not every frame.
-  const list = await tools.list_designs({ projectId: project.id });
+  const list = (await tools.list_designs({ projectId: project.id })).designs;
   const listed = list.find((x) => x.id === site.id);
   assert.deepEqual([listed.frameCount, listed.sections.map((s) => s.frames)], [90, [45, 0, 45]]);
   assert.equal(listed.sections[0].frames, 45);
 
   // A big sheet's view names its sections with how many frames each, not every frame.
   const v = await t.view_design.handler({ designId: site.id }, { store, engine });
-  assert.match(v.caption, /^This is New site: Shop \(s\d+, 45\); Pages \(s1, 0\); Shop, again \(s\d+, 45\), at version \d+\. Checked in words: All 90 frames: nothing found wrong in the code \(the drawing was not measured\)\.$/);
+  assert.match(v.caption, /^This is New site: Shop \(s\d+, 45\); Pages \(s1, 0\); Shop, again \(s\d+, 45\), at version \d+\. Checked in words: All 90 frames: nothing found wrong in the code \(the drawing was not measured\)\. Next: set_design_frame \{[^}]*\} to change a frame; /);
   assert.deepEqual(drawn.at(-1), { id: site.id, model: true, sectionId: undefined, frameId: undefined });
 });
 
@@ -1040,4 +1040,85 @@ test("a model reads the person's comments, looks at the spot each is pinned to, 
   assert.deepEqual((await tools.list_comments({ knitId: k.id })).comments.map((x) => x.n), [2], "a resolved one is not open");
   assert.equal((await tools.list_comments({ knitId: k.id, open: false })).comments.length, 2);
   assert.deepEqual([lastCall().summary, lastCall().edits], ["Reading the comments", false]);
+});
+
+// ── A model that invents ids, skips the guide, or sends a whole page (the FileFreak write-up) ──
+
+test("an id that is not there is answered with what is, and the call that lists or makes it", async () => {
+  const { deleteDesign } = await import("@knitted/core/node");
+  const comics = store.createProject({ name: "Cosmic Comics" });
+  // Qwen 0.8B's call: a design id made of the project id's characters, and no design made yet.
+  const madeUp = `ds_${comics.id.slice(3)}`;
+  await assert.rejects(tools.set_design_frame({ designId: madeUp, name: "cosmic_comics", section: "pages" }),
+    new RegExp(`^Error: No design "${madeUp}" in Cosmic Comics \\(${comics.id}\\)\\. Cosmic Comics \\(${comics.id}\\) has no design sheet yet: create_design makes one\\.$`));
+  assert.deepEqual([lastCall().state, lastCall().tool], ["failed", "set_design_frame"], "the studio shows the call, failed");
+  await assert.rejects(tools.get_project({ projectId: "pj_01" }), /^Error: No project "pj_01"\. The projects: .*Cosmic Comics \(pj_.*list_projects lists them; create_project makes one\.$/);
+  const site = await tools.create_design({ projectId: comics.id, name: "Comics site", start: "blank" });
+  assert.match(site.next, new RegExp(`^Next: set_design_frame \\{"designId":"${site.id}","section":"Pages","name":"Home"`));
+  await assert.rejects(tools.get_design({ designId: "ds_nope", projectId: comics.id }), /No design "ds_nope" in Cosmic Comics .*Cosmic Comics's designs: Comics site \(ds_/);
+  // By name, and left out where the project has only one.
+  assert.equal((await tools.get_design({ designId: "comics SITE" })).id, site.id);
+  assert.equal((await tools.get_design({ projectId: comics.id })).id, site.id, "the project's only design");
+  const other = await tools.create_design({ projectId: project.id, name: "Elsewhere sheet", start: "blank" });
+  await assert.rejects(tools.get_design({ designId: other.id, projectId: comics.id }), /is in Test \(pj_.*not in the project you named/);
+  await tools.create_design({ projectId: comics.id, name: "Comics site", start: "blank" });
+  await assert.rejects(tools.get_design({ designId: "Comics site" }), /More than one design is called "Comics site": .* Give its id\./);
+  await assert.rejects(tools.get_design({ projectId: comics.id }), /^Error: Say which design, by designId: its id or its name\. Cosmic Comics's designs: /);
+  deleteDesign(store, other.id);
+  await assert.rejects(tools.get_design({ designId: other.id }), new RegExp(`The design Elsewhere sheet \\(${other.id}\\) was deleted on \\d{4}-\\d\\d-\\d\\d\\. The person can bring it back from Designs\\.`));
+  // A frame by name, in a call and in arrange_design's changes.
+  const added = await tools.set_design_frame({ designId: site.id, section: "Pages", name: "Home", html: "<h1>Cosmic</h1>", css: "h1{font:700 48px var(--font-display)}", draw: "none" });
+  assert.match(added.next, new RegExp(`^Next: set_design_frame \\{"designId":"${site.id}","frameId":"${added.frameId}"`));
+  assert.equal((await tools.get_design({ designId: site.id, frameId: "home" })).frame.id, added.frameId);
+  await assert.rejects(tools.get_design({ designId: site.id, frameId: "About" }), new RegExp(`No frame "About" in Comics site \\(${site.id}\\)\\. Its frames: Home \\(${added.frameId}\\)\\.`));
+  const moved = await tools.arrange_design({ designId: site.id, changes: [{ op: "duplicateFrame", frameId: "Home", name: "Home, mobile" }] });
+  assert.equal(moved.made.frames.length, 1);
+  assert.match(moved.next, /^Next: view_design \{"designId":"ds_[^"]+","sectionId":"s\d+"\} to look at what changed/);
+  const list = await tools.list_designs({ projectId: comics.id });
+  assert.equal(list.designs.length, 2);
+  assert.match(list.next, /^Next: get_design /);
+  const empty = store.createProject({ name: "Empty for designs" });
+  assert.match((await tools.list_designs({ projectId: empty.id })).next, /^Next: create_design \{"projectId":"pj_[^"]+","name":"Website"\} to start one: this project has no design sheet yet\.$/);
+  // Other things not there say what they were and which call lists them.
+  await assert.rejects(tools.view_yarn({ yarnId: "yn_madeup" }), /^Error: No file in Yarn "yn_madeup": list_yarn lists a project's files\.$/);
+});
+
+test("a whole HTML page sent as a frame is taken apart and saved, with a note, not refused", async () => {
+  const comics = store.listProjects().find((p) => p.name === "Cosmic Comics");
+  const site = (await tools.list_designs({ projectId: comics.id })).designs.find((d) => d.frameCount > 0);
+  const page = `<!doctype html><html><head><meta charset="utf-8"><title>Cosmic Comics</title><link rel="preconnect" href="https://fonts.googleapis.com"><style>.hero{padding:80px}</style></head><body><section class="hero"><h1>Cosmic Comics</h1></section><script>go()</script></body></html>`;
+  const r = await tools.set_design_frame({ designId: site.id, section: "Pages", name: "Whole page", html: page, draw: "none" });
+  assert.match(r.saved, /^Added Whole page \(f\d+\)/);
+  assert.match(r.saved, /Taken as a whole page: kept what was inside <body>, moved its <style> into css.*left out <meta>, <title>, <link>.*Next time send only the body as html and the styles as css\./);
+  const f = (await tools.get_design({ designId: site.id, frameId: r.frameId })).frame;
+  assert.equal(f.html.trim(), '<section class="hero"><h1>Cosmic Comics</h1></section>');
+  assert.match(f.css, /\.hero\{padding:80px\}/);
+  // What is wrong is named, so a model knows what to change.
+  await assert.rejects(tools.set_design_frame({ designId: site.id, section: "Pages", name: "Framed", html: '<iframe src="x"></iframe>', draw: "none" }), /<iframe> is not allowed in a frame\. A frame's html is only what goes inside <body>/);
+  await assert.rejects(tools.set_design_frame({ designId: site.id, section: "Pages", name: "Clicky", html: '<button onclick="go()">Go</button>', draw: "none" }), /onclick= \(an event handler\)/);
+  // An SVG's own title is not a page's title.
+  const svg = await tools.set_design_frame({ designId: site.id, section: "Pages", name: "Icon", html: '<svg viewBox="0 0 10 10"><title>Star</title><path d="M0 0h10v10z"/></svg>', css: "svg{width:40px}", draw: "none" });
+  assert.match(svg.saved, /^Added Icon/);
+});
+
+test("the instructions lead with the first step and fit any client", async () => {
+  const { INSTRUCTIONS } = await import("../packages/mcp/src/protocol.mjs");
+  assert.ok(INSTRUCTIONS.length < 1000, `${INSTRUCTIONS.length} characters`);
+  assert.ok(INSTRUCTIONS.startsWith("First call list_projects"));
+  assert.match(INSTRUCTIONS, /list_designs, or create_design/);
+  const { TOOLS } = await import("@knitted/mcp/context");
+  for (const n of ["arrange_design", "set_design_frame"]) assert.ok(TOOLS.find((t) => t.name === n).description.length < 1200, `${n} is short`);
+  // What left the instructions is in the guide, where the voice tools send a model.
+  assert.match(await tools.get_guide({ topic: "voice" }), /synthesize_voiceover with the WHOLE script in ONE call/);
+});
+
+test("the same call refused the same way three times is told it is going round in circles", async () => {
+  const again = () => tools.get_design({ designId: "ds_round_and_round" }).then(() => "", (e) => e.message);
+  const first = await again();
+  assert.doesNotMatch(first, /third time/);
+  assert.doesNotMatch(await again(), /third time/);
+  assert.match(await again(), /This is the third time this same call was refused the same way, so sending it again will not change the answer\./);
+  // A call that works starts the count again.
+  await tools.list_projects();
+  assert.doesNotMatch(await again(), /third time/);
 });

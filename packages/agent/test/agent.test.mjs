@@ -96,7 +96,8 @@ test("a tool that fails is returned to the model as an error it can read, not a 
   const r = await runAgent({ store, projectId: project.id, patternId: story().id, prompt: "x", apiKey: "k", baseUrl: f.baseUrl });
   const tr = f.seen[1].body.messages.at(-1).content[0];
   assert.equal(tr.is_error, true);
-  assert.match(tr.content, /not here/);
+  // Said so the model can act on it: which pattern, and the ones the project has.
+  assert.match(tr.content, /No pattern "pt_does_not_exist" in .*Its patterns: /);
   assert.equal(r.text, "that pattern is missing");
   f.close();
 });

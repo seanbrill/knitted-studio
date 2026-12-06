@@ -7,7 +7,7 @@
 import { useEffect, useState } from "react";
 import { create } from "zustand";
 import { api, subscribeAgent } from "@knitted/core/client";
-import type { AgentCall, AgentState, AgentWhere, FolderSection } from "@knitted/core";
+import { MODEL_COLORS, type AgentCall, type AgentState, type AgentWhere, type FolderSection } from "@knitted/core";
 
 /** How long a finished call is still "just now" on the canvas: long enough to see, short enough to be true. */
 export const RECENT_MS = 6000;
@@ -57,10 +57,16 @@ export function useNow(ticks: (now: number) => boolean, every = 1000): number {
 export const endedAt = (c: AgentCall) => Date.parse(c.endedAt ?? c.startedAt);
 const newest = (s: AgentState | null) => s?.calls[s.calls.length - 1];
 
-/** The call to show: the newest one still running, else the newest. */
-export function current(s: AgentState | null): AgentCall | undefined {
-  const running = s?.calls.filter((c) => c.state === "running") ?? [];
-  return running[running.length - 1] ?? newest(s);
+/** Which model made a call: its session, or its name for a call that came without one (the studio's own runs). */
+export const whoOf = (c: AgentCall): string => c.session ?? c.client;
+/** A model's colour as CSS, one of six, the first the studio's red: set as --model where it is drawn. */
+export const modelColor = (i?: number): string => `var(--model-${(((i ?? 0) % MODEL_COLORS) + MODEL_COLORS) % MODEL_COLORS})`;
+
+/** The call to show: the newest one still running, else the newest; of one model's calls, when it is given. */
+export function current(s: AgentState | null, who?: string | null): AgentCall | undefined {
+  const calls = (s?.calls ?? []).filter((c) => !who || whoOf(c) === who);
+  const running = calls.filter((c) => c.state === "running");
+  return running[running.length - 1] ?? calls[calls.length - 1];
 }
 
 /** Whether a model is at work: a call running, or one that ended a moment ago. */
@@ -88,12 +94,74 @@ export function pathFor(c: AgentCall): string | null {
   return pj;
 }
 
+/** A page for a place a model was, from what it called there: for a session's last place, kept when its calls have scrolled away. */
+const placePath = (tool: string, where: AgentWhere) => pathFor({ tool, where } as AgentCall);
+/** The page a studio run works on, from what it last said about where it is. */
+const runPath = (w: { projectId?: string | null; patternId?: string | null; designId?: string | null }) =>
+  !w.projectId ? null : w.patternId ? `/projects/${w.projectId}/patterns/${w.patternId}` : w.designId ? `/projects/${w.projectId}/designs/${w.designId}` : `/projects/${w.projectId}`;
+
+/**
+ * Where one model is, or last was: the page of its newest call that has one, a look as much as a
+ * change, so a model reading the Brief is followed to the Brief, and one that has stopped leaves
+ * the person where it last worked. `who` is a session, a run's job, or a name.
+ */
+export function placeOf(s: AgentState | null, who: string): { to: string; call?: AgentCall; at: number } | null {
+  if (!s) return null;
+  const run = s.live?.find((l) => l.jobId === who && !l.ended);
+  if (run) { const to = runPath(run.where); if (to) return { to, at: Date.parse(run.at) }; }
+  const c = [...s.calls].reverse().find((x) => whoOf(x) === who && x.state !== "refused" && pathFor(x));
+  if (c) return { to: pathFor(c)!, call: c, at: Date.parse(c.startedAt) };
+  const last = s.sessions?.find((x) => x.id === who)?.last;
+  const to = last ? placePath(last.tool, last.where) : null;
+  return to && last ? { to, at: Date.parse(last.at) } : null;
+}
+
+/** One model at work now, or a moment ago: a row in the rail, a choice of whom to follow. */
+export interface Model {
+  /** What Follow follows: the session, or a studio run's job. */
+  who: string;
+  /** Its name as shown: "Claude Code", "Claude Code 2". */
+  label: string;
+  color: number;
+  what: string;
+  to: string | null;
+  running: boolean;
+  /** A run of the studio's own model. */
+  run?: string;
+}
+
+/**
+ * Every model at work now or a moment ago (LINGER_MS): each of the studio's own runs, each
+ * session from outside by its own name and colour, and any call that came without a session.
+ */
+export function modelsAtWork(s: AgentState | null, now: number): Model[] {
+  if (!s) return [];
+  const out: Model[] = [];
+  const recent = (c: AgentCall) => c.state === "running" || now - endedAt(c) < LINGER_MS;
+  const sessions = s.sessions ?? [];
+  for (const x of sessions) {
+    const c = current(s, x.id);
+    if (!c || !recent(c)) continue;
+    out.push({ who: x.id, label: x.label, color: x.color, what: c.summary, to: placeOf(s, x.id)?.to ?? null, running: c.state === "running" });
+  }
+  const runs = (s.live ?? []).filter((l) => !l.ended);
+  runs.forEach((l, i) => out.push({ who: l.jobId, run: l.jobId, label: l.client, color: (sessions.length + i) % MODEL_COLORS, what: l.text.trim().split("\n").filter(Boolean).at(-1) ?? "Thinking", to: placeOf(s, l.jobId)?.to ?? null, running: true }));
+  // A call with no session and no run of its own: named by its client, as before sessions.
+  const studio = new Set(runs.map((l) => l.client));
+  for (const c of [...s.calls].reverse()) {
+    if (c.session || studio.has(c.client) || !recent(c) || out.some((m) => m.who === c.client)) continue;
+    out.push({ who: c.client, label: c.client, color: c.color ?? 0, what: c.summary, to: placeOf(s, c.client)?.to ?? null, running: c.state === "running" });
+  }
+  return out;
+}
+
 /** The stitches of one pattern a model is changing now, or changed a moment ago, and who it is. */
-export function marksOn(s: AgentState | null, patternId: string, now: number): { ids: string[]; who: string; running: boolean } | null {
+export function marksOn(s: AgentState | null, patternId: string, now: number): { ids: string[]; who: string; by: string; color: number; running: boolean } | null {
   const calls = (s?.calls ?? []).filter((c) => c.edits && c.where.patternId === patternId && (c.state === "running" || (c.state === "done" && now - endedAt(c) < RECENT_MS)));
   const ids = [...new Set(calls.flatMap((c) => c.where.stitchIds ?? []))];
   if (!ids.length) return null;
-  return { ids, who: calls[calls.length - 1].client, running: calls.some((c) => c.state === "running") };
+  const last = calls[calls.length - 1];
+  return { ids, who: last.client, by: whoOf(last), color: last.color ?? 0, running: calls.some((c) => c.state === "running") };
 }
 
 /** The model that changed a pattern a moment ago, if one did: who to name when it reloads. A refused call changed nothing. */
@@ -111,8 +179,8 @@ export function ago(t: number, now: number): string {
   return m < 60 ? `${m} min ago` : `${Math.round(m / 60)} h ago`;
 }
 
-/** What a model is doing to one thing, for its card or frame: who, the step, and whether it is at it now. */
-export interface Mark { who: string; what: string; running: boolean; at: number }
+/** What a model is doing to one thing, for its card or frame: who (its name, and `by`, its session), the step, its colour, and whether it is at it now. */
+export interface Mark { who: string; by: string; color: number; what: string; running: boolean; at: number }
 
 /**
  * The things a model is working on now, or worked on a moment ago, by id: what each card or
@@ -124,14 +192,15 @@ export function marksBy(s: AgentState | null, of: (w: AgentWhere, c: AgentCall) 
     if (!(c.state === "running" || (c.state === "done" && now - endedAt(c) < RECENT_MS))) continue;
     const got = of(c.where, c);
     for (const id of Array.isArray(got) ? got : [got]) {
-      if (id) out.set(id, { who: c.client, what: c.summary, running: c.state === "running" || !!out.get(id)?.running, at: Date.parse(c.startedAt) });
+      if (id) out.set(id, { who: c.client, by: whoOf(c), color: c.color ?? 0, what: c.summary, running: c.state === "running" || !!out.get(id)?.running, at: Date.parse(c.startedAt) });
     }
   }
   return out;
 }
 
-/** The one a model is on now, of those marked: the newest. Follow brings it into view. */
-export const leadOf = (marks: Map<string, Mark>): string | null => [...marks].sort((a, b) => b[1].at - a[1].at)[0]?.[0] ?? null;
+/** The one a model is on now, of those marked: the newest, of one model's when it is given. Follow brings it into view. */
+export const leadOf = (marks: Map<string, Mark>, who?: string | null): string | null =>
+  [...marks].filter(([, m]) => !who || m.by === who).sort((a, b) => b[1].at - a[1].at)[0]?.[0] ?? null;
 
 /** marksBy, kept current: a mark goes a moment after the call it is for ends. */
 export function useMarks(of: Parameters<typeof marksBy>[1]): Map<string, Mark> {

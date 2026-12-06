@@ -1,5 +1,17 @@
 {
   "note": "Newest first. Each version's entry is added when main gives the app that version: what is under next, or else the commits that changed the app (docs/RELEASING.md).",
+  "next": {
+    "title": "Two models at once, and Follow that stays with one",
+    "items": [
+      "Each model connected is shown by its own name and colour, and two of the same kind are told apart: two Claude Code sessions are Claude Code and Claude Code 2.",
+      "Fixed: with two models at work, Follow jumped between their projects. It now asks which model to follow, and only that one moves you.",
+      "Follow goes where your model looks as well as where it changes things, and when it stops, leaves you where it last was. A bar at the bottom of the window says whom you are following, with Stop.",
+      "On a design sheet, Follow glides to each frame your model works on, and keeps the last one outlined. A model working on a frame out of sight is shown by an arrow at the edge of the board; press it to go there.",
+      "A model that gives an id that is not there is told what is there and which call lists or makes one, instead of \"That design is not here any more\". It can name a project, sheet, frame or pattern instead of giving its id.",
+      "A model that sends a whole web page as a frame has it saved, with its styles moved into the frame's CSS, instead of refused. A refusal now names what was not allowed, such as <meta> or onclick.",
+      "Models are told where to start in fewer words, and each design tool's answer ends with the call that usually comes next, which helps small models on your own computer."
+    ]
+  },
   "entries": [
     {
       "version": "0.1.60",

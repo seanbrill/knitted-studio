@@ -103,4 +103,6 @@ Your model uses `create_design`, `set_design_frame`, `arrange_design`, `get_desi
 
 On a big sheet, your model can add up to 50 frames in one go with `arrange_design`, then look at the section they are in once, instead of a picture for every frame. It can copy a section, with all its frames, from one of the project's sheets to another. Several models can work on one sheet at the same time: each change is kept whole, and each picture a model gets is of the frame it asked for.
 
-While it works, the frame it is designing or looking at is outlined in red on the board, with what it is doing, and a panel in the corner says the same. Press **Follow** there, and each frame it works on is brought into view.
+While it works, the frame it is designing or looking at is outlined on the board in your model's colour, with its name and what it is doing, and a panel in the corner says the same. Press **Follow** there, and the board glides to each frame it works on. Following it, the last frame it worked on stays outlined after it stops. When a model works on a frame out of sight, an arrow at the edge of the board points to it with the model's name; press the arrow to go there.
+
+Your model can name a sheet, a frame or a section instead of giving its id, where the name is unique, and each answer tells it the call that usually comes next. If it sends a whole web page as a frame, the sheet keeps what is inside the page's body, moves its styles into the frame's CSS, and tells your model so, rather than refusing it.

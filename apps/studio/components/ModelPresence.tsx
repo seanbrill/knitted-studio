@@ -1,37 +1,41 @@
 "use client";
 
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import type { AgentCall, AgentState } from "@knitted/core";
 import { Button, Popover, icons } from "@knitted/ui";
-import { RECENT_MS, ago, current, endedAt, isActive, pathFor, setPaused, useAgent, useNow } from "@/lib/agent";
+import { RECENT_MS, ago, current, endedAt, isActive, modelColor, modelsAtWork, placeOf, setPaused, useAgent, useNow, whoOf, type Model } from "@/lib/agent";
 import { useFollow } from "@/lib/follow";
 
 const { Check, X, AlertTriangle } = icons;
 
-/** The newest call that is somewhere to go: an edit, or a model looking at a pattern. */
-export const lead = (s: AgentState) => [...s.calls].reverse().find((x) => (x.edits || x.tool === "preview_pattern" || x.tool === "view_design") && pathFor(x));
+/** Moves come a second apart at most, so a model making quick calls in two places does not flicker the page between them. */
+const MOVE_MS = 1000;
+/** A model followed that has made no call for this long has gone: Follow stops. */
+const GONE_MS = 30 * 60_000;
 
-/** One model at work now: each run of the studio's own model, and each other model by name. */
-interface Worker { key: string; who: string; what: string; to: string | null; run?: string }
-
-const placeOf = (w: { projectId?: string | null; patternId?: string | null; designId?: string | null }) =>
-  !w.projectId ? null : w.patternId ? `/projects/${w.projectId}/patterns/${w.patternId}` : w.designId ? `/projects/${w.projectId}/designs/${w.designId}` : `/projects/${w.projectId}`;
-
-/** Everyone at work at once, so two runs side by side are two rows, each one to follow. */
-export function atWork(s: AgentState): Worker[] {
-  const runs = (s.live ?? []).filter((l) => !l.ended);
-  const out: Worker[] = runs.map((l) => ({ key: l.jobId, run: l.jobId, who: l.client, to: placeOf(l.where), what: l.text.trim().split("\n").filter(Boolean).at(-1) ?? "Thinking" }));
-  const studio = new Set(runs.map((l) => l.client));
-  for (const c of [...s.calls].reverse()) {
-    if (c.state !== "running" || studio.has(c.client) || out.some((w) => w.who === c.client)) continue;
-    out.push({ key: c.client, who: c.client, what: c.summary, to: pathFor(c) });
-  }
-  return out;
+/** The model Follow takes when the person presses Follow without choosing: the one at work, or the newest. */
+export function followable(s: AgentState, now: number): Model | null {
+  const ms = modelsAtWork(s, now);
+  if (ms.length) return ms.find((m) => m.running) ?? ms[0];
+  const c = current(s);
+  if (!c) return null;
+  const who = whoOf(c);
+  const x = s.sessions?.find((y) => y.id === who);
+  return { who, label: x?.label ?? c.client, color: x?.color ?? c.color ?? 0, what: c.summary, to: placeOf(s, who)?.to ?? null, running: c.state === "running" };
 }
 
-/** The place a followed run works now, from what it last said about where it is. */
-const runPlace = (s: AgentState, run: string) => { const l = s.live?.find((x) => x.jobId === run); return l ? placeOf(l.where) : null; };
+/** Start following one model: go where it is, or last was, and keep going as it moves. */
+function useStartFollowing() {
+  const follow = useFollow();
+  const router = useRouter();
+  const pathname = usePathname();
+  return (m: Model) => {
+    if (!m.to) return;
+    follow.start(m.to, pathname, m.who);
+    if (m.to !== pathname) router.push(m.to);
+  };
+}
 
 /**
  * A model at work, where the person can see it: who it is, what it is doing and where,
@@ -44,9 +48,12 @@ export function ModelPresence({ variant, patternId }: { variant: "rail" | "rail-
   const router = useRouter();
   const pathname = usePathname();
   const following = useFollow((f) => f.on);
+  const followed = useFollow((f) => (f.on ? f.who : null));
+  const [tick, setTick] = useState(0);
 
-  // Following: go where the newest edit is, as each one comes in. One effect, so a page
-  // the person went to themselves is seen before anything could take them away from it.
+  // Following: go where the one model followed is, as each of its calls comes in, a look as much
+  // as a change; when it stops, where it last was. One effect, so a page the person went to
+  // themselves is seen before anything could take them away from it.
   useEffect(() => {
     const f = useFollow.getState();
     if (!f.on || !s) return;
@@ -55,14 +62,21 @@ export function ModelPresence({ variant, patternId }: { variant: "rail" | "rail-
     if (pathname === f.from && f.target) { f.went(f.target, pathname); router.push(f.target); return; }
     if (pathname !== f.target) { f.stop(); return; } // somewhere else, by their own hand
     if (f.from) f.arrived();
-    const c = f.run ? null : lead(s);
-    const to = f.run ? runPlace(s, f.run) : c && pathFor(c);
-    if (to && to !== pathname) { f.went(to, pathname); router.push(to); }
-  }, [s, following, pathname, router]);
+    const who = f.who ?? followable(s, Date.now())?.who;
+    const p = who ? placeOf(s, who) : null;
+    if (!p) return;
+    if (Date.now() - p.at > GONE_MS && current(s, who)?.state !== "running") { f.stop(); return; }
+    if (p.to === pathname) return;
+    const wait = f.at + MOVE_MS - Date.now();
+    if (wait > 0) { const t = setTimeout(() => setTick((n) => n + 1), wait); return () => clearTimeout(t); }
+    f.went(p.to, pathname);
+    router.push(p.to);
+  }, [s, following, followed, pathname, router, tick]);
 
   if (!s || (!isActive(s, now) && !s.paused)) return null;
-  const c = current(s);
+  const c = current(s, followed);
   const who = c?.client ?? "Your model";
+  const color = c ? (s.sessions?.find((x) => x.id === whoOf(c))?.color ?? c.color ?? 0) : 0;
   const running = c?.state === "running" && !s.paused;
   const here = !!patternId && c?.where.patternId === patternId && (running || (!!c && now - endedAt(c) < RECENT_MS));
   const what = s.paused ? "Paused, its changes wait for you" : !c ? "" : running ? c.summary : `${c.summary}${c.state === "refused" ? ", refused" : c.state === "failed" ? ", failed" : ""}`;
@@ -73,7 +87,7 @@ export function ModelPresence({ variant, patternId }: { variant: "rail" | "rail-
 
   const dot = (
     <span aria-hidden className={running ? "working" : undefined}
-      style={{ width: 8, height: 8, borderRadius: "50%", flexShrink: 0, ...(running ? {} : s.paused ? { border: "1.5px solid var(--ember)" } : { background: "var(--red)" }) }} />
+      style={{ width: 8, height: 8, borderRadius: "50%", flexShrink: 0, ...(running ? {} : s.paused ? { border: "1.5px solid var(--ember)" } : { background: modelColor(color) }) }} />
   );
   // The space between name and summary draws nothing, but keeps the words shown words of
   // the button's name, as a person using voice control says them (WCAG 2.5.3).
@@ -86,13 +100,13 @@ export function ModelPresence({ variant, patternId }: { variant: "rail" | "rail-
       <span style={{ gridColumn: 2, fontSize: 12, color: "var(--on-rail-muted)", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{shown}</span>
     </button>
   ) : (
-    <button className="chip chip-button" aria-label={label} style={{ maxWidth: 380, borderColor: here ? "var(--red)" : undefined }}>
+    <button className="chip chip-button" aria-label={label} style={{ maxWidth: 380, borderColor: here ? modelColor(color) : undefined }}>
       {dot}{name}{" "}
       <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: "var(--ink-muted)" }}>{shown}</span>
     </button>
   );
   const popover = <Popover trigger={trigger} align="start"><Panel s={s} now={now} who={who} /></Popover>;
-  const many = variant === "rail" && !s.paused ? atWork(s) : [];
+  const many = variant === "rail" && !s.paused ? modelsAtWork(s, now) : [];
   if (many.length < 2) return popover;
   return (
     <>
@@ -102,27 +116,57 @@ export function ModelPresence({ variant, patternId }: { variant: "rail" | "rail-
   );
 }
 
-/** More than one at work: a row for each, and pressing one follows that one. */
-function AtWork({ list }: { list: Worker[] }) {
+/** More than one at work: a row for each in its own colour, and pressing one follows that one. */
+function AtWork({ list }: { list: Model[] }) {
   const follow = useFollow();
-  const router = useRouter();
-  const pathname = usePathname();
+  const start = useStartFollowing();
   return (
     <ul aria-label={`${list.length} at work`} style={{ listStyle: "none", margin: "0 0 var(--space-2)", padding: 0, display: "grid", gap: 4 }}>
       {list.map((w) => {
-        const on = follow.on && (follow.run ? follow.run === w.run : false);
+        const on = follow.on && follow.who === w.who;
         return (
-          <li key={w.key}>
-            <button disabled={!w.to} aria-pressed={on} aria-label={`${on ? "Following" : "Follow"} ${w.who}: ${w.what}`} title={w.what}
-              onClick={() => { if (on) { follow.stop(); return; } follow.start(w.to!, pathname, w.run); if (w.to !== pathname) router.push(w.to!); }}
-              style={{ width: "100%", display: "grid", gridTemplateColumns: "8px 1fr", gap: "0 10px", alignItems: "center", textAlign: "left", padding: "6px 12px", borderRadius: "var(--radius-md)", border: `1px solid ${on ? "var(--red)" : "rgba(246, 243, 239, 0.14)"}`, background: "transparent", color: "var(--on-rail)", font: "inherit", fontSize: 12, cursor: w.to ? "pointer" : "default" }}>
-              <span aria-hidden className="working" style={{ width: 8, height: 8, borderRadius: "50%" }} />
-              <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: "var(--on-rail-muted)" }}><span style={{ color: "var(--on-rail)", fontWeight: 600 }}>{on ? "Following" : w.who}</span>{" "}{w.what}</span>
+          <li key={w.who} style={{ "--model": modelColor(w.color) } as CSSProperties}>
+            <button disabled={!w.to} aria-pressed={on} aria-label={`${on ? "Following" : "Follow"} ${w.label}: ${w.what}`} title={w.what}
+              onClick={() => { if (on) { follow.stop(); return; } start(w); }}
+              style={{ width: "100%", display: "grid", gridTemplateColumns: "8px 1fr", gap: "0 10px", alignItems: "center", textAlign: "left", padding: "6px 12px", borderRadius: "var(--radius-md)", border: `1px solid ${on ? "var(--model)" : "rgba(246, 243, 239, 0.14)"}`, background: "transparent", color: "var(--on-rail)", font: "inherit", fontSize: 12, cursor: w.to ? "pointer" : "default" }}>
+              <span aria-hidden className={w.running ? "working" : undefined} style={{ width: 8, height: 8, borderRadius: "50%", background: "var(--model)" }} />
+              <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: "var(--on-rail-muted)" }}><span style={{ color: "var(--on-rail)", fontWeight: 600 }}>{on ? `Following ${w.label}` : w.label}</span>{" "}{w.what}</span>
             </button>
           </li>
         );
       })}
     </ul>
+  );
+}
+
+/**
+ * Follow, or Stop following. With more than one model at work it asks which: a row for each,
+ * in its colour, with what it is doing, and following one moves the person only for that one.
+ */
+export function FollowChoice({ s, now }: { s: AgentState; now: number }) {
+  const follow = useFollow();
+  const start = useStartFollowing();
+  if (follow.on) return <Button size="sm" variant="ghost" onClick={follow.stop}>Stop following</Button>;
+  const ms = modelsAtWork(s, now);
+  if (ms.length < 2) {
+    const m = followable(s, now);
+    return <Button size="sm" variant="ghost" disabled={!m?.to} onClick={() => m && start(m)}>Follow</Button>;
+  }
+  return (
+    <div role="group" aria-label="Follow which model?" style={{ display: "grid", gap: 6, flex: "1 1 100%" }}>
+      <span className="label" aria-hidden>Follow which?</span>
+      <ul className="follow-choose">
+        {ms.map((m) => (
+          <li key={m.who} style={{ "--model": modelColor(m.color) } as CSSProperties}>
+            <button type="button" disabled={!m.to} aria-label={`Follow ${m.label}: ${m.what}`} onClick={() => start(m)}>
+              <span aria-hidden className="follow-choose-dot" />
+              <strong>{m.label}</strong>
+              <span className="follow-choose-what">{m.what}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
@@ -135,12 +179,10 @@ function StateMark({ c }: { c: AgentCall }) {
 
 /** What it did lately, newest first, with the two things a person can do about it. */
 function Panel({ s, now, who }: { s: AgentState; now: number; who: string }) {
-  const follow = useFollow();
-  const router = useRouter();
-  const pathname = usePathname();
-  const c = lead(s);
-  const to = c ? pathFor(c) : null;
   const calls = [...s.calls].reverse().slice(0, 12);
+  // With more than one model, each row says whose it is, in its colour.
+  const several = new Set(calls.map(whoOf)).size > 1;
+  const colorOf = (x: AgentCall) => s.sessions?.find((y) => y.id === x.session)?.color ?? x.color ?? 0;
   return (
     <div role="region" aria-label="What your model is doing" style={{ width: 340, display: "grid", gap: "var(--space-3)" }}>
       <p className="body-sm" style={{ margin: 0 }}>
@@ -150,16 +192,18 @@ function Panel({ s, now, who }: { s: AgentState; now: number; who: string }) {
         {calls.map((x) => (
           <li key={x.id} className="body-sm" style={{ display: "grid", gridTemplateColumns: "16px 1fr auto", gap: 8, alignItems: "start" }}>
             <StateMark c={x} />
-            <span>{x.summary}{x.note && <span style={{ display: "block", color: "var(--ink-muted)" }}>{x.note}</span>}</span>
+            <span>
+              {/* The name in ink, the colour beside it: coloured words would not read on the dark theme. */}
+              {several && <strong style={{ marginRight: 6, whiteSpace: "nowrap" }}><span aria-hidden style={{ display: "inline-block", width: 8, height: 8, borderRadius: "50%", background: modelColor(colorOf(x)), marginRight: 5 }} />{x.client}</strong>}
+              {x.summary}{x.note && <span style={{ display: "block", color: "var(--ink-muted)" }}>{x.note}</span>}
+            </span>
             <span style={{ color: "var(--ink-muted)", whiteSpace: "nowrap" }}>{x.state === "running" ? "now" : ago(endedAt(x), now)}</span>
           </li>
         ))}
       </ol>
-      <div style={{ display: "flex", gap: "var(--space-2)" }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--space-2)", alignItems: "start" }}>
         <Button size="sm" onClick={() => void setPaused(!s.paused)}>{s.paused ? "Resume" : "Pause"}</Button>
-        {follow.on
-          ? <Button size="sm" variant="ghost" onClick={follow.stop}>Stop following</Button>
-          : <Button size="sm" variant="ghost" disabled={!to} onClick={() => { follow.start(to!, pathname); if (to !== pathname) router.push(to!); }}>Follow</Button>}
+        <FollowChoice s={s} now={now} />
       </div>
     </div>
   );

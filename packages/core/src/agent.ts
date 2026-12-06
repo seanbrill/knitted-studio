@@ -13,7 +13,7 @@
 import { tx } from "./db.ts";
 import { newId } from "./ids.ts";
 import type { Store } from "./store.ts";
-import type { AgentCall, AgentLive, AgentState, AgentWhere } from "./types.ts";
+import { MODEL_COLORS, type AgentCall, type AgentLive, type AgentSession, type AgentState, type AgentWhere } from "./types.ts";
 
 const KEEP = 30;
 // A call that never said it ended: its process stopped. A knit that waits can run long, so this is generous.
@@ -37,8 +37,54 @@ export function agentState(store: Store): AgentState {
     calls: calls.map((c) => (c.state === "running" && now - Date.parse(c.startedAt) > STALE_MS ? { ...c, state: "failed", note: "It stopped without saying how it went." } : c)),
     // A run the app closed on was marked interrupted as it started again: its words went with it.
     live: liveNow(store).filter((l) => fresh(l, now) && (!!l.ended || running(store, l.jobId))),
+    sessions: sessionsNow(store).filter((x) => now - Date.parse(x.lastAt) < SESSION_SHOWN_MS),
   };
 }
+
+// ── sessions: each connection of a model, told apart ─────────────────────────
+// Two Claude Codes at once both call themselves "Claude Code". Each MCP connection has a
+// session of its own, so the second is "Claude Code 2", with its own colour, and Follow can
+// keep to one of them. A session is remembered past its last 30 calls, with the last place it
+// worked or looked, for Follow to go to when it has stopped.
+
+// A name and a colour are held while the session has made a call in this long: one quiet longer lets them go.
+const SESSION_HOLD_MS = 10 * 60_000;
+// Sessions the studio is told about: those that made a call this recently.
+const SESSION_SHOWN_MS = 24 * 60 * 60_000;
+const SESSIONS_KEPT = 24;
+
+function sessionsNow(store: Store): AgentSession[] {
+  try { return JSON.parse(read(store, "agent.sessions") ?? "[]"); } catch { return []; }
+}
+const held = (x: AgentSession, now: number) => now - Date.parse(x.lastAt) < SESSION_HOLD_MS;
+
+/**
+ * The session a call comes in on, as it is after this call: made the first time, named
+ * "Claude Code" or "Claude Code 2" by what others of that name hold now, and given the first
+ * colour no other session holds. A session keeps its name and colour while it is at work.
+ */
+function touchSession(store: Store, id: string, client: string, at: string, last?: AgentSession["last"]): AgentSession {
+  const now = Date.parse(at);
+  const all = sessionsNow(store);
+  let me = all.find((x) => x.id === id);
+  const others = all.filter((x) => x.id !== id && held(x, now));
+  const taken = (label: string) => others.some((x) => x.label === label);
+  if (!me || (!held(me, now) && (taken(me.label) || others.some((x) => x.color === me!.color))) || me.client !== client) {
+    let label = client;
+    for (let n = 2; taken(label); n++) label = `${client} ${n}`;
+    let color = 0;
+    while (color < MODEL_COLORS - 1 && others.some((x) => x.color === color)) color++;
+    me = { id, client, label, color, firstAt: me?.firstAt ?? at, lastAt: at };
+  }
+  me = { ...me, lastAt: at, ...(last ? { last } : {}) };
+  const rest = all.filter((x) => x.id !== id).sort((a, b) => Date.parse(b.lastAt) - Date.parse(a.lastAt)).slice(0, SESSIONS_KEPT - 1);
+  put(store, "agent.sessions", JSON.stringify([me, ...rest]));
+  return me;
+}
+
+/** Where a call works, if it is somewhere the studio can go: a project at least. */
+const placed = (w: AgentWhere) => !!w.projectId;
+
 
 // A run says it is still going at least this often, so one its process stopped with goes quiet.
 const LIVE_STALE_MS = 90_000;
@@ -65,23 +111,46 @@ export function agentLive(store: Store, jobId: string, live: Omit<AgentLive, "jo
   });
 }
 
-function update(store: Store, fn: (calls: AgentCall[]) => AgentCall[]) {
-  tx(store.db, () => {
-    put(store, "agent.calls", JSON.stringify(fn(agentState(store).calls).slice(-KEEP)));
-    bump(store);
-  });
+/** Change the calls, inside a transaction the caller holds. */
+function updateIn(store: Store, fn: (calls: AgentCall[]) => AgentCall[]) {
+  put(store, "agent.calls", JSON.stringify(fn(agentState(store).calls).slice(-KEEP)));
+  bump(store);
 }
 
-/** A call starting. Returns its id, for agentEnd. */
-export function agentBegin(store: Store, call: Pick<AgentCall, "client" | "tool" | "summary" | "edits" | "where">): string {
+/**
+ * A call starting. Returns its id, for agentEnd. With a `session`, the call is named and coloured
+ * by its session ("Claude Code 2"), and the session remembers it as the last place it went.
+ */
+export function agentBegin(store: Store, call: Pick<AgentCall, "client" | "tool" | "summary" | "edits" | "where"> & { session?: string }): string {
   const id = newId("ac");
-  update(store, (calls) => [...calls, { ...call, id, state: "running", startedAt: new Date().toISOString() }]);
+  const at = new Date().toISOString();
+  tx(store.db, () => {
+    let named: Pick<AgentCall, "client" | "session" | "color"> = { client: call.client };
+    if (call.session) {
+      const last = placed(call.where) ? { tool: call.tool, summary: call.summary, where: call.where, edits: call.edits, at } : undefined;
+      const me = touchSession(store, call.session, call.client, at, last);
+      named = { client: me.label, session: me.id, color: me.color };
+    }
+    updateIn(store, (calls) => [...calls, { ...call, ...named, id, state: "running", startedAt: at }]);
+  });
   return id;
 }
 
 /** How a call ended, and what it made (a stitch, a pattern, a job), so the studio can point at it. */
 export function agentEnd(store: Store, id: string, end: { state: AgentCall["state"]; note?: string; where?: AgentWhere }) {
-  update(store, (calls) => calls.map((c) => (c.id === id ? { ...c, state: end.state, ...(end.note ? { note: end.note.slice(0, 300) } : {}), where: { ...c.where, ...end.where }, endedAt: new Date().toISOString() } : c)));
+  tx(store.db, () => {
+    const at = new Date().toISOString();
+    let ended: AgentCall | undefined;
+    updateIn(store, (calls) => calls.map((c) => (c.id === id ? (ended = { ...c, state: end.state, ...(end.note ? { note: end.note.slice(0, 300) } : {}), where: { ...c.where, ...end.where }, endedAt: at }) : c)));
+    // What it made says more about where it is than what it was asked: the frame it added, the knit it started.
+    if (ended?.session && end.state !== "failed" && placed(ended.where)) {
+      const me = sessionsNow(store).find((x) => x.id === ended!.session);
+      // Only when no newer call of the session has begun since: two at once end in any order.
+      if (me && (!me.last || Date.parse(me.last.at) <= Date.parse(ended.startedAt))) {
+        touchSession(store, me.id, me.client, at, { tool: ended.tool, summary: ended.summary, where: ended.where, edits: ended.edits, at: ended.startedAt });
+      }
+    }
+  });
 }
 
 /** The person's hand on the model: while it is paused, its edits are refused and it is told why. */

@@ -53,14 +53,14 @@ test("changes apply in order, all or none, and say what they made", () => {
 
 test("a frame's code may not run scripts or load from the web, and is told how to fix it", () => {
   const errs = (html, css = "") => lintDesignCode(html, css).filter((l) => l.level === "error").map((l) => l.message);
-  assert.match(errs("<script>alert(1)</script>")[0], /Scripts do not run/);
-  assert.match(errs('<button onclick="x()">Go</button>')[0], /Event handlers/);
+  assert.match(errs("<script>alert(1)</script>")[0], /<script> does not run/);
+  assert.match(errs('<button onclick="x()">Go</button>')[0], /onclick= \(an event handler\) does nothing/);
   assert.match(errs('<img src="https://example.com/a.png" alt="">')[0], /yarn:<id>/);
   assert.match(errs("", ".hero{background:url(//cdn.example.com/a.jpg)}")[0], /url\(yarn:<id>\)/);
-  assert.match(errs('<link rel="stylesheet" href="x.css">')[0], /not allowed/);
+  assert.match(errs('<link rel="stylesheet" href="x.css">')[0], /<link> is not allowed in a frame/);
   assert.deepEqual(errs('<a href="https://northwind.coffee">Visit</a><form><input></form><img src="yarn:logo" alt="Logo">'), [], "links and forms are fine: they go nowhere here");
   assert.match(lintDesignCode('<img src="yarn:logo">', "").find((l) => l.level === "warning").message, /alt text/);
-  assert.throws(() => applyDesignOps({ name: "S", sections: [{ id: "s1", name: "Pages", frames: [] }] }, [{ op: "setFrame", section: "s1", name: "X", html: "<script></script>" }], "model"), /Scripts do not run/);
+  assert.throws(() => applyDesignOps({ name: "S", sections: [{ id: "s1", name: "Pages", frames: [] }] }, [{ op: "setFrame", section: "s1", name: "X", html: "<script></script>" }], "model"), /<script> does not run/);
 });
 
 test("a frame's page has the brand as CSS variables, its fonts, and its Yarn where the page can find it", () => {

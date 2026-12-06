@@ -13,3 +13,9 @@ This page is built from the server's own list of tools, the same one the [MCP pa
 ## Errors
 
 A tool that cannot do its job replies with a plain message saying what happened and what to do. For example, `preview_pattern` waits while the desktop app downloads its browser, and if the download fails it says why, and that `check_pattern` works without it. While the person has paused models in the studio, a tool that changes something replies that it is paused; the tools that only read still work.
+
+A project, design sheet, frame or pattern can be named instead of given by id, where the name is unique; a design may be left out when the project has only one. An id or a name that is not there is answered with what is: "No design "ds_..." in Cosmic Comics. Cosmic Comics's designs: Website (ds_...)", or "has no design sheet yet: create_design makes one". The design tools' answers end with a `Next:` line giving the ids and the call that usually comes next. The same call refused the same way three times in a row is told so, with where to look instead.
+
+## Sessions
+
+Over HTTP, each `initialize` answers with an `Mcp-Session-Id`. A client that sends it back on each request is shown in the studio as a model of its own, with its own colour, and two of the same kind are told apart ("Claude Code", "Claude Code 2"). Over stdio, each server process is one session.

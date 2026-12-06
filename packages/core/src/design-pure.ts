@@ -117,15 +117,48 @@ export function frameSize(f: Pick<DesignFrame, "width" | "height"> & { piece?: D
 // A design is a picture of a site, drawn the same way every time and on any computer: no
 // scripts, and nothing from the web. Forms and links are fine; they go nowhere here.
 export interface DesignLint { level: "error" | "warning"; message: string }
-const RULES: [RegExp, "error" | "warning", string][] = [
-  [/<\s*script\b/i, "error", "Scripts do not run in a design. Show each state as a frame of its own: the menu open, the menu closed."],
-  [/\son[a-z]+\s*=/i, "error", "Event handlers (onclick and friends) do nothing in a design. Show each state as a frame of its own."],
-  [/javascript:/i, "error", "javascript: links are not allowed in a design."],
-  [/<\s*(iframe|object|embed|link|meta|base|frame|frameset)\b/i, "error", "That element is not allowed in a design. Fonts come from the Swatch, and pictures from Yarn as yarn:<id>."],
-  [/@import\b/i, "error", "@import is not allowed in a design. Fonts come from the Swatch."],
-  [/\b(src|srcset|poster|data|background)\s*=\s*["']?\s*(https?:)?\/\//i, "error", "A design cannot load anything from the web. Add the picture to Yarn and use yarn:<id> instead."],
-  [/url\(\s*["']?\s*(https?:)?\/\//i, "error", "A design cannot load anything from the web. Add the picture to Yarn and use url(yarn:<id>) instead."],
+// Each rule says what it found, by name: "<meta> is not allowed" can be fixed, "that element is not" cannot.
+const cut = (s: string, n = 60) => (s.length > n ? `${s.slice(0, n)}...` : s);
+const RULES: [RegExp, "error" | "warning", (m: RegExpExecArray) => string][] = [
+  [/<\s*script\b/i, "error", () => "<script> does not run in a design. Show each state as a frame of its own: the menu open, the menu closed."],
+  [/\s(on[a-z]+)\s*=/i, "error", (m) => `${m[1]}= (an event handler) does nothing in a design. Show each state as a frame of its own.`],
+  [/javascript:/i, "error", () => "javascript: links are not allowed in a design."],
+  [/<\s*(iframe|object|embed|link|meta|base|frame|frameset|html|head|body)\b/i, "error", (m) => `<${m[1].toLowerCase()}> is not allowed in a frame. A frame's html is only what goes inside <body>, and its styles go in css. Fonts come from the Swatch, and pictures from Yarn as yarn:<id>.`],
+  [/@import\b[^;]*/i, "error", (m) => `${cut(m[0])} is not allowed in a design. Fonts come from the Swatch: var(--font-display) and var(--font-body).`],
+  [/\b(src|srcset|poster|data|background)\s*=\s*["']?\s*((?:https?:)?\/\/[^\s"'>]*)/i, "error", (m) => `${m[1]}="${cut(m[2])}" loads from the web, and a design cannot. Add the picture to Yarn and use yarn:<id> instead.`],
+  [/url\(\s*["']?\s*((?:https?:)?\/\/[^\s"')]*)/i, "error", (m) => `url(${cut(m[1])}) loads from the web, and a design cannot. Add the picture to Yarn and use url(yarn:<id>) instead.`],
 ];
+
+// ── a whole page, taken as given ──────────────────────────────────────────────
+// Most HTML a model has seen is a whole document, so that is what many write: <!doctype>,
+// <head> with <meta>, <title> and a <style>, then <body>. A frame is only the body and its CSS,
+// so a whole document is taken apart for it, and the answer says what was done, rather than
+// refused for an element it never names.
+const WHOLE = /<!doctype\b|<\s*html\b|<\s*head\b|<\s*body\b/i;
+/** A whole HTML document made into a frame's html and css, with notes on what was moved and dropped. Anything else comes back as it was. */
+export function takeDocument(html: string, css: string | undefined): { html: string; css: string | undefined; notes: string[] } {
+  if (!WHOLE.test(html)) return { html, css, notes: [] };
+  const notes: string[] = [];
+  const styles: string[] = [];
+  let h = html.replace(/<style\b[^>]*>([\s\S]*?)<\/style\s*>/gi, (_, c: string) => { styles.push(c.trim()); return ""; });
+  const body = /<body\b[^>]*>([\s\S]*?)(?:<\/body\s*>|$)/i.exec(h);
+  const dropped = new Set<string>();
+  const head = /<head\b[^>]*>([\s\S]*?)<\/head\s*>/i.exec(h)?.[1] ?? "";
+  for (const t of head.matchAll(/<\s*([a-z]+)/gi)) dropped.add(t[1].toLowerCase());
+  h = body ? body[1] : h.replace(/<head\b[\s\S]*?<\/head\s*>/i, "");
+  h = h.replace(/<!doctype[^>]*>/gi, "").replace(/<\/?\s*(html|head|body)\b[^>]*>/gi, "");
+  // What can stand outside <head> but has no place in a frame.
+  // (Not <title>: inside an <svg> it names the drawing.)
+  h = h.replace(/<\s*(meta|base|link)\b[^>]*>/gi, (_, t: string) => { dropped.add(t.toLowerCase()); return ""; });
+  let scripts = 0;
+  h = h.replace(/<script\b[\s\S]*?(?:<\/script\s*>|$)/gi, () => { scripts++; return ""; });
+  const fontLink = /fonts\.googleapis|fonts\.gstatic/i.test(head + html);
+  notes.push(`Taken as a whole page: kept what was inside <body>${styles.length ? `, moved ${styles.length === 1 ? "its <style>" : `${styles.length} <style> blocks`} into css${css?.trim() ? ", ahead of the css you sent" : ""}` : ""}${dropped.size ? `, and left out ${[...dropped].filter((t) => t !== "style").map((t) => `<${t}>`).join(", ")}` : ""}. Next time send only the body as html and the styles as css.`);
+  if (fontLink) notes.push("A font link was left out: fonts come from the Swatch, as var(--font-display) and var(--font-body).");
+  if (scripts) notes.push(`${scripts === 1 ? "A <script> was" : `${scripts} <script> blocks were`} left out: scripts do not run in a design. Show each state as a frame of its own.`);
+  const joined = [...styles, ...(css?.trim() ? [css.trim()] : [])].join("\n\n");
+  return { html: h.trim(), css: joined || css, notes };
+}
 // ── which classes the CSS styles ──────────────────────────────────────────────
 // A class in the HTML that no rule names is drawn as plain text and boxes: the commonest way
 // a frame comes out unstyled, as when its HTML is rewritten and its old CSS kept.
@@ -158,7 +191,7 @@ const listed = (xs: string[], n = 12) => (xs.length > n ? `${xs.slice(0, n).join
 
 export function lintDesignCode(html: string, css: string): DesignLint[] {
   const text = `${html}\n${css}`;
-  const out: DesignLint[] = RULES.filter(([re]) => re.test(text)).map(([, level, message]) => ({ level, message }));
+  const out: DesignLint[] = RULES.flatMap(([re, level, say]) => { const m = re.exec(text); return m ? [{ level, message: say(m) }] : []; });
   const bare = unstyledClasses(html, css);
   if (bare.length) out.push({ level: "warning", message: `No CSS rule names ${bare.length === 1 ? "the class" : "the classes"} ${listed(bare)}, so ${bare.length === 1 ? "it is" : "they are"} drawn unstyled. Style ${bare.length === 1 ? "it" : "them"} in css.` });
   const imgs = html.match(/<img\b[^>]*>/gi) ?? [];
@@ -276,12 +309,19 @@ export function findSection(sections: DesignSection[], ref: string): DesignSecti
   if (!s) throw new DesignProblem(`There is no section "${ref}". The sections are ${sections.map((x) => `${x.name} (${x.id})`).join(", ") || "none yet"}.`);
   return s;
 }
+/** A frame by its id, or by its name when only one frame has it; not there, the answer lists the frames. */
 function findFrame(sections: DesignSection[], id: string): { section: DesignSection; frame: DesignFrame; index: number } {
   for (const section of sections) {
     const index = section.frames.findIndex((f) => f.id === id);
     if (index >= 0) return { section, frame: section.frames[index], index };
   }
-  throw new DesignProblem(`There is no frame "${id}" in this design.`);
+  const all = sections.flatMap((section) => section.frames.map((frame, index) => ({ section, frame, index })));
+  const want = String(id ?? "").trim().replace(/\s+/g, " ").toLowerCase();
+  const named = all.filter(({ frame }) => frame.name.trim().replace(/\s+/g, " ").toLowerCase() === want);
+  if (named.length === 1) return named[0];
+  if (named.length > 1) throw new DesignProblem(`More than one frame is called "${id}": ${named.map(({ frame, section }) => `${frame.id} in ${section.name}`).join(", ")}. Give its id.`);
+  const shown = all.slice(0, 20).map(({ frame }) => `${frame.name} (${frame.id})`);
+  throw new DesignProblem(`There is no frame "${id}" in this design. ${all.length ? `Its frames: ${shown.join(", ")}${all.length > shown.length ? ` and ${all.length - shown.length} more` : ""}.` : "It has no frames yet."}`);
 }
 function cleanSize(width: unknown, height: unknown): { width?: number; height?: number | null } {
   const out: { width?: number; height?: number | null } = {};
@@ -411,12 +451,14 @@ export function applyDesignOps(design: { name: string; sections: DesignSection[]
           break;
         }
         const size = cleanSize(o.width, o.height);
-        const html = o.html ?? found?.frame.html ?? "";
-        const css = o.css ?? found?.frame.css ?? "";
-        const problems = lintDesignCode(html, css);
+        // A whole document is taken apart into body and styles, and the answer says so.
+        const taken = o.html !== undefined ? takeDocument(String(o.html), o.css) : { html: undefined, css: o.css, notes: [] };
+        const html = taken.html ?? found?.frame.html ?? "";
+        const css = taken.css ?? found?.frame.css ?? "";
+        const problems = [...taken.notes.map((message): DesignLint => ({ level: "warning", message })), ...lintDesignCode(html, css)];
         // New HTML over the CSS it had: said, since the CSS was written for other HTML.
         const was = found?.frame;
-        if (was && o.html !== undefined && o.html !== was.html && o.css === undefined && was.css.trim()) {
+        if (was && taken.html !== undefined && taken.html !== was.html && taken.css === undefined && was.css.trim()) {
           const starter = was.starter?.includes("css");
           const theirs = [...(classesInCss(was.css) ?? [])];
           problems.unshift({ level: "warning", message: `css was left out, so the frame kept the CSS it had${starter ? ", the starter's" : ""}, written for its old HTML${theirs.length ? ` (it styles ${listed(theirs)})` : ""}. Send css with every rule the new HTML needs.` });

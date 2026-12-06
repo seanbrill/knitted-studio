@@ -7,9 +7,9 @@
 import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
 import { Button, IconButton, icons } from "@knitted/ui";
-import { current, isActive, pathFor, useAgent, useNow } from "@/lib/agent";
+import { current, isActive, modelColor, pathFor, placeOf, useAgent, useNow, whoOf } from "@/lib/agent";
 import { useFollow } from "@/lib/follow";
-import { lead } from "./ModelPresence";
+import { FollowChoice, followable } from "./ModelPresence";
 
 const { Minimize2, Eye } = icons;
 
@@ -19,18 +19,20 @@ export function ModelAtWork({ right = 16 }: { right?: number } = {}) {
   const now = useNow((t) => isActive(s, t));
   const pathname = usePathname();
   const router = useRouter();
-  const follow = useFollow();
+  const followed = useFollow((f) => (f.on ? f.who : null));
   const [small, setSmall] = useState(false);
   if (!s || !isActive(s, now) || pathname.startsWith("/ask")) return null; // the chat shows it there
-  const c = current(s);
+  // The one followed, or the newest at work.
+  const c = current(s, followed);
   if (!c) return null;
   const who = c.client ?? "Your model";
+  const color = s.sessions?.find((x) => x.id === whoOf(c))?.color ?? c.color ?? 0;
   const running = c.state === "running" && !s.paused;
   const what = s.paused ? "Paused, its changes wait for you" : `${c.summary}${c.state === "failed" ? ", failed" : c.state === "refused" ? ", refused" : ""}`;
   const note = (s.live ?? []).filter((l) => !l.ended && l.text.trim()).at(-1)?.text.trim().split("\n").filter(Boolean).at(-1);
-  const at = lead(s);
-  const to = (at && pathFor(at)) ?? pathFor(c);
-  const dot = <span aria-hidden className={running ? "working" : undefined} style={{ width: 8, height: 8, borderRadius: "50%", flexShrink: 0, ...(running ? {} : { background: "var(--red)" }) }} />;
+  const m = followed ? null : followable(s, now);
+  const to = placeOf(s, followed ?? m?.who ?? whoOf(c))?.to ?? pathFor(c);
+  const dot = <span aria-hidden className={running ? "working" : undefined} style={{ width: 8, height: 8, borderRadius: "50%", flexShrink: 0, ...(running ? {} : { background: modelColor(color) }) }} />;
 
   if (small) return (
     <button className="chip chip-button floating" onClick={() => setSmall(false)} aria-label={`${who}: ${what}. Show more.`}
@@ -47,11 +49,9 @@ export function ModelAtWork({ right = 16 }: { right?: number } = {}) {
       </div>
       <p className="body-sm" role="status" aria-live="polite" style={{ margin: 0 }}>{what}</p>
       {note && <p className="body-sm" style={{ margin: 0, color: "var(--ink-muted)", display: "-webkit-box", WebkitLineClamp: 3, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{note}</p>}
-      <div style={{ display: "flex", gap: 8, marginTop: 2 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 2, alignItems: "start" }}>
         {to && to !== pathname && <Button size="sm" onClick={() => router.push(to)}><Eye size={13} aria-hidden /> Show me</Button>}
-        {follow.on
-          ? <Button size="sm" variant="ghost" onClick={follow.stop}>Stop following</Button>
-          : <Button size="sm" variant="ghost" disabled={!to} onClick={() => { follow.start(to!, pathname); if (to !== pathname) router.push(to!); }}>Follow</Button>}
+        <FollowChoice s={s} now={now} />
       </div>
     </section>
   );

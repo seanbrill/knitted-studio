@@ -43,6 +43,16 @@
   --red: #d92414;
   --oxblood: #5c1410;
   --on-red: #ffffff; /* 4.98:1 on red */
+  /* A model's own colour, one for each model at work at once, so two are told apart on the board,
+     in the rail and on their marks. Each takes white text at 4.98:1 or more. The name is always
+     shown with the colour. */
+  --model-0: var(--red);
+  --model-1: #1f5fd1;
+  --model-2: #0f7a4a;
+  --model-3: #7a3fc4;
+  --model-4: #a35200;
+  --model-5: #0b7285;
+  --on-model: #ffffff;
   --glow: #ffb347;
 
   /* Night. Neutrals carry a slight warm bias toward ember, so they read as

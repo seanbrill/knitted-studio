@@ -348,8 +348,12 @@ export interface AgentWhere {
 /** One call a model made, as the studio shows it: who, what, where, and how it ended. */
 export interface AgentCall {
   id: string;
-  /** Which model: "Claude Code", or "Your model" for the studio's own. */
+  /** Which model: "Claude Code", "Claude Code 2" when two are connected, or "Your model" for the studio's own. */
   client: string;
+  /** The connection it came in on (an MCP session), so two models with one name are told apart. */
+  session?: string;
+  /** Its colour, 0 to MODEL_COLORS - 1: the same on its marks, its row and its arrow. */
+  color?: number;
   tool: string;
   /** What it is doing, in words: "Filling headline on Story". */
   summary: string;
@@ -386,8 +390,26 @@ export interface AgentLive {
   ended?: "done" | "failed" | "cancelled";
   at: string;
 }
+/**
+ * One connection of a model, kept beyond its last calls: its name as shown, its colour, and
+ * the last place it worked or looked, so Follow can go there when it has stopped.
+ */
+export interface AgentSession {
+  id: string;
+  /** What the client called itself: "Claude Code". */
+  client: string;
+  /** What the studio calls it: "Claude Code", or "Claude Code 2" while another of that name is at work. */
+  label: string;
+  color: number;
+  firstAt: string;
+  lastAt: string;
+  /** Its newest call that has a place: reading counts, as well as changing. */
+  last?: { tool: string; summary: string; where: AgentWhere; edits: boolean; at: string };
+}
+/** How many colours models are told apart by. */
+export const MODEL_COLORS = 6;
 /** What models have been doing lately, oldest first, and whether the person has paused them. */
-export interface AgentState { paused: boolean; calls: AgentCall[]; live?: AgentLive[]; }
+export interface AgentState { paused: boolean; calls: AgentCall[]; live?: AgentLive[]; sessions?: AgentSession[]; }
 
 export type PartCategory = "text" | "media" | "motion" | "frame" | "cta" | "other";
 export interface PartSlot { name: string; kind: "text" | "image"; default?: string; locked: boolean; }
