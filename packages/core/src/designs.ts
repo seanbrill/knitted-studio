@@ -170,8 +170,9 @@ function labelsFor(from: Design, s: DesignSection, styles: LabelStyle[]): Design
 }
 
 function metaOf(f: DesignFrame, measured?: { rev: string; height: number }): FrameMeta {
-  const { html, css, piece: _, ...rest } = f;
+  const { html, css, piece: _, layers, ...rest } = f;
   const meta: FrameMeta = { ...rest, code: codeHash(html, css), chars: html.length + css.length };
+  if (layers) meta.layered = true;
   if (!f.height && measured && measured.rev === frameRev(meta)) meta.measured = measured.height;
   return meta;
 }
@@ -205,7 +206,7 @@ export function designVersion(store: Store, id: string): number {
 export function getFrameCode(store: Store, id: string, frameIds: string[]): Record<string, FrameCode> {
   const want = new Set(frameIds);
   const out: Record<string, FrameCode> = {};
-  for (const s of getDesign(store, id).sections) for (const f of s.frames) if (want.has(f.id)) out[f.id] = { code: codeHash(f.html, f.css), html: f.html, css: f.css };
+  for (const s of getDesign(store, id).sections) for (const f of s.frames) if (want.has(f.id)) out[f.id] = { code: codeHash(f.html, f.css), html: f.html, css: f.css, ...(f.layers ? { layers: f.layers } : {}) };
   return out;
 }
 

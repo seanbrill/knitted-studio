@@ -879,6 +879,57 @@ test("tabs and labels: a model adds a tab, moves a section to it, labels a page 
   await assert.rejects(t.view_design.handler({ designId: d.id, tab: "Blog" }, { store, engine }), /There is no tab "Blog"\. The tabs are Foundations \(t1\), Pages \(t2\), Shop \(t3\)/);
 });
 
+test("pages of layers: a page built in five small calls, changed by path, with its phone version kept in step, and a wrong path answered with the names there", async () => {
+  const drawn = [];
+  const engine = { renderDesign: async (_s, id, { checks: _c, ...o }) => { drawn.push({ id, ...o }); return Buffer.from("png"); }, forModel: async (b) => b };
+  const t = toolByName();
+  const d = await tools.create_design({ projectId: project.id, name: "Layered" });
+  const calls = [
+    ["add_page", { designId: d.id, name: "Landing", layers: [
+      { stack: "row", name: "Header", tag: "header", width: "page", pad: [4, 0], justify: "between", align: "center", children: [{ image: "yarn:logo", alt: "Brand", width: 140 }, { button: "Get started", href: "/start" }] },
+      { stack: "column", name: "Hero", width: "page", pad: [9, 0], gap: 5 },
+      { grid: 3, name: "Features", width: "page", gap: 6 },
+      { stack: "column", name: "Footer", tag: "footer", width: "page", pad: [7, 0], fill: "text" },
+    ] }],
+    ["edit_frame", { designId: d.id, frameId: "Landing", ops: [{ op: "add", in: "Hero", layer: { text: "New this season", style: "eyebrow", color: "primary" } }, { op: "add", in: "Hero", layer: { text: "Coffee roasted on Tuesday", style: "display" } }, { op: "add", in: "Hero", layer: { text: "In your cup by Friday.", style: "lead" } }] }],
+    ["edit_frame", { designId: d.id, frameId: "Landing", ops: ["Fresh", "Fair", "Fast"].map((w) => ({ op: "add", in: "Features", layer: { stack: "column", name: w, gap: 3, children: [{ icon: "leaf", color: "primary" }, { text: w, style: "h3" }, { text: `Why ${w.toLowerCase()} matters.`, style: "body" }] } })) }],
+    ["edit_frame", { designId: d.id, frameId: "Landing", ops: [{ op: "add", in: "Footer", layer: { text: "(c) 2026 Northwind Coffee", style: "small" } }, { op: "set", path: "Hero", align: "center" }, { op: "set", path: "Hero/Headline", align: "center", style: "h1", device: "mobile" }] }],
+    ["edit_frame", { designId: d.id, frameId: "Landing, mobile", ops: [{ op: "text", path: "Hero/Headline", text: "Roasted Tuesday, yours by Friday" }] }],
+  ];
+  let last;
+  for (const [name, args] of calls) {
+    assert.ok(JSON.stringify(args).length / 4 < 1000, `${name} is small: ${JSON.stringify(args).length} characters`);
+    last = await t[name].handler({ ...args, draw: "small" }, { store, engine });
+  }
+  assert.match(last.caption, /^Changed Landing \(f\d+\): Hero\/Headline, in Pages \(s3\) on the tab Pages, version \d+\./);
+  assert.match(last.caption, /Next: edit_frame \{"designId":"ds_/);
+  assert.equal(drawn.length, 5);
+  const page = await tools.get_design({ designId: d.id, sectionId: "Pages" });
+  const [landing, phone] = page.sections[0].frames.slice(2);
+  assert.equal(landing.kind, "page of layers");
+  assert.match(landing.layers, /^- stack "Header" \(row, header, page\)/);
+  assert.match(landing.layers, /\n  - text "Headline" \(display, "Roasted Tuesday, yours by Friday", changes on phone\)/);
+  assert.match(landing.layers, /\n- grid "Features" \(3 cols, page\)/);
+  assert.match(landing.layers, /\n  - text "Small print" \(small, "\(c\) 2026 Northwind Coffee"\)/);
+  assert.match(landing.layers, /\n    - text "Heading" \(h3, "Fresh"\)/);
+  assert.equal(landing.html, undefined, "no code unless asked");
+  assert.equal(phone.kind, "version");
+  assert.match(phone.of, /^Landing \(f\d+\): it shows that page at 390/);
+  assert.equal(phone.hash, landing.hash, "the phone version is the same page");
+  const one = await tools.get_design({ designId: d.id, frameId: landing.id });
+  assert.equal(one.frame.layers.children[1].name, "Hero");
+  assert.deepEqual(one.frame.layers.children[1].children[1].at, { mobile: { align: "center", style: "h1" } });
+  assert.match(one.next, /edit_frame/);
+  // A wrong path says what is there; the checks are by path; code is changed by path, not sent.
+  await assert.rejects(t.edit_frame.handler({ designId: d.id, frameId: landing.id, ops: [{ op: "text", path: "Hero/Title", text: "x" }] }, { store, engine }), /Landing: Op 1: No layer "Title" in "Hero"\. There: "Eyebrow", "Headline", "Lead"\./);
+  const checked = await t.edit_frame.handler({ designId: d.id, frameId: landing.id, ops: [{ op: "add", in: "Hero", layer: { button: "Order", size: "sm" } }, { op: "add", in: "Hero", layer: { button: "Visit" } }], draw: "none" }, { store, engine });
+  assert.match(checked.saved, /"Hero\/Order": a small button is 36px tall/);
+  assert.match(checked.saved, /"Hero": 2 primary buttons in one view/);
+  await assert.rejects(t.set_design_frame.handler({ designId: d.id, frameId: landing.id, html: "<p>x</p>" }, { store, engine }), /Landing is a page made of layers: change it with edit_frame/);
+  const guide = await tools.get_guide({ topic: "layers" });
+  assert.match(JSON.stringify(guide), /Spacing steps: 0 is 0, 1 is 4/);
+});
+
 test("a model that reads only words is told in words what is off in a frame, and fixes it from that", async () => {
   // The engine measures in a browser (test/render/design.test.mjs); here it says what a broken frame measured.
   let measure = {};

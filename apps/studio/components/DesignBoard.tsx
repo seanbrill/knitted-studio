@@ -15,7 +15,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import { api, ApiError, subscribeChanges, yarnFileUrl, yarnPictureUrl, yarnThumbUrl } from "@knitted/core/client";
-import { DESIGN_DEVICES, BOARD, PIECE_NAMES, SIZES, deviceOf, dropIndex, frameRev, frameSize, guessHeight, labelSize, layoutDesign, layoutLabels, lintDesignCode, sectionsOn, snapToGrid, stillMs, styleOf, withLabels, type BoardLayout, type DesignLabel, type TabColor, type DesignDevice, type DesignFrame, type DesignMeta, type DesignOp, type FrameCode, type FrameMeta, type LaidFrame, type LaidSection, type Part, type Pattern, type PieceKind, type PieceNow, type SectionMeta, type Swatch, type Yarn } from "@knitted/core";
+import { DESIGN_DEVICES, BOARD, PIECE_NAMES, SIZES, outlineLayers, deviceOf, dropIndex, frameRev, frameSize, guessHeight, labelSize, layoutDesign, layoutLabels, lintDesignCode, sectionsOn, snapToGrid, stillMs, styleOf, withLabels, type BoardLayout, type DesignLabel, type TabColor, type DesignDevice, type DesignFrame, type DesignMeta, type DesignOp, type FrameCode, type FrameMeta, type LaidFrame, type LaidSection, type Part, type Pattern, type PieceKind, type PieceNow, type SectionMeta, type Swatch, type Yarn } from "@knitted/core";
 import { pageFor } from "@knitted/render/pure";
 import { Button, ConfirmDialog, Dialog, Field, IconButton, Input, Menu, SegmentedControl, Select, TabPanel, Tabs, Textarea, Tip, icons, useTheme, useToast, type MenuItems } from "@knitted/ui";
 import { useLive } from "@/lib/hooks";
@@ -434,7 +434,8 @@ export function DesignBoard({ projectId, initial, swatch, initialTab }: { projec
   })), [tabs, design.sections, design.labels]);
   const where = design.sections.map((section) => ({ section, frame: section.frames.find((x) => x.id === selected) })).find((w): w is { section: SectionMeta; frame: FrameMeta } => !!w.frame) ?? null;
   const selectedCode = where ? codeOf(where.frame.id) : undefined;
-  const full: DesignFrame | null = where && selectedCode ? { ...where.frame, html: selectedCode.html, css: selectedCode.css } : null;
+  // Its code is named by its HTML and CSS, which Turn into code leaves as they were: whether it is still layers is the sheet's to say.
+  const full: DesignFrame | null = where && selectedCode ? { ...where.frame, html: selectedCode.html, css: selectedCode.css, ...(where.frame.layered && selectedCode.layers ? { layers: selectedCode.layers } : {}) } : null;
   useEffect(() => { if (selected) need([selected]); }, [selected, need, design]);
 
   // Comments: pinned to a spot on a frame, or on the sheet as a whole. The pane beside the board
@@ -1171,7 +1172,9 @@ export function DesignBoard({ projectId, initial, swatch, initialTab }: { projec
   const undo = async () => { try { put(await api.designs.undo(design.id)); } catch (e) { toast.problem((e as Error).message); } };
   const save = async () => {
     if (!where || !draft) return;
-    const r = await change([{ op: "setFrame", section: where.section.id, frameId: where.frame.id, name: draft.name, width: draft.width, height: draft.height, note: draft.note, html: draft.html, css: draft.css }]);
+    // A page of layers, or a version of one, keeps the code knitted wrote: the rest is saved.
+    const coded = !where.frame.layered && !where.frame.of;
+    const r = await change([{ op: "setFrame", section: where.section.id, frameId: where.frame.id, name: draft.name, width: draft.width, height: draft.height, note: draft.note, ...(coded ? { html: draft.html, css: draft.css } : {}) }]);
     if (r) { forget(where.frame.id); setPreview(null); }
   };
 
@@ -1759,7 +1762,13 @@ function Inspector({ design, projectId, section, frame, draft, setDraft, dirty, 
   onMoveTo: (frameId: string, sectionId: string) => Promise<void>;
 }) {
   const many = design.tabs.length > 1;
-  const lint = useMemo(() => lintDesignCode(draft.html, draft.css), [draft.html, draft.css]);
+  // A page made of layers, or a version showing one: knitted writes its code.
+  const paged = !!frame.layers;
+  const source = frame.of ? design.sections.flatMap((s) => s.frames).find((f) => f.id === frame.of) : undefined;
+  const written = paged || !!frame.of;
+  const outline = useMemo(() => (frame.layers ? outlineLayers(frame.layers, { max: 200 }) : ""), [frame.layers]);
+  const hasPhone = design.sections.some((s) => s.frames.some((f) => f.of === frame.id && f.width === DESIGN_DEVICES.mobile.width));
+  const lint = useMemo(() => (written ? [] : lintDesignCode(draft.html, draft.css)), [written, draft.html, draft.css]);
   const errors = lint.filter((l) => l.level === "error");
   const device = deviceOf(draft.width) ?? "custom";
   const set = (p: Partial<Draft>) => setDraft({ ...draft, ...p });
@@ -1767,7 +1776,10 @@ function Inspector({ design, projectId, section, frame, draft, setDraft, dirty, 
   return (
     <div className="design-frame-pane" onKeyDown={(e) => { if ((e.metaKey || e.ctrlKey) && e.key === "s") { e.preventDefault(); if (dirty && !errors.length) onSave(); } }}>
       <h2 className="label" style={{ margin: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{frame.name}</h2>
-      <p className="body-sm" style={{ margin: 0, color: "var(--ink-muted)" }}>In {section.name}{frame.by === "model" ? ", last changed by your model" : ""}. Colours, fonts and corners are the Swatch&apos;s, as CSS variables like var(--color-primary). A picture from Yarn is yarn:&lt;its id&gt;.</p>
+      <p className="body-sm" style={{ margin: 0, color: "var(--ink-muted)" }}>In {section.name}{frame.by === "model" ? ", last changed by your model" : ""}. {paged
+        ? "A page made of layers: knitted writes its code from them, in your Swatch, and its phone version follows it."
+        : source ? `The ${frame.width === DESIGN_DEVICES.mobile.width ? "phone" : `${frame.width} wide`} version of ${source.name}: it shows ${source.name}'s page, so a change to ${source.name} shows here too.`
+        : <>Colours, fonts and corners are the Swatch&apos;s, as CSS variables like var(--color-primary). A picture from Yarn is yarn:&lt;its id&gt;.</>}</p>
       <Field label="Name" htmlFor="frame-name"><Input id="frame-name" value={draft.name} onChange={(e) => set({ name: e.target.value })} /></Field>
       <div className="field">
         <span className="field-label" aria-hidden>Width</span>
@@ -1782,8 +1794,20 @@ function Inspector({ design, projectId, section, frame, draft, setDraft, dirty, 
         {draft.height != null && <Input aria-label="Height in pixels" type="number" min={160} max={20000} value={draft.height} onChange={(e) => set({ height: Number(e.target.value) || draft.height })} style={{ width: 100 }} />}
       </div>
       <Field label="Note" htmlFor="frame-note" hint="What it is for, or what to do next. Your model reads it."><Textarea id="frame-note" rows={2} value={draft.note} onChange={(e) => set({ note: e.target.value })} /></Field>
-      <Field label="HTML" htmlFor="frame-html"><Textarea id="frame-html" className="code" rows={14} spellCheck={false} value={draft.html} onChange={(e) => set({ html: e.target.value })} /></Field>
-      <Field label="CSS" htmlFor="frame-css"><Textarea id="frame-css" className="code" rows={10} spellCheck={false} value={draft.css} onChange={(e) => set({ css: e.target.value })} /></Field>
+      {paged ? (
+        <div className="field">
+          <span className="field-label" id="frame-layers-label">Its layers</span>
+          <pre className="design-outline code" aria-labelledby="frame-layers-label" tabIndex={0}>{outline}</pre>
+          <span className="field-hint">Ask your model to change it by name, like &ldquo;make Hero&apos;s headline shorter&rdquo;. To write its code yourself, turn it into code.</span>
+        </div>
+      ) : source ? (
+        <div style={{ display: "flex", gap: "var(--space-2)", flexWrap: "wrap" }}>
+          <Button size="sm" onClick={() => onSelect(source.id)}>Go to {source.name}</Button>
+        </div>
+      ) : <>
+        <Field label="HTML" htmlFor="frame-html"><Textarea id="frame-html" className="code" rows={14} spellCheck={false} value={draft.html} onChange={(e) => set({ html: e.target.value })} /></Field>
+        <Field label="CSS" htmlFor="frame-css"><Textarea id="frame-css" className="code" rows={10} spellCheck={false} value={draft.css} onChange={(e) => set({ css: e.target.value })} /></Field>
+      </>}
       {lint.length > 0 && <ul aria-label="Problems" style={{ margin: 0, paddingLeft: 18, display: "grid", gap: 4 }}>
         {lint.map((l) => <li key={l.message} className={l.level === "error" ? "field-error" : "body-sm"} style={l.level === "error" ? undefined : { color: "var(--ink-muted)" }}>{l.level === "error" && <AlertTriangle size={13} aria-hidden />} {l.message}</li>)}
       </ul>}
@@ -1796,6 +1820,18 @@ function Inspector({ design, projectId, section, frame, draft, setDraft, dirty, 
         <AskModelButton size="sm" about={aboutDesign(projectId, design, frame)} />
         <div style={{ display: "flex", gap: "var(--space-2)", flexWrap: "wrap" }}>
           <Button size="sm" onClick={async () => { const r = await change([{ op: "duplicateFrame", frameId: frame.id }], `Copied ${frame.name}`); if (r?.made.frames[0]) onSelect(r.made.frames[0]); }}><Copy size={14} aria-hidden /> Make a copy</Button>
+          {!frame.of && frame.width > DESIGN_DEVICES.mobile.width && !hasPhone && (
+            <Button size="sm" tip={paged ? "A frame beside it that shows this page at 390, kept in step" : "A frame beside it that shows this code at 390, kept in step"}
+              onClick={async () => { const r = await change([{ op: "addVersion", frameId: frame.id }], `Added ${frame.name}, mobile`); if (r?.made.frames[0]) onSelect(r.made.frames[0]); }}>
+              <Plus size={14} aria-hidden /> Add phone version
+            </Button>
+          )}
+          {written && (
+            <Button size="sm" variant="ghost" tip={paged ? "Its code, to write by hand: it stops being made of layers" : `Code of its own, to change by hand: it stops following ${source?.name ?? "its page"}`}
+              onClick={() => void change([{ op: "setFrame", frameId: frame.id, asCode: true }], paged ? `${frame.name} is code now` : `${frame.name} has code of its own now`)}>
+              <FileCode size={14} aria-hidden /> {paged ? "Turn into code" : "Give it code of its own"}
+            </Button>
+          )}
           <a className="btn btn-sm" href={api.designs.pictureUrl(design.id, { frame: frame.id, scale: 2 })}><Download size={14} aria-hidden /> Picture</a>
           <Button size="sm" variant="ghost" onClick={async () => { onSelect(null); await change([{ op: "removeFrame", frameId: frame.id }], `Deleted ${frame.name}`); }}><Trash2 size={14} aria-hidden /> Delete</Button>
         </div>

@@ -293,7 +293,12 @@ function measureFrames() {
     const m = /^rgba\(([^)]*)\)/.exec(c);
     return m ? parseFloat(m[1].split(",")[3]) : 1;
   };
-  const name = (el) => `${el.tagName.toLowerCase()}${el.classList.length ? `.${[...el.classList].slice(0, 3).join(".")}` : ""}`;
+  // A page made of layers names an element by its path ("Hero/Headline"), as a model changes it.
+  const name = (el) => {
+    const k = el.closest?.("[data-k]")?.getAttribute("data-k");
+    if (k != null) return `"${k || "the page"}"${el.hasAttribute("data-k") ? "" : ` (its ${el.tagName.toLowerCase()})`}`;
+    return `${el.tagName.toLowerCase()}${el.classList.length ? `.${[...el.classList].slice(0, 3).join(".")}` : ""}`;
+  };
   for (const f of document.querySelectorAll("iframe[data-id]:not([data-piece])")) {
     const doc = f.contentDocument, win = f.contentWindow;
     if (!doc?.body) continue;
@@ -717,6 +722,8 @@ export async function designCode(store, designId, { sectionId } = {}) {
   const ctx = { swatch, fontFaces: faces.join("\n"), tokensHref: "../tokens.css", yarnUrl: (id) => (used.has(id) ? `../images/${used.get(id)}` : undefined) };
 
   const contents = [];
+  const byId = new Map(design.sections.flatMap((x) => x.frames).map((f) => [f.id, f]));
+  const pageFile = new Map();
   // A sheet of several tabs: a folder for each tab, and in it a folder for each section.
   const many = !design.section && design.tabs.length > 1;
   const groups = many ? design.tabs.map((t) => ({ tab: t, sections: sectionsOn(design.sections, t.id) })) : [{ tab: null, sections: design.sections }];
@@ -728,15 +735,20 @@ export async function designCode(store, designId, { sectionId } = {}) {
       for (const [j, f] of s.frames.entries()) {
         // A piece is a pattern, a part or a picture from knitted, not code: it is in the sheet's picture.
         if (f.piece) { links.push(`<li>${esc(f.name)} <small>${esc(frameSize(f))}, from knitted: not code, so it is only in the picture of the sheet</small></li>`); continue; }
+        // A page's phone version is that page: one responsive page, with its rules for a phone in it.
+        const page = f.of && byId.get(f.of);
+        if (page) { links.push(`<li>${esc(f.name)} <small>${esc(frameSize(f))}: ${pageFile.has(page.id) ? `<a href="${pageFile.get(page.id)}">${esc(page.name)}</a>` : esc(page.name)}, which fits a ${f.width <= 600 ? "phone" : "screen this wide"} by itself</small></li>`); continue; }
         const name = `${folder}/${String(j + 1).padStart(2, "0")}-${slug(f.name)}.html`;
-        await put(name, framePage(f, ctx).replace("overflow:hidden}", "}"));
+        // A page made of layers fits any width: it is shown as a page, not at one width.
+        await put(name, framePage(f, f.layers ? { ...ctx, fluid: true } : ctx).replace("overflow:hidden}", "}"));
+        pageFile.set(f.id, name);
         links.push(`<li><a href="${name}">${esc(f.name)}</a> <small>${esc(frameSize(f))}</small>${f.note ? `<br><span>${esc(f.note)}</span>` : ""}</li>`);
       }
       contents.push(`<h${tab ? 3 : 2}>${esc(s.name)}</h${tab ? 3 : 2}>${s.note ? `<p>${esc(s.note)}</p>` : ""}<ul>${links.join("") || "<li>No frames</li>"}</ul>`);
     }
   }
   await put("index.html", `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${esc(design.title)}</title><style>body{font:16px/1.5 system-ui,sans-serif;max-width:720px;margin:48px auto;padding:0 24px}small,span{color:#666}li{margin:6px 0}</style></head><body><h1>${esc(design.title)}</h1><p>Every frame of the ${design.section ? "section" : "design"}, as a page. They use tokens.css, the brand's colours, fonts and corners, so a change there changes them all.</p>${contents.join("")}</body></html>`);
-  await put("README.md", `# ${design.title}\n\n${design.section ? `The section ${design.section} of a design from knitted` : "A design from knitted"}: each frame is a page of HTML and CSS, in a folder for its ${many ? "tab and " : ""}section. Open index.html to see them all.\n\n- tokens.css holds the brand: \`${"--color-primary"}\` and the other colours, \`--font-display\`, \`--font-body\`, \`--font-mono\` and \`--radius\`. Build with these, not with the values.\n- fonts/ has the brand's fonts, and images/ the pictures the design uses.\n- A design shows one state of each screen. A menu open and a menu closed are two frames.\n`);
+  await put("README.md", `# ${design.title}\n\n${design.section ? `The section ${design.section} of a design from knitted` : "A design from knitted"}: each frame is a page of HTML and CSS, in a folder for its ${many ? "tab and " : ""}section. Open index.html to see them all.\n\n- tokens.css holds the brand: \`${"--color-primary"}\` and the other colours, \`--font-display\`, \`--font-body\`, \`--font-mono\` and \`--radius\`. Build with these, not with the values.\n- fonts/ has the brand's fonts, and images/ the pictures the design uses.\n- A design shows one state of each screen. A menu open and a menu closed are two frames.\n${pageFile.size && [...byId.values()].some((f) => f.layers) ? "- A page made of layers is one page for every width: its rules for a tablet and a phone are in its CSS, and its phone version on the sheet is that same page.\n" : ""}`);
   return { name: `${root}.zip`, entries, dir, root, used, logo };
 }
 

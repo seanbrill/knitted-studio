@@ -8,6 +8,7 @@
 // frame's page and apply changes through the same functions here.
 
 import { readableOn } from "./contrast.ts";
+import { compileLayers, editLayers, layersSize, LAYERS_LIMIT, LayerProblem, newPage, scalesCss, SCALE_TOKEN_NAMES, type LayerDevice, type Layer, type LayerOp } from "./layers-pure.ts";
 import { colorFor, fontFor } from "./tokens.ts";
 import { COLOR_ROLES, SIZES, type Swatch } from "./types.ts";
 
@@ -56,6 +57,16 @@ export interface DesignFrame {
    * once both are someone's own, and on a frame the sheet did not start with.
    */
   starter?: ("html" | "css")[];
+  /**
+   * A page made of layers (layers-pure.ts). Its html and css are written from them each time they
+   * change, and kept beside them, so everything that draws a frame draws this one as it is.
+   */
+  layers?: Layer;
+  /**
+   * Another frame's page, shown at this one's width: its phone version, say. Its html and css are
+   * that frame's, kept in step; the rules for a phone in them make it right at its width.
+   */
+  of?: string;
   updatedAt: string;
 }
 export interface DesignSection {
@@ -169,7 +180,8 @@ export interface Design {
  * hash of it), `chars` is how long it is, and `measured` is how tall it was last drawn, when it
  * is as tall as what is in it and nothing has changed since.
  */
-export type FrameMeta = Omit<DesignFrame, "html" | "css" | "piece"> & { code: string; chars: number; measured?: number; piece?: PieceNow };
+/** `layered`: a page made of layers, whose layers come with its code. */
+export type FrameMeta = Omit<DesignFrame, "html" | "css" | "piece" | "layers"> & { code: string; chars: number; measured?: number; piece?: PieceNow; layered?: boolean };
 export type SectionMeta = Omit<DesignSection, "frames"> & { frames: FrameMeta[] };
 /** A sheet without its frames' code: what the board needs to lay it out, a small part of the whole. */
 export interface DesignMeta extends Omit<Design, "sections"> {
@@ -177,7 +189,7 @@ export interface DesignMeta extends Omit<Design, "sections"> {
   /** What names how the sheet's pieces look now: it changes when one of their things does, though the sheet has not. Empty without pieces. */
   pieces?: string;
 }
-export interface FrameCode { code: string; html: string; css: string }
+export interface FrameCode { code: string; html: string; css: string; layers?: Layer }
 /** A frame as drawn: its code at its size. A height measured for it is kept under this. */
 export const frameRev = (f: Pick<FrameMeta, "code" | "width" | "height">) => `${f.code}-${f.width}${f.height ? `x${f.height}` : ""}`;
 
@@ -291,12 +303,12 @@ export function tokensCss(swatch: Swatch): string {
   const colors = COLOR_ROLES.map((r) => `--color-${r}:${colorFor(swatch, r)};`).join("");
   const on = (["primary", "secondary", "accent", "neutral"] as const).map((r) => `--color-on-${r}:${readableOn(colorFor(swatch, r), text, bg)};`).join("");
   const radius = Math.max(0, Math.min(48, Math.round((swatch.rules?.cornerRadius ?? 0.012) * 1080)));
-  return `:root{${colors}${on}--font-display:${quote(fontFor(swatch, "display"))},system-ui,sans-serif;--font-body:${quote(fontFor(swatch, "body"))},system-ui,sans-serif;--font-mono:${quote(fontFor(swatch, "mono"))},ui-monospace,monospace;--radius:${radius}px;--radius-sm:${Math.round(radius / 2)}px;--radius-lg:${radius * 2}px}`;
+  return `:root{${colors}${on}--font-display:${quote(fontFor(swatch, "display"))},system-ui,sans-serif;--font-body:${quote(fontFor(swatch, "body"))},system-ui,sans-serif;--font-mono:${quote(fontFor(swatch, "mono"))},ui-monospace,monospace;--radius:${radius}px;--radius-sm:${Math.round(radius / 2)}px;--radius-lg:${radius * 2}px}${scalesCss()}`;
 }
 /** The variables, as a model or a person reads them. */
 export const TOKEN_NAMES = [
   ...COLOR_ROLES.map((r) => `--color-${r}`), "--color-on-primary", "--color-on-secondary", "--color-on-accent", "--color-on-neutral",
-  "--font-display", "--font-body", "--font-mono", "--radius", "--radius-sm", "--radius-lg",
+  "--font-display", "--font-body", "--font-mono", "--radius", "--radius-sm", "--radius-lg", ...SCALE_TOKEN_NAMES,
 ];
 
 // ── a frame as a page ─────────────────────────────────────────────────────────
@@ -317,6 +329,8 @@ export interface FrameCtx {
   fontsHref?: string;
   /** A stylesheet with the tokens, in place of putting them in the page. */
   tokensHref?: string;
+  /** As wide as the window it is opened in, not the frame's width: a page made of layers fits any. */
+  fluid?: boolean;
 }
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
@@ -325,13 +339,13 @@ export function framePage(f: Pick<DesignFrame, "name" | "width" | "height" | "ht
   const logo = ctx.swatch.logos.find((l) => l.use === "full")?.yarnId ?? ctx.swatch.logos[0]?.yarnId;
   const withYarn = (s: string) => s.replace(YARN_REF, (_, id: string) => (id === "logo" ? (logo && ctx.yarnUrl(logo)) : ctx.yarnUrl(id)) ?? MISSING);
   return `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=${f.width}">
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=${ctx.fluid ? "device-width" : f.width}">
 <title>${esc(f.name)}</title>
 ${ctx.fontsHref ? `<link rel="stylesheet" href="${esc(ctx.fontsHref)}">` : ""}${ctx.tokensHref ? `<link rel="stylesheet" href="${esc(ctx.tokensHref)}">` : ""}
 <style>${ctx.fontFaces ?? ""}
 ${ctx.tokensHref ? "" : tokensCss(ctx.swatch)}
 *,*::before,*::after{box-sizing:border-box}
-html,body{margin:0;padding:0;width:${f.width}px${f.height ? `;height:${f.height}px` : ""}}
+html,body{margin:0;padding:0${ctx.fluid ? "" : `;width:${f.width}px${f.height ? `;height:${f.height}px` : ""}`}}
 body{background:var(--color-background);color:var(--color-text);font-family:var(--font-body);line-height:1.5;-webkit-font-smoothing:antialiased;overflow:hidden}
 img,svg,video{max-width:100%;display:block}
 </style>
@@ -466,7 +480,16 @@ export type DesignOp =
    */
   | { op: "copySection"; section: string; from?: string; name?: string; at?: number; x?: number | null; y?: number | null; tab?: string; source?: DesignSection; sourceLabels?: DesignLabel[] }
   /** On a pattern placed on the sheet, `size` shows it at one of SIZES (null: its own). A frame changed by id stays in its section when none is given. */
-  | { op: "setFrame"; section?: string; frameId?: string; name?: string; width?: number; height?: number | null; html?: string; css?: string; note?: string; at?: number; size?: string | null }
+  | { op: "setFrame"; section?: string; frameId?: string; name?: string; width?: number; height?: number | null; html?: string; css?: string; note?: string; at?: number; size?: string | null; asCode?: boolean }
+  /**
+   * A page made of layers, and (unless `phone` is false) its phone version beside it: a frame
+   * that shows the same page at 390. `layers` are the page's top layers, short or whole.
+   */
+  | { op: "addPage"; section: string; name: string; layers?: unknown[]; width?: number; phone?: boolean; note?: string; at?: number }
+  /** Edits to a page's layers, by path, all or none. On a linked frame they change its source's. */
+  | { op: "editFrame"; frameId: string; ops: LayerOp[]; device?: LayerDevice }
+  /** Another version of a frame's page, at another width (a phone's, 390, unless said), after it. */
+  | { op: "addVersion"; frameId: string; width?: number; name?: string }
   /**
    * One of the project's patterns, Yarn pictures or videos, or parts, onto the sheet as it is. The
    * store fills in its name and its size from the thing itself; `width` draws it that wide instead.
@@ -628,7 +651,17 @@ function place2(s: DesignSection, x: unknown, y: unknown) {
 /** A section copied: where from, its copy, and each frame's copy by the old frame's id. */
 export interface SectionCopy { from?: string; section: string; to: string; frames: Record<string, string> }
 /** The ids a change made: tabs, sections, frames, labels and label styles, and what each copied section became. */
-export interface DesignMade { sections: string[]; frames: string[]; copies?: SectionCopy[]; tabs?: string[]; labels?: string[]; labelStyles?: string[] }
+export interface DesignMade {
+  sections: string[]; frames: string[]; copies?: SectionCopy[]; tabs?: string[]; labels?: string[]; labelStyles?: string[];
+  /** Each page whose layers were edited: the paths that changed, and those made. */
+  edits?: { frame: string; changed: string[]; made: string[] }[];
+}
+/** What a version at a width is called: "Home, mobile". */
+const versionWord = (w: number) => (w === DESIGN_DEVICES.mobile.width ? "mobile" : w === DESIGN_DEVICES.tablet.width ? "tablet" : w === DESIGN_DEVICES.desktop.width ? "desktop" : `${w}`);
+/** A layer's problem, as the sheet's. */
+function asDesign<T>(f: () => T, said = ""): T {
+  try { return f(); } catch (e) { if (e instanceof LayerProblem) throw new DesignProblem(`${said}${e.message}`); throw e; }
+}
 
 const cleanText = (s: unknown) => {
   const t = String(s ?? "").replace(/\r\n?/g, "\n").trim();
@@ -726,6 +759,17 @@ export function applyDesignOps(design: SheetIn, ops: DesignOp[], by: "human" | "
     }
     return { s, frames };
   };
+  /**
+   * Copies that show another frame's page show the copy of it, when it was copied with them. One
+   * copied from another sheet without it keeps the code it has, as its own.
+   */
+  const relink = (frames: Record<string, string>, foreign: boolean) => {
+    for (const id of Object.values(frames)) {
+      const f = findFrame(sections, id).frame;
+      if (!f.of) continue;
+      if (frames[f.of]) f.of = frames[f.of]; else if (foreign) delete f.of;
+    }
+  };
   /** The labels on a section or its frames. */
   const labelsOnSection = (list: DesignLabel[], s: DesignSection) => {
     const ids = new Set(s.frames.map((f) => f.id));
@@ -764,12 +808,14 @@ export function applyDesignOps(design: SheetIn, ops: DesignOp[], by: "human" | "
         const copy: DesignTab = { ...t, id: nextId(tabs.map((x) => x.id), "t"), name: o.name ? cleanName(o.name, "tab") : `${t.name} copy`.slice(0, 80) };
         tabs.splice(tabs.indexOf(t) + 1, 0, copy); add("tabs", copy.id);
         const before = [...labels];
-        const map: Record<string, string> = {};
+        const map: Record<string, string> = {}, framesCopied: Record<string, string> = {};
         for (const src of sectionsOn(sections, t.id)) {
           const { s, frames } = copySection(src, copy.id, { keepPlace: true, labels: labelsOnSection(before, src) });
           map[src.id] = s.id;
+          Object.assign(framesCopied, frames);
           (made.copies ??= []).push({ section: src.id, to: s.id, frames });
         }
+        relink(framesCopied, false);
         // The labels on the tab itself, where they are.
         for (const l of before.filter((x) => x.tab === t.id && !x.on)) {
           const c: DesignLabel = { ...structuredClone(l), id: nextId(labels.map((x) => x.id), "l"), tab: copy.id, by, updatedAt: now };
@@ -818,6 +864,7 @@ export function applyDesignOps(design: SheetIn, ops: DesignOp[], by: "human" | "
         const fromHere = !o.source;
         const tab = tabOf(o.tab, () => (fromHere ? src.tab! : lastTab()));
         const { s, frames } = copySection(src, tab, { name: o.name ? cleanName(o.name, "section") : undefined, at: o.at, labels: fromHere ? labelsOnSection(labels, src) : (o.sourceLabels ?? []) });
+        relink(frames, !fromHere);
         // Copied, it stands in the column unless placed: on top of the one it came from, it would hide it.
         if (o.x != null || o.y != null) place2(s, o.x, o.y);
         (made.copies ??= []).push({ ...(o.from ? { from: o.from } : {}), section: src.id, to: s.id, frames });
@@ -842,6 +889,17 @@ export function applyDesignOps(design: SheetIn, ops: DesignOp[], by: "human" | "
           f.by = by; f.updatedAt = now;
           if (found.section !== s) { found.section.frames.splice(found.index, 1); place(s.frames, f, o.at); }
           break;
+        }
+        // A page of layers is changed by path, and one showing another's page through that page; asCode makes either a code frame.
+        if (found && (found.frame.layers || found.frame.of)) {
+          const f = found.frame;
+          if ((o.html !== undefined || o.css !== undefined) && !o.asCode) {
+            const src = f.of ? sections.flatMap((x) => x.frames).find((x) => x.id === f.of) : undefined;
+            throw new DesignProblem(f.of
+              ? `${f.name} shows ${src ? `${src.name}'s` : "another frame's"} page at ${f.width}. Change that page with edit_frame (by path), with "device": "mobile" for a change on a phone only. To give ${f.name} code of its own instead, send asCode: true with its html and css.`
+              : `${f.name} is a page made of layers: change it with edit_frame, by path, and knitted writes its code. To turn it into a code frame instead, send asCode: true with its html and css.`);
+          }
+          if (o.asCode) { delete f.layers; delete f.of; }
         }
         const size = cleanSize(o.width, o.height);
         // A whole document is taken apart into body and styles, and the answer says so.
@@ -888,6 +946,43 @@ export function applyDesignOps(design: SheetIn, ops: DesignOp[], by: "human" | "
         const f: DesignFrame = { id: newFrameId(sections), name: cleanName(o.name, "piece"), width: size.width, height: size.height, html: "", css: "", piece, by, updatedAt: now };
         const note = cleanNote(o.note); if (note) f.note = note;
         place(s.frames, f, o.at); made.frames.push(f.id);
+        break;
+      }
+      case "addPage": {
+        const s = sec(o.section);
+        if (o.layers != null && !Array.isArray(o.layers)) throw new DesignProblem('"layers" is a list of the page\'s top layers, like [{"stack": "column", "name": "Hero", "children": [...]}].');
+        const root = asDesign(() => newPage(o.layers as unknown[] | undefined));
+        if (layersSize(root) > LAYERS_LIMIT) throw new DesignProblem(`The page's layers are ${Math.round(layersSize(root) / 1000)} KB. Keep a page under ${LAYERS_LIMIT / 1000} KB: split it into pages.`);
+        const size = cleanSize(o.width, undefined);
+        const f: DesignFrame = { id: newFrameId(sections), name: cleanName(o.name, "frame"), width: size.width ?? DESIGN_DEVICES.desktop.width, html: "", css: "", layers: root, by, updatedAt: now };
+        const note = cleanNote(o.note); if (note) f.note = note;
+        place(s.frames, f, o.at); made.frames.push(f.id);
+        if (o.phone !== false && f.width > DESIGN_DEVICES.mobile.width) {
+          const v: DesignFrame = { id: newFrameId(sections), name: `${f.name}, mobile`.slice(0, 120), width: DESIGN_DEVICES.mobile.width, html: "", css: "", of: f.id, by, updatedAt: now };
+          s.frames.splice(s.frames.indexOf(f) + 1, 0, v); made.frames.push(v.id);
+        }
+        break;
+      }
+      case "editFrame": {
+        const found = findFrame(sections, o.frameId);
+        const src = found.frame.of ? sections.flatMap((x) => x.frames).find((x) => x.id === found.frame.of) : found.frame;
+        if (!src) throw new DesignProblem(`${found.frame.name} showed a page that is not on the sheet any more.`);
+        if (src.piece) throw new DesignProblem(`${pieceWords(src)}: it has no layers. Change the thing itself, and the sheet shows it as it is.`);
+        if (!src.layers) throw new DesignProblem(`${src.name} is a code frame: change its code with set_design_frame, or build it again as a page of layers with add_page.`);
+        const out = asDesign(() => editLayers(src.layers!, Array.isArray(o.ops) ? o.ops : [], { device: o.device }), `${src.name}: `);
+        if (layersSize(out.root) > LAYERS_LIMIT) throw new DesignProblem(`${src.name}'s layers would be ${Math.round(layersSize(out.root) / 1000)} KB. Keep a page under ${LAYERS_LIMIT / 1000} KB.`);
+        src.layers = out.root; src.by = by; src.updatedAt = now;
+        delete src.starter;
+        (made.edits ??= []).push({ frame: src.id, changed: out.changed, made: out.made });
+        break;
+      }
+      case "addVersion": {
+        const { section, frame, index } = findFrame(sections, o.frameId);
+        const src = frame.of ? sections.flatMap((x) => x.frames).find((x) => x.id === frame.of) ?? frame : frame;
+        if (src.piece) throw new DesignProblem(`${pieceWords(src)}: show it at another size with its "size" instead.`);
+        const size = cleanSize(o.width ?? DESIGN_DEVICES.mobile.width, undefined);
+        const v: DesignFrame = { id: newFrameId(sections), name: o.name ? cleanName(o.name, "frame") : `${src.name}, ${versionWord(size.width!)}`.slice(0, 120), width: size.width!, html: src.html, css: src.css, of: src.id, by, updatedAt: now };
+        section.frames.splice(index + 1, 0, v); made.frames.push(v.id);
         break;
       }
       case "moveFrame": {
@@ -1016,6 +1111,19 @@ export function applyDesignOps(design: SheetIn, ops: DesignOp[], by: "human" | "
       }
       default: throw new DesignProblem(`"${(o as { op: string }).op}" is not a change a design takes.`);
     }
+  }
+  // Pages of layers are written again (the compiler may have learned since), and the frames that
+  // show a page keep in step with it. One whose page is gone keeps that page as its own.
+  const before = new Map(start.sections.flatMap((x) => x.frames).map((f) => [f.id, f]));
+  const frames = new Map(sections.flatMap((x) => x.frames).map((f) => [f.id, f]));
+  for (const f of frames.values()) if (f.layers) { const c = compileLayers(f.layers); if (c.html !== f.html || c.css !== f.css) { f.html = c.html; f.css = c.css; } }
+  for (const f of frames.values()) {
+    if (!f.of) continue;
+    const src = frames.get(f.of);
+    if (src && !src.of && src.id !== f.id) { if (f.html !== src.html || f.css !== src.css) { f.html = src.html; f.css = src.css; } continue; }
+    const was = before.get(f.of);
+    if (was?.layers && !src) f.layers = structuredClone(was.layers);
+    delete f.of;
   }
   // A label goes with what it is on: to its tab, and away with it.
   const tabOfThing = new Map<string, string>();

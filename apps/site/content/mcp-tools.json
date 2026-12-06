@@ -1,13 +1,13 @@
 [
   {
     "name": "get_guide",
-    "summary": "How to use knitted well, a topic at a time: the numbers and habits that make work look designed, not merely generated. Read start first, then the topic before your first task of that kind. Topics: start, patterns, motion, voice, yarn, drawing, making, designing, knitting, brief, parts, posts, copywriting, organizing.",
+    "summary": "How to use knitted well, a topic at a time: the numbers and habits that make work look designed, not merely generated. Read start first, then the topic before your first task of that kind. Topics: start, patterns, motion, voice, yarn, drawing, making, designing, layers, knitting, brief, parts, posts, copywriting, organizing.",
     "params": [
       {
         "name": "topic",
         "type": "string",
         "required": false,
-        "description": "Leave out for start. One of start, patterns, motion, voice, yarn, drawing, making, designing, knitting, brief, parts, posts, copywriting, organizing."
+        "description": "Leave out for start. One of start, patterns, motion, voice, yarn, drawing, making, designing, layers, knitting, brief, parts, posts, copywriting, organizing."
       }
     ]
   },
@@ -1772,7 +1772,7 @@
   },
   {
     "name": "get_design",
-    "summary": "Read a design sheet: its sections, and their frames by id with each one's size, note and a hash of its code (the same hash is the same code, so a copy can be checked without reading it). A sheet is in tabs: it lists them, then every tab's sections, each saying its tab, or one tab's when tab names it. Give sectionId for one section, frameId for one frame with its HTML and CSS, or code: true for every frame's. A frame's status is from the status label on it. A sheet of more than 80 frames (15 with code) comes a page at a time: each section says how many frames it has, and page asks for the next. A frame's starter lists the parts of its code still as the sheet started them (html, css): starter code is not yet the business's own. Look at it with view_design.",
+    "summary": "Read a design sheet: its sections, and their frames by id with each one's size, note and a hash of its code (the same hash is the same code, so a copy can be checked without reading it). A sheet is in tabs: it lists them, then every tab's sections, each saying its tab, or one tab's when tab names it. Give sectionId for one section, frameId for one frame with its HTML and CSS, or code: true for every frame's. A page of layers comes as an outline, a line a layer; with frameId, its layers whole (its code only with code: true). A frame's status is from the status label on it. A sheet of more than 80 frames (15 with code) comes a page at a time: each section says how many frames it has, and page asks for the next. A frame's starter lists the parts of its code still as the sheet started them (html, css): starter code is not yet the business's own. Look at it with view_design.",
     "params": [
       {
         "name": "designId",
@@ -1838,7 +1838,7 @@
   },
   {
     "name": "set_design_frame",
-    "summary": "DESIGN one frame of a sheet (a page, a screen or a piece of one) as HTML and CSS, and SEE it. Give frameId to change one, or leave it out and give section and name to add one (a section not there yet is added, and the result says so). html is only what goes inside <body>, and its styles go in css: a whole page sent as html is taken apart, with a note. Use the brand's CSS variables: var(--color-primary), var(--color-on-primary) for text on it, var(--font-display), var(--font-body), var(--radius). Pictures from Yarn are yarn:<id>, the logo yarn:logo. No scripts, and nothing from the web. Left out, css stays as it was, written for the old html: when you rewrite html, send css with a rule for every class. A change to code or size comes back drawn and checked in words: fix what it names. Many frames at once: arrange_design addFrame. get_guide designing has the rest.",
+    "summary": "DESIGN one frame of a sheet (a page, a screen or a piece of one) as HTML and CSS, and SEE it. Give frameId to change one, or leave it out and give section and name to add one (a section not there yet is added, and the result says so). html is only what goes inside <body>, and its styles go in css: a whole page sent as html is taken apart, with a note. Use the brand's CSS variables: var(--color-primary), var(--color-on-primary) for text on it, var(--font-display), var(--font-body), var(--radius). Pictures from Yarn are yarn:<id>, the logo yarn:logo. No scripts, and nothing from the web. Left out, css stays as it was, written for the old html: when you rewrite html, send css with a rule for every class. A change to code or size comes back drawn and checked in words: fix what it names. Many frames at once: arrange_design addFrame. A page made of layers is changed with edit_frame instead. get_guide designing has the rest.",
     "params": [
       {
         "name": "designId",
@@ -1911,6 +1911,108 @@
         "type": "string",
         "required": false,
         "description": "How it comes back: full (the default for new code or size), small (640 pixels a side, the layout only) or none (the default for a name or note alone). One of full, small, none."
+      },
+      {
+        "name": "asCode",
+        "type": "boolean",
+        "required": false,
+        "description": "Turns a page made of layers, or a page's phone version, into a code frame of its own, with the html and css given"
+      }
+    ]
+  },
+  {
+    "name": "add_page",
+    "summary": "BUILD a page of a design sheet from layers, and SEE it. Layers are stacks and grids with auto layout holding text, pictures, buttons, fields and icons, in the brand's type styles, colours and spacing: knitted writes the HTML and CSS, and a phone version beside it (390 wide, kept in step), so you never write code. Short forms: {\"text\": \"...\", \"style\": \"h1\"}, {\"image\": \"yarn:<id>\", \"alt\": \"...\"}, {\"button\": \"Shop now\", \"href\": \"/shop\"}, {\"stack\": \"row\", \"gap\": 4, \"children\": [...]}, {\"grid\": 3, \"children\": [...]}, {\"field\": \"email\", \"label\": \"Email\"}, {\"icon\": \"arrow-right\"}, {\"divider\": true}, {\"spacer\": 6}. Name the big parts (\"name\": \"Hero\"): a path is names joined by /, like Hero/Headline. Build it in a few small calls: its top parts here, then fill them with edit_frame. Answers with the outline, the checks by path, and a picture. get_guide layers has every property.",
+    "params": [
+      {
+        "name": "designId",
+        "type": "string",
+        "required": true,
+        "description": "The design sheet's id, like ds_01..., or its name"
+      },
+      {
+        "name": "name",
+        "type": "string",
+        "required": true,
+        "description": "The page, like \"Home\" or \"Pricing\""
+      },
+      {
+        "name": "section",
+        "type": "string",
+        "required": false,
+        "description": "The section's id or name. Left out: the tab's Pages section, made if there is none"
+      },
+      {
+        "name": "tab",
+        "type": "string",
+        "required": false,
+        "description": "A tab's id or name, for where it goes when section is left out"
+      },
+      {
+        "name": "layers",
+        "type": "object[]",
+        "required": false,
+        "description": "Its top layers, in order, short or whole. Can be left out, and added with edit_frame"
+      },
+      {
+        "name": "phone",
+        "type": "boolean",
+        "required": false,
+        "description": "Its phone version beside it, kept in step. True unless said"
+      },
+      {
+        "name": "width",
+        "type": "number",
+        "required": false,
+        "description": "1440 unless said"
+      },
+      {
+        "name": "note",
+        "type": "string",
+        "required": false,
+        "description": "What it is for, or what is still to do"
+      },
+      {
+        "name": "draw",
+        "type": "string",
+        "required": false,
+        "description": "How it comes back: full, small (640 pixels a side, the layout only; the default) or none. One of full, small, none."
+      }
+    ]
+  },
+  {
+    "name": "edit_frame",
+    "summary": "CHANGE a page made of layers by path, all or none, and SEE it. Up to 100 ops, each {op, ...}: add {in?, at?, layer} (in is a stack or grid's path; the page's top when left out); set {path, ...properties, device?}; text {path, text}; move {path, in?, at?}; remove {path}; wrap {paths, in?: {stack properties}}; duplicate {path, name?}; rename {path, name}. A path is names from the top joined by /, like Hero/Headline, or #id; a wrong one is answered with the names there. A property set to null is taken away. device mobile (or tablet) makes a set hold on that device only. On a page's phone version, ops change the page, so both. Answers with what changed, the checks by path, and a picture (draw small or none for less). get_guide layers has every property.",
+    "params": [
+      {
+        "name": "designId",
+        "type": "string",
+        "required": true,
+        "description": "The design sheet's id, like ds_01..., or its name"
+      },
+      {
+        "name": "frameId",
+        "type": "string",
+        "required": true,
+        "description": "The page: its id, like f7, or its name"
+      },
+      {
+        "name": "ops",
+        "type": "object[]",
+        "required": true,
+        "description": ""
+      },
+      {
+        "name": "device",
+        "type": "string",
+        "required": false,
+        "description": "Every set in the call holds on this device only. One of mobile, tablet."
+      },
+      {
+        "name": "draw",
+        "type": "string",
+        "required": false,
+        "description": "How it comes back: full, small (640 pixels a side; the default) or none. One of full, small, none."
       }
     ]
   },

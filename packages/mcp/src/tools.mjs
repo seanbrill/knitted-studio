@@ -17,7 +17,7 @@
 //    propose_swatch adds a NEW swatch the person may choose to use; it never changes
 //    one, and never makes one the project's.
 
-import { applyCommand, claimTexts, findSection, findTab, noSuchSection, sectionsOn, styleOf, frameSize, DESIGN_DEVICES, TOKEN_NAMES, instanceOf, joinFolder, motionLint, sceneChange, parentOf, partFromStitches, preflight, uniqueSlotName, checkPost, metricsLine, COLOR_ROLES, FOLDER_SECTIONS, PLATFORMS, PRESETS, SIZES, KNIT_SIZES, sizeNamed, CommandSchema } from "@knitted/core";
+import { checkLayers, outlineLayers, applyCommand, claimTexts, findSection, findTab, noSuchSection, sectionsOn, styleOf, frameSize, DESIGN_DEVICES, TOKEN_NAMES, instanceOf, joinFolder, motionLint, sceneChange, parentOf, partFromStitches, preflight, uniqueSlotName, checkPost, metricsLine, COLOR_ROLES, FOLDER_SECTIONS, PLATFORMS, PRESETS, SIZES, KNIT_SIZES, sizeNamed, CommandSchema } from "@knitted/core";
 import { GUIDE, GUIDE_TOPICS } from "./guide.mjs";
 import { LIBRARY_ID, isLinkedInPage, unstyledClasses } from "@knitted/core";
 import { setYarnScope, activeSwatch, cancelPost, createPost, getAccount, getPost, listAccounts, listPosts, postInsights, validatePost, cleanFolder, cropToYarn, getBrief, pdfText, readWebsite, setProfile, viewVideo, viewYarn, createFolder, createPart, editPart, partUsage, createSwatch, createSwatchFromProposal, folderCounts, getKnit, getPart, getYarn, setKnitFavorite, setKnitPost, setKnitTags, importYarn, importYarnFromPath, importYarnFromUrl, searchStock, addStock, saveDrawing, drawSheet, planGeneration, startGeneration, createCopy, createDesign, changeDesign, codeHash, getDesign, listDesigns, withPieces, listComments, replyComment, knitPath, listFolders, listKnits, countKnits, changedSince, withVersions, listParts, listYarn, moveAllToFolder, proposeFromWebsite, renameFolder, setCopyText, uploadTempPath, updateYarn, ensureBuiltinParts, SUPPORTED } from "@knitted/core/node";
@@ -72,10 +72,17 @@ const pieceOut = (p) => ({ kind: p.kind, id: p.id, ...(p.size ? { size: p.size }
   change: p.gone ? "It is not in the project any more: take it off with removeFrame, or ask the person."
     : p.kind === "pattern" ? "Change the pattern itself (describe_pattern, then update_stitch or apply_batch); the sheet shows it as it is."
     : p.kind === "part" ? "Change the part itself with edit_part; the sheet shows it as it is." : "A file from Yarn, shown as it is." });
-/** A frame in an outline: what it is, its size, status and note, and its code by a hash (the same hash is the same code) and its length; the code itself only when asked. */
-const frameOut = (f, code, status) => ({
+/**
+ * A frame in an outline: what it is, its size, status and note, and its code by a hash (the same
+ * hash is the same code) and its length; the code itself only when asked. A page made of layers
+ * is an outline of them, a line a layer; all of them, whole, for one frame (`whole`). A frame that
+ * shows another's page says whose.
+ */
+const frameOut = (f, code, status, o = {}) => ({
   id: f.id, name: f.name, size: frameSize(f), width: f.width, ...(f.height ? { height: f.height } : {}), ...(status ? { status } : {}), ...(f.note ? { note: f.note } : {}), ...(f.by ? { by: f.by } : {}),
   ...(f.starter?.length ? { starter: f.starter } : {}),
+  ...(f.layers ? { kind: "page of layers", layers: o.whole ? f.layers : outlineLayers(f.layers, { max: o.lines ?? 40 }) } : {}),
+  ...(f.of ? { kind: "version", of: o.names?.get(f.of) ? `${o.names.get(f.of)} (${f.of}): it shows that page at ${f.width}. Change that page with edit_frame` : f.of } : {}),
   ...(f.piece ? { piece: pieceOut(f.piece) } : code ? { html: f.html, css: f.css } : { hash: codeHash(f.html, f.css), codeChars: f.html.length + f.css.length }),
 });
 /** A section's name, status, note, place and width, without its frames. */
@@ -137,12 +144,13 @@ function designOut(store, raw, { code = false, sectionId, page, tab } = {}) {
   const n = Math.min(pages, Math.max(1, Math.round(Number(page) || 1)));
   const from = (n - 1) * per, to = from + per;
   let i = 0;
+  const names = new Map(d.sections.flatMap((x) => x.frames).map((f) => [f.id, f.name]));
   const out = sections.map((s) => {
     const start = i; i += s.frames.length;
     const head = { ...sectionHead(s, status.get(s.id)), ...onTab(s) };
-    if (pages === 1) return { ...head, frames: s.frames.map((f) => frameOut(f, code, status.get(f.id))) };
+    if (pages === 1) return { ...head, frames: s.frames.map((f) => frameOut(f, code, status.get(f.id), { names })) };
     const on = s.frames.slice(Math.max(0, from - start), Math.max(0, to - start));
-    return { ...head, frameCount: s.frames.length, ...(on.length ? { frames: on.map((f) => frameOut(f, code, status.get(f.id))) } : {}) };
+    return { ...head, frameCount: s.frames.length, ...(on.length ? { frames: on.map((f) => frameOut(f, code, status.get(f.id), { names })) } : {}) };
   });
   return {
     id: d.id, name: d.name, version: d.version, tabs: tabsOut(d), ...(t && d.tabs.length > 1 ? { tab: { id: t.id, name: t.name } } : {}), frameCount: total, sections: out,
@@ -150,14 +158,44 @@ function designOut(store, raw, { code = false, sectionId, page, tab } = {}) {
     ...(pages > 1 ? { page: n, pages, ...(n < pages ? { next: nextStep(["get_design", { designId: d.id, ...(sectionId ? { sectionId } : tab ? { tab: t.name } : {}), ...(code ? { code } : {}), page: n + 1 }, `for frames ${to + 1} to ${Math.min(total, to + per)} of ${total}`]) } : {}) } : {}),
   };
 }
+/**
+ * What add_page and edit_frame answer: what was done, the page's outline when its shape changed,
+ * its checks by path (with the brand's colours), and a picture of it, or the words alone.
+ */
+async function pageAnswer(store, engine, r, id, { draw, said, newSection = null, outline = true }) {
+  const s = r.sections.find((x) => x.frames.some((f) => f.id === id));
+  const f = s.frames.find((x) => x.id === id);
+  const t = r.tabs.length > 1 ? r.tabs.find((x) => x.id === s.tab) : null;
+  const checks = checkLayers(f.layers, activeSwatch(store, r.projectId));
+  const words = [`${said}, in ${s.name} (${s.id})${t ? ` on the tab ${t.name}` : ""}, version ${r.version}.`,
+    ...(newSection ? [`There was no section "${newSection}", so it is a new one.`] : []),
+    ...(outline ? [`Its layers:\n${outlineLayers(f.layers, { max: 60 })}`] : []),
+    checks.length ? `Checks: ${checks.slice(0, 12).map((c) => c.message).join(" ")}${checks.length > 12 ? ` And ${checks.length - 12} more.` : ""}` : "Checks: nothing found wrong."].join("\n");
+  const next = nextStep(["edit_frame", { designId: r.id, frameId: f.id, ops: [{ op: "add", in: "...", layer: {} }] }, "to add to it or change it"], ["view_design", { designId: r.id, frameId: f.id }, "to look at it whole"]);
+  if (draw === "none") return { saved: words, id: r.id, frameId: f.id, version: r.version, next };
+  let measured = {};
+  const png = await lookAt(engine, store, r.id, { frameId: f.id, checks: (m) => { measured = m; } }, draw === "small" ? SMALL : undefined);
+  const check = checkOf(f, measured[f.id], { classes: false });
+  const drawn = check?.problems ? ` Drawn: ${check.text}` : "";
+  return png ? { __image: png.toString("base64"), mime: "image/png", caption: `${words}${drawn}\nThis is ${f.id} as saved${draw === "small" ? ", drawn small" : ""}. ${next}`, id: r.id, frameId: f.id, version: r.version }
+    : { saved: words, frameId: f.id, version: r.version, note: "It could not be drawn here: knitted's browser is not ready, so look later with view_design.", next };
+}
 /** One frame and its code, with the section it is in. */
-function frameAlone(store, raw, frameId) {
+function frameAlone(store, raw, frameId, { code = false } = {}) {
   const d = withPieces(store, raw);
+  const names = new Map(d.sections.flatMap((x) => x.frames).map((f) => [f.id, f.name]));
   for (const s of d.sections) {
     const f = s.frames.find((x) => x.id === frameId);
     const t = d.tabs.find((x) => x.id === s.tab);
-    if (f) return { id: d.id, name: d.name, version: d.version, ...(d.tabs.length > 1 && t ? { tab: { id: t.id, name: t.name } } : {}), section: { id: s.id, name: s.name }, frame: frameOut(f, true, statusesOf(d).get(f.id)), ...(f.piece ? {} : { tokens: TOKEN_NAMES, pictures: "yarn:<id> in src or url(), or yarn:logo for the brand's logo" }),
-      next: f.piece ? nextStep(["view_design", { designId: d.id, frameId: f.id }, "to look at it"]) : nextStep(["set_design_frame", { designId: d.id, frameId: f.id, html: "...", css: "..." }, "to change it, with css for every class"], ["view_design", { designId: d.id, frameId: f.id }, "to look at it"]) };
+    if (!f) continue;
+    const layered = f.layers || f.of;
+    const page = f.of ? d.sections.flatMap((x) => x.frames).find((x) => x.id === f.of) : f;
+    return { id: d.id, name: d.name, version: d.version, ...(d.tabs.length > 1 && t ? { tab: { id: t.id, name: t.name } } : {}), section: { id: s.id, name: s.name },
+      frame: frameOut(f, layered ? code : true, statusesOf(d).get(f.id), { whole: true, names }),
+      ...(f.piece || layered ? {} : { tokens: TOKEN_NAMES, pictures: "yarn:<id> in src or url(), or yarn:logo for the brand's logo" }),
+      next: f.piece ? nextStep(["view_design", { designId: d.id, frameId: f.id }, "to look at it"])
+        : layered ? nextStep(["edit_frame", { designId: d.id, frameId: page?.id ?? f.id, ops: [{ op: "text", path: "...", text: "..." }] }, "to change it by path"], ["view_design", { designId: d.id, frameId: f.id }, "to look at it"])
+        : nextStep(["set_design_frame", { designId: d.id, frameId: f.id, html: "...", css: "..." }, "to change it, with css for every class"], ["view_design", { designId: d.id, frameId: f.id }, "to look at it"]) };
   }
   throw new Error(`There is no frame "${frameId}" in this design. get_design lists its frames.`);
 }
@@ -877,10 +915,10 @@ export const TOOLS = [
         ? nextStep(["get_design", { designId: designs[0].id }, `to read ${designs[0].name}`], ["view_design", { designId: designs[0].id }, "to look at it"])
         : nextStep(["create_design", { projectId, name: "Website" }, "to start one: this project has no design sheet yet"]) };
     } },
-  { name: "get_design", description: `Read a design sheet: its sections, and their frames by id with each one's size, note and a hash of its code (the same hash is the same code, so a copy can be checked without reading it). A sheet is in tabs: it lists them, then every tab's sections, each saying its tab, or one tab's when tab names it. Give sectionId for one section, frameId for one frame with its HTML and CSS, or code: true for every frame's. A frame's status is from the status label on it. A sheet of more than ${OUTLINE_PAGE} frames (${CODE_PAGE} with code) comes a page at a time: each section says how many frames it has, and page asks for the next. A frame's starter lists the parts of its code still as the sheet started them (html, css): starter code is not yet the business's own. Look at it with view_design.`, inputSchema: obj({ designId: DESIGN, tab: str("A tab's id or name, for just its sections"), sectionId: str("A section's id or name, for just that section"), frameId: str("A frame's id, like f7, for just that frame and its code"), code: { type: "boolean", description: "Every frame's HTML and CSS. A sheet's code can be long: ask for one frame, or one section, when that is enough." }, page: { type: "number", description: "Which page of a big sheet's frames, from 1" } }, ["designId"]),
+  { name: "get_design", description: `Read a design sheet: its sections, and their frames by id with each one's size, note and a hash of its code (the same hash is the same code, so a copy can be checked without reading it). A sheet is in tabs: it lists them, then every tab's sections, each saying its tab, or one tab's when tab names it. Give sectionId for one section, frameId for one frame with its HTML and CSS, or code: true for every frame's. A page of layers comes as an outline, a line a layer; with frameId, its layers whole (its code only with code: true). A frame's status is from the status label on it. A sheet of more than ${OUTLINE_PAGE} frames (${CODE_PAGE} with code) comes a page at a time: each section says how many frames it has, and page asks for the next. A frame's starter lists the parts of its code still as the sheet started them (html, css): starter code is not yet the business's own. Look at it with view_design.`, inputSchema: obj({ designId: DESIGN, tab: str("A tab's id or name, for just its sections"), sectionId: str("A section's id or name, for just that section"), frameId: str("A frame's id, like f7, for just that frame and its code"), code: { type: "boolean", description: "Every frame's HTML and CSS. A sheet's code can be long: ask for one frame, or one section, when that is enough." }, page: { type: "number", description: "Which page of a big sheet's frames, from 1" } }, ["designId"]),
     async handler({ designId, tab, sectionId, frameId, code, page }, { store }) {
       const d = getDesign(store, designId);
-      if (frameId) return frameAlone(store, d, frameId);
+      if (frameId) return frameAlone(store, d, frameId, { code });
       const out = designOut(store, d, { code, sectionId, page, tab });
       const t = tab && !sectionId ? findTab(d.tabs, tab) : null;
       const here = sectionId ? [findSection(d.sections, sectionId, d.tabs)] : t ? sectionsOn(d.sections, t.id) : d.tabs.flatMap((x) => sectionsOn(d.sections, x.id));
@@ -899,15 +937,15 @@ export const TOOLS = [
       return { ...designOut(store, d), next: f
         ? `${nextStep(["view_design", { designId: d.id }, "to see it"], ["set_design_frame", { designId: d.id, frameId: f.id, html: "...", css: "..." }, `to make ${f.name} the business's own`])} Its frames' code is the starter's, and get_design marks it so: when you rewrite a frame's html, send its css too.`
         : nextStep(["set_design_frame", { designId: d.id, section: d.sections[0]?.name ?? "Pages", name: "Home", html: "...", css: "..." }, "to add the first page"]) }; } },
-  { name: "set_design_frame", description: "DESIGN one frame of a sheet (a page, a screen or a piece of one) as HTML and CSS, and SEE it. Give frameId to change one, or leave it out and give section and name to add one (a section not there yet is added, and the result says so). html is only what goes inside <body>, and its styles go in css: a whole page sent as html is taken apart, with a note. Use the brand's CSS variables: var(--color-primary), var(--color-on-primary) for text on it, var(--font-display), var(--font-body), var(--radius). Pictures from Yarn are yarn:<id>, the logo yarn:logo. No scripts, and nothing from the web. Left out, css stays as it was, written for the old html: when you rewrite html, send css with a rule for every class. A change to code or size comes back drawn and checked in words: fix what it names. Many frames at once: arrange_design addFrame. get_guide designing has the rest.", inputSchema: obj({ designId: DESIGN, section: str("The section's id or name, like s3 or \"Pages\". Left out when changing a frame, it stays where it is"), frameId: str("The frame to change: its id, like f7, or its name. Leave out to add a frame"), name: str("Like \"Home\" or \"Pricing, mobile\""), device: DEVICE, width: { type: "number", description: "In pixels, 240 to 3840, when not a device's" }, height: { type: "number", description: "A fixed height, like one phone screen (844); 0 for as tall as its page. Left out, it keeps its height" }, html: str("The frame's body, without <html>, <head> or <body>"), css: str("All its styles, replacing the frame's CSS. No other frame sees them"), note: str("What it is for, or what is still to do"), size: { type: "string", enum: [...SIZES.map((x) => x.name), "own"], description: "Only for a pattern placed on the sheet: the size it is shown at there, or own" }, draw: { type: "string", enum: ["full", "small", "none"], description: `How it comes back: full (the default for new code or size), small (${SMALL} pixels a side, the layout only) or none (the default for a name or note alone)` } }, ["designId"]),
-    async handler({ designId, section, frameId, name, device, width, height, html, css, note, size, draw }, { store, engine }) {
+  { name: "set_design_frame", description: "DESIGN one frame of a sheet (a page, a screen or a piece of one) as HTML and CSS, and SEE it. Give frameId to change one, or leave it out and give section and name to add one (a section not there yet is added, and the result says so). html is only what goes inside <body>, and its styles go in css: a whole page sent as html is taken apart, with a note. Use the brand's CSS variables: var(--color-primary), var(--color-on-primary) for text on it, var(--font-display), var(--font-body), var(--radius). Pictures from Yarn are yarn:<id>, the logo yarn:logo. No scripts, and nothing from the web. Left out, css stays as it was, written for the old html: when you rewrite html, send css with a rule for every class. A change to code or size comes back drawn and checked in words: fix what it names. Many frames at once: arrange_design addFrame. A page made of layers is changed with edit_frame instead. get_guide designing has the rest.", inputSchema: obj({ designId: DESIGN, section: str("The section's id or name, like s3 or \"Pages\". Left out when changing a frame, it stays where it is"), frameId: str("The frame to change: its id, like f7, or its name. Leave out to add a frame"), name: str("Like \"Home\" or \"Pricing, mobile\""), device: DEVICE, width: { type: "number", description: "In pixels, 240 to 3840, when not a device's" }, height: { type: "number", description: "A fixed height, like one phone screen (844); 0 for as tall as its page. Left out, it keeps its height" }, html: str("The frame's body, without <html>, <head> or <body>"), css: str("All its styles, replacing the frame's CSS. No other frame sees them"), note: str("What it is for, or what is still to do"), size: { type: "string", enum: [...SIZES.map((x) => x.name), "own"], description: "Only for a pattern placed on the sheet: the size it is shown at there, or own" }, draw: { type: "string", enum: ["full", "small", "none"], description: `How it comes back: full (the default for new code or size), small (${SMALL} pixels a side, the layout only) or none (the default for a name or note alone)` }, asCode: { type: "boolean", description: "Turns a page made of layers, or a page's phone version, into a code frame of its own, with the html and css given" } }, ["designId"]),
+    async handler({ designId, section, frameId, name, device, width, height, html, css, note, size, draw, asCode }, { store, engine }) {
       const d = getDesign(store, designId);
       const w = width ?? (device ? DESIGN_DEVICES[device]?.width : undefined);
       if (!frameId && !name) throw new Error("Give the new frame a name, like \"Home\".");
       if (!frameId && html === undefined) throw new Error("A new frame needs its html.");
       if (!frameId && !section) throw new Error("Say which section the new frame goes in, by id or name.");
       let known = true; if (section) try { findSection(d.sections, section, d.tabs); } catch (e) { if (!noSuchSection(e) || /^s\d+$/.test(String(section).trim())) throw e; known = false; }
-      const ops = [...(known ? [] : [{ op: "addSection", name: section }]), { op: "setFrame", section: section || undefined, frameId, name, width: w, height: height === 0 ? null : height, html, css, note, ...(size ? { size: size === "own" ? null : size } : {}) }];
+      const ops = [...(known ? [] : [{ op: "addSection", name: section }]), { op: "setFrame", section: section || undefined, frameId, name, width: w, height: height === 0 ? null : height, html, css, note, ...(size ? { size: size === "own" ? null : size } : {}), ...(asCode ? { asCode: true } : {}) }];
       const r = changeDesign(store, designId, ops, "model");
       const id = frameId ?? r.made.frames[0];
       const s = r.sections.find((x) => x.frames.some((f) => f.id === id));
@@ -926,6 +964,30 @@ export const TOOLS = [
       const checked = check ? ` Checked in words: ${check.text}` : "";
       // Which frame, and which version of the sheet, the picture is of: a caller can tell it is the one it saved.
       return png ? { __image: png.toString("base64"), mime: "image/png", caption: `${said} This is ${f.id} as saved, at version ${r.version} of the sheet, drawn${how === "small" ? " small" : ""}.${f.height ? "" : " A tall page is cut into columns, left to right."}${checked} ${next}`, id: designId, frameId: id, version: r.version } : { saved: said, ...(check?.problems ? { check: check.text } : {}), frameId: id, version: r.version, note: "It could not be drawn here: knitted's browser is not ready, so look later with view_design.", next };
+    } },
+  { name: "add_page", description: "BUILD a page of a design sheet from layers, and SEE it. Layers are stacks and grids with auto layout holding text, pictures, buttons, fields and icons, in the brand's type styles, colours and spacing: knitted writes the HTML and CSS, and a phone version beside it (390 wide, kept in step), so you never write code. Short forms: {\"text\": \"...\", \"style\": \"h1\"}, {\"image\": \"yarn:<id>\", \"alt\": \"...\"}, {\"button\": \"Shop now\", \"href\": \"/shop\"}, {\"stack\": \"row\", \"gap\": 4, \"children\": [...]}, {\"grid\": 3, \"children\": [...]}, {\"field\": \"email\", \"label\": \"Email\"}, {\"icon\": \"arrow-right\"}, {\"divider\": true}, {\"spacer\": 6}. Name the big parts (\"name\": \"Hero\"): a path is names joined by /, like Hero/Headline. Build it in a few small calls: its top parts here, then fill them with edit_frame. Answers with the outline, the checks by path, and a picture. get_guide layers has every property.", inputSchema: obj({ designId: DESIGN, name: str("The page, like \"Home\" or \"Pricing\""), section: str("The section's id or name. Left out: the tab's Pages section, made if there is none"), tab: str("A tab's id or name, for where it goes when section is left out"), layers: { type: "array", maxItems: 40, items: { type: "object" }, description: "Its top layers, in order, short or whole. Can be left out, and added with edit_frame" }, phone: { type: "boolean", description: "Its phone version beside it, kept in step. True unless said" }, width: { type: "number", description: "1440 unless said" }, note: str("What it is for, or what is still to do"), draw: { type: "string", enum: ["full", "small", "none"], description: `How it comes back: full, small (${SMALL} pixels a side, the layout only; the default) or none` } }, ["designId", "name"]),
+    async handler({ designId, name, section, tab, layers, phone, width, note, draw }, { store, engine }) {
+      const d = getDesign(store, designId);
+      const t = tab ? findTab(d.tabs, tab) : null;
+      // Where it goes: the section named; or a Pages section on the tab, or on the sheet; or a new one.
+      let where = section, known = true;
+      if (section) { try { findSection(d.sections, section, d.tabs); } catch (e) { if (!noSuchSection(e) || /^s\d+$/.test(String(section).trim())) throw e; known = false; } }
+      else {
+        const pool = t ? sectionsOn(d.sections, t.id) : d.tabs.flatMap((x) => sectionsOn(d.sections, x.id));
+        const pages = pool.filter((x) => /^pages?$/i.test(x.name.trim()));
+        if (pages.length) where = pages[0].id; else { where = "Pages"; known = false; }
+      }
+      const ops = [...(known ? [] : [{ op: "addSection", name: where, ...(t ? { tab: t.id } : {}) }]), { op: "addPage", section: where, name, layers, phone, width, note }];
+      const r = changeDesign(store, designId, ops, "model");
+      return pageAnswer(store, engine, r, r.made.frames[0], { draw: draw ?? "small", said: `Added ${name} (${r.made.frames[0]})${r.made.frames[1] ? `, and its phone version (${r.made.frames[1]}) beside it` : ""}`, newSection: known ? null : where });
+    } },
+  { name: "edit_frame", description: "CHANGE a page made of layers by path, all or none, and SEE it. Up to 100 ops, each {op, ...}: add {in?, at?, layer} (in is a stack or grid's path; the page's top when left out); set {path, ...properties, device?}; text {path, text}; move {path, in?, at?}; remove {path}; wrap {paths, in?: {stack properties}}; duplicate {path, name?}; rename {path, name}. A path is names from the top joined by /, like Hero/Headline, or #id; a wrong one is answered with the names there. A property set to null is taken away. device mobile (or tablet) makes a set hold on that device only. On a page's phone version, ops change the page, so both. Answers with what changed, the checks by path, and a picture (draw small or none for less). get_guide layers has every property.", inputSchema: obj({ designId: DESIGN, frameId: str("The page: its id, like f7, or its name"), ops: { type: "array", minItems: 1, maxItems: 100, items: { type: "object", properties: { op: { type: "string", enum: ["add", "set", "text", "move", "remove", "wrap", "duplicate", "rename"] } }, required: ["op"] } }, device: { type: "string", enum: ["mobile", "tablet"], description: "Every set in the call holds on this device only" }, draw: { type: "string", enum: ["full", "small", "none"], description: `How it comes back: full, small (${SMALL} pixels a side; the default) or none` } }, ["designId", "frameId", "ops"]),
+    async handler({ designId, frameId, ops, device, draw }, { store, engine }) {
+      const r = changeDesign(store, designId, [{ op: "editFrame", frameId, ops, device }], "model");
+      const e = r.made.edits?.[0];
+      const f = r.sections.flatMap((x) => x.frames).find((x) => x.id === e?.frame);
+      const changed = e?.changed?.length ? `: ${e.changed.slice(0, 20).map((p) => p || "the page").join(", ")}${e.changed.length > 20 ? ` and ${e.changed.length - 20} more` : ""}` : "";
+      return pageAnswer(store, engine, r, e.frame, { draw: draw ?? "small", said: `Changed ${f.name} (${f.id})${changed}${e.made.length ? `. Made ${e.made.join(", ")}` : ""}`, outline: ops.some((o) => ["add", "move", "remove", "wrap", "duplicate", "rename"].includes(o?.op)) });
     } },
   { name: "arrange_design", description: "ARRANGE a design sheet: up to 50 changes, all or none, each { op, ... }: rename {name}; addTab {name, at?}; updateTab {tab, name?, color?}; moveTab {tab, to}; duplicateTab {tab}; removeTab {tab}; addSection {name, tab?, at?, x?, y?, width?, note?}; updateSection {section, name?, note?, width?}; moveSection {section, to?, tab?}; placeSection {section, x, y}; removeSection {section}; copySection {section, from?, tab?, name?, at?}; addFrame {section, name, html, css, at?, ...}; updateFrame {frameId, ...}; addPiece {section, kind, id, width?, size?, at?}; moveFrame {frameId, section, at?}; duplicateFrame {frameId}; removeFrame {frameId}; addLabel {text, style?, frame? or section?, status?}; updateLabel {label, ...}; removeLabel {label}; addLabelStyle, updateLabelStyle, removeLabelStyle. at and to count from 0. Tabs, sections, frames and labels by id or name. addFrame and updateFrame take what set_design_frame takes and draw nothing: view_design after. copySection's from is another of the project's sheets. addPiece's kind is pattern, yarn or part. x and y are board pixels. Returns what was made and removed; the person can undo it. get_guide designing explains each change.", inputSchema: obj({ designId: DESIGN, changes: { type: "array", minItems: 1, maxItems: 50, items: { type: "object", properties: { op: { type: "string", enum: DESIGN_OPS } }, required: ["op"] } } }, ["designId", "changes"]),
     async handler({ designId, changes }, { store }) {

@@ -74,6 +74,16 @@ Select a frame to open it beside the board. You can change its name, width, heig
 - A class in the HTML that no CSS rule names is drawn unstyled, so the code shows a warning naming it.
 - **Make a copy**, **Picture**, **Delete** and the **Section** list work on the frame you have open.
 
+## Pages made of layers
+
+Your model can build a page out of layers instead of writing its code: rows and columns, grids, words, pictures, buttons, form fields, icons, lines and space, each with a name, such as *Hero/Headline*. knitted writes the page's HTML and CSS from them, in your Swatch's colours and fonts, with the same type sizes and spacing on every page.
+
+- A page made of layers fits any width by itself. On a tablet a grid has two columns. On a phone a row becomes a column (a row of small things, such as links, wraps instead), a grid has one column, type and spacing get smaller, and buttons are at least 44 pixels tall.
+- When your model adds a page, its phone version comes beside it, 390 wide, named like *Home, mobile*. It shows the same page, so a change to the page shows there too. Select it to see whose version it is, and **Go to** that page.
+- Select a page to see **Its layers**, an outline of them by name. Ask your model to change one by its name, like "make Hero's headline shorter". You can still change the page's name, width, height and note yourself.
+- **Add phone version** is on any frame wider than a phone that has none yet, a page or a frame of code. It puts a frame at 390 beside it that follows it.
+- **Turn into code** gives you a page's HTML and CSS to change by hand. It stops being made of layers, and is a frame of code from then on. On a version, **Give it code of its own** stops it following its page. **Undo** takes either back.
+
 ## Patterns, Yarn and parts on the sheet
 
 A sheet can hold the project's own things beside its pages, such as a campaign's posts beside the landing page they go with, or the photos a page uses.
@@ -94,7 +104,7 @@ A sheet can hold the project's own things beside its pages, such as a campaign's
 **Download** has three choices:
 
 - **The sheet, as a picture**: a PNG of the whole board, with its labels. On a sheet with several tabs this is **This tab, as a picture**, the tab you are on. **Picture** on a frame downloads that frame at twice the size.
-- **The code**: a ZIP with a page of HTML for each frame, filed by section, and by tab first when the sheet has several. It also holds `tokens.css` with your brand, your fonts and the pictures the design uses. Open its `index.html` to see every page. A developer, or a model building the real site, can start from it.
+- **The code**: a ZIP with a page of HTML for each frame, filed by section, and by tab first when the sheet has several. It also holds `tokens.css` with your brand, your fonts and the pictures the design uses. Open its `index.html` to see every page. A page made of layers is one page that fits every width, and its versions link to it instead of being written again. A developer, or a model building the real site, can start from it.
 - **Everything**: a ZIP with the sheet as a picture (on a sheet with several tabs, each tab as a picture in `tabs`), each section as a picture, all of the code, the fonts and the pictures the design uses, and a style guide. A big sheet takes a moment to put together. The style guide comes as `style-guide.html` and as a picture of it, and shows what the design is drawn with:
   - the brand's colours, fonts and corners, each with the CSS variable the pages use, such as `var(--color-primary)`, and how often and where it is used
   - any colour written out in the code instead of through a variable, saying when it is one of the brand's, so you can see what is off-brand
@@ -123,7 +133,7 @@ A comment can be replied to, resolved, opened again or deleted. **Comments** on 
 
 ## Your model
 
-Your model uses `create_design`, `set_design_frame`, `arrange_design`, `get_design` and `view_design`. It adds, renames and moves tabs, moves sections between them, and places and changes labels with `arrange_design`, keeping a page's status true as it works. `get_design` lists every tab, and `view_design` looks at one tab at a time. Each frame it designs is drawn back to it, so it checks its own work. It is also told in words what is off: classes no CSS rule styles, boxes with a colour but no size, and what is cut off or wider than the frame. A model that reads only text, such as a small one on your own computer, can fix a frame from that alone. `get_design` marks the frames whose code is still the starter's. Its frames are marked **by your model** on the board. It puts patterns, Yarn and parts on a sheet with `arrange_design` too, and changes a pattern on the sheet with its pattern tools.
+Your model uses `create_design`, `set_design_frame`, `arrange_design`, `get_design` and `view_design`, and builds pages of layers with `add_page` and `edit_frame`, changing a few layers at a time by name. Each time, it is told in words what a person would trip on: words hard to read on their colour, a picture with no description, headings out of order, type or buttons too small, or more than one main button in view. It adds, renames and moves tabs, moves sections between them, and places and changes labels with `arrange_design`, keeping a page's status true as it works. `get_design` lists every tab, and `view_design` looks at one tab at a time. Each frame it designs is drawn back to it, so it checks its own work. It is also told in words what is off: classes no CSS rule styles, boxes with a colour but no size, and what is cut off or wider than the frame. A model that reads only text, such as a small one on your own computer, can fix a frame from that alone. `get_design` marks the frames whose code is still the starter's. Its frames are marked **by your model** on the board. It puts patterns, Yarn and parts on a sheet with `arrange_design` too, and changes a pattern on the sheet with its pattern tools.
 
 On a big sheet, your model can add up to 50 frames in one go with `arrange_design`, then look at the section they are in once, instead of a picture for every frame. It can copy a section, with all its frames, from one of the project's sheets to another. Several models can work on one sheet at the same time: each change is kept whole, and each picture a model gets is of the frame it asked for.
 

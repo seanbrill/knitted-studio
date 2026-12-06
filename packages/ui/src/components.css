@@ -780,6 +780,9 @@ body:has(.dialog, .viewer) .toasts { top: var(--space-4); bottom: auto; }
 .design-panel:focus-visible { outline: none; }
 .design-panel[hidden] { display: none; }
 .design-frame-pane { display: flex; flex-direction: column; gap: var(--space-4); }
+/* A page's layers, a line a layer: read here, changed by the model or in the Layers panel. */
+.design-outline { margin: 0; max-height: 320px; overflow: auto; padding: var(--space-3); border-radius: var(--radius-sm); background: var(--tint); font-size: 12px; line-height: 1.5; white-space: pre; }
+.design-outline:focus-visible { outline: 2px solid var(--ember); outline-offset: 2px; }
 /* Pieces: the project's own patterns, Yarn and parts on a sheet, and picking one to add. */
 .design-frame-box[data-piece] { background: transparent; }
 .design-piece-pic { object-fit: contain; object-position: center; }

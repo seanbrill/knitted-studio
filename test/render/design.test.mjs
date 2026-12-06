@@ -8,7 +8,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import sharp from "sharp";
-import { createDesign, openStore } from "@knitted/core/node";
+import { createDesign, getDesign, openStore } from "@knitted/core/node";
 import { openRenderer, renderDesign } from "@knitted/engine";
 
 const store = openStore(join(mkdtempSync(join(tmpdir(), "knitted-designr-")), "k.db"));
@@ -186,4 +186,53 @@ test("a frame drawn for a model is measured too: how tall it is, what reaches pa
   await renderDesign(store, d.id, { frameId: short, renderer, checks: (x) => { m = x; } });
   assert.equal(m[short].fixed, 200);
   assert.ok(m[short].height >= 500, "what is in it reaches past its fixed height");
+});
+
+test("a page made of layers, every kind of layer in it, drawn at 1440, 834 and 390: as tall each time, nothing past its edge, and a row stacked on a phone", async () => {
+  const layers = [
+    { stack: "row", name: "Header", tag: "header", width: "page", pad: [4, 0], justify: "between", align: "center", children: [{ image: "yarn:logo", alt: "Brand", width: 140 }, { stack: "row", name: "Nav", tag: "nav", gap: 5, children: [{ button: "Shop", variant: "link" }, { button: "About", variant: "link" }] }, { button: "Get started", icon: "arrow-right" }] },
+    { stack: "row", name: "Hero", width: "page", pad: [9, 0], gap: 8, align: "center", fill: "primary/8", children: [
+      { stack: "column", name: "Words", width: "fill", gap: 5, children: [{ text: "New this season", style: "eyebrow", color: "primary" }, { text: "Coffee roasted on Tuesday, in your cup by Friday", style: "display" }, { text: "Small batches, shipped the day they are roasted, from a team of six in **Portland**.", style: "lead" }, { stack: "row", name: "Actions", gap: 3, children: [{ button: "Order now" }, { button: "How it works", variant: "secondary" }] }] },
+      { image: "yarn:logo", alt: "A bag of coffee", ratio: "4:3", radius: "lg" },
+    ] },
+    { grid: 3, name: "Features", width: "page", gap: 6, children: ["Fresh", "Fair", "Fast"].map((w) => ({ stack: "column", name: w, gap: 3, pad: 6, radius: "md", border: "neutral", children: [{ icon: "leaf", color: "primary", size: "lg" }, { text: w, style: "h3" }, { text: `Why ${w.toLowerCase()} matters to a cup of coffee, in a sentence or two.`, style: "body" }] })) },
+    { stack: "column", name: "Signup", width: "page", pad: [8, 0], gap: 4, children: [{ text: "Stay in the loop", style: "h2" }, { divider: true }, { field: "email", label: "Email", placeholder: "you@example.com" }, { field: "checkbox", label: "Send me the roast schedule" }, { field: "select", label: "Roast", options: ["Light", "Medium", "Dark"] }, { spacer: 4 }, { button: "Sign up" }] },
+    { stack: "column", name: "Quote", width: "page", pad: [8, 0], fill: "text", children: [{ text: "The best coffee I have had by post.", style: "quote" }, { text: "A customer", style: "small" }] },
+  ];
+  const d = createDesign(store, project.id, { name: "Layers", start: "blank", ops: [{ op: "addPage", section: "s1", name: "Home", layers }, { op: "addVersion", frameId: "Home", width: 834 }] });
+  const [home, tablet, phone] = d.sections[0].frames;
+  assert.deepEqual([home.width, tablet.width, phone.width], [1440, 834, 390]);
+  for (const f of [home, tablet, phone]) {
+    const heights = [];
+    for (let i = 0; i < 2; i++) {
+      let m = {};
+      await renderDesign(store, d.id, { frameId: f.id, renderer, checks: (x) => { m = x; } });
+      heights.push(m[f.id].height);
+      assert.deepEqual(m[f.id].wide, [], `${f.name}: nothing past its right edge`);
+      assert.deepEqual(m[f.id].flat, [], `${f.name}: nothing painted with no size`);
+      assert.equal(m[f.id].empty, false);
+    }
+    assert.equal(heights[0], heights[1], `${f.name} is as tall each time it is drawn`);
+    assert.ok(heights[0] > 1200, `${f.name}: the whole page, ${heights[0]} tall`);
+  }
+  // The hero's words and picture sit side by side on a computer and one above the other on a phone,
+  // and the three features are one under another. (Its height says little: the picture shrinks too.)
+  const code = getDesign(store, d.id).sections[0].frames;
+  for (const [f, side] of [[home, true], [phone, false]]) {
+    const { html, css } = code.find((x) => x.id === f.id);
+    const page = await renderer.newPage({ width: f.width, height: 900 });
+    await page.setContent(`<style>${css}</style>${html}`);
+    const at = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll("[data-k]")].filter((e) => /^(Hero|Features)\/[^/]+$/.test(e.dataset.k)).map((e) => { const r = e.getBoundingClientRect(); return [e.dataset.k, [Math.round(r.x), Math.round(r.y)]]; })));
+    await page.close();
+    const [words, picture] = Object.keys(at).filter((k) => k.startsWith("Hero/")).map((k) => at[k]);
+    const cards = Object.keys(at).filter((k) => k.startsWith("Features/")).map((k) => at[k]);
+    assert.equal(cards.length, 3);
+    if (side) {
+      assert.ok(picture[0] > words[0], `${f.name}: the picture beside the words`);
+      assert.ok(cards[1][0] > cards[0][0] && cards[2][0] > cards[1][0], `${f.name}: the features in a row`);
+    } else {
+      assert.ok(picture[0] === words[0] && picture[1] > words[1], `${f.name}: the picture under the words, ${JSON.stringify(at)}`);
+      assert.ok(cards.every((c) => c[0] === cards[0][0]) && cards[2][1] > cards[1][1] && cards[1][1] > cards[0][1], `${f.name}: the features one under another`);
+    }
+  }
 });
