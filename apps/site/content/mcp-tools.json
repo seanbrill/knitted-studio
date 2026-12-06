@@ -1760,7 +1760,7 @@
   },
   {
     "name": "list_designs",
-    "summary": "A project's design sheets: whole sites on one board, like a Figma file, in labelled sections of frames. Each frame is a screen or a piece of one, in HTML and CSS. Says each sheet's sections and how many frames each has: get_design reads one.",
+    "summary": "A project's design sheets: whole sites on boards like a Figma file, in tabs of labelled sections of frames. Each frame is a screen or a piece of one, in HTML and CSS. Says each sheet's tabs and sections and how many frames each has: get_design reads one.",
     "params": [
       {
         "name": "projectId",
@@ -1772,13 +1772,19 @@
   },
   {
     "name": "get_design",
-    "summary": "Read a design sheet: its sections, and their frames by id with each one's size, note and a hash of its code (the same hash is the same code, so a copy can be checked without reading it). Give sectionId for one section, frameId for one frame with its HTML and CSS, or code: true for every frame's. A sheet of more than 80 frames (15 with code) comes a page at a time: each section says how many frames it has, and page asks for the next. A frame's starter lists the parts of its code still as the sheet started them (html, css): starter code is not yet the business's own. Look at it with view_design.",
+    "summary": "Read a design sheet: its sections, and their frames by id with each one's size, note and a hash of its code (the same hash is the same code, so a copy can be checked without reading it). A sheet is in tabs: it lists them, then every tab's sections, each saying its tab, or one tab's when tab names it. Give sectionId for one section, frameId for one frame with its HTML and CSS, or code: true for every frame's. A frame's status is from the status label on it. A sheet of more than 80 frames (15 with code) comes a page at a time: each section says how many frames it has, and page asks for the next. A frame's starter lists the parts of its code still as the sheet started them (html, css): starter code is not yet the business's own. Look at it with view_design.",
     "params": [
       {
         "name": "designId",
         "type": "string",
         "required": true,
         "description": "The design sheet's id, like ds_01..., or its name"
+      },
+      {
+        "name": "tab",
+        "type": "string",
+        "required": false,
+        "description": "A tab's id or name, for just its sections"
       },
       {
         "name": "sectionId",
@@ -1808,7 +1814,7 @@
   },
   {
     "name": "create_design",
-    "summary": "START a design sheet for a whole site. start \"brand\" (the default) begins with Foundations (colours, type, buttons and fields), Components (header, footer) and Pages (a home page on desktop and mobile), all drawn with the brand's Swatch, to make into the business's own; \"blank\" begins with one empty Pages section. Then design with set_design_frame. Read get_guide designing first.",
+    "summary": "START a design sheet for a whole site. start \"brand\" (the default) begins with two tabs: Foundations (colours, type, buttons and fields; a header and footer) and Pages (a home page on desktop and mobile, marked Draft), all drawn with the brand's Swatch, to make into the business's own; \"blank\" begins with one empty Pages section. Then design with set_design_frame. Read get_guide designing first.",
     "params": [
       {
         "name": "projectId",
@@ -1910,7 +1916,7 @@
   },
   {
     "name": "arrange_design",
-    "summary": "ARRANGE a design sheet: up to 50 changes, all or none. Each is { op, ... }: rename {name}; addSection {name, note?, at?, x?, y?, width?}; updateSection {section, name?, note?, width?}; moveSection {section, to}; placeSection {section, x, y}; removeSection {section}; copySection {section, from?, name?, at?, x?, y?}; addFrame {section, name, html, css?, device?, width?, height?, note?, at?}; updateFrame {frameId, name?, html?, css?, device?, width?, height?, note?, size?}; addPiece {section, kind, id, width?, size?, note?, at?}; moveFrame {frameId, section, at?}; duplicateFrame {frameId, name?}; removeFrame {frameId}. at and to count from 0. Sections and frames by id or name. addFrame and updateFrame take what set_design_frame takes and draw nothing: look with view_design after. copySection's from is another of the project's sheets. addPiece's kind is pattern, yarn or part. x and y are the board's pixels. Returns the ids made and removed and the sections changed. The person can undo it. get_guide designing explains each change.",
+    "summary": "ARRANGE a design sheet: up to 50 changes, all or none, each { op, ... }: rename {name}; addTab {name, at?}; updateTab {tab, name?, color?}; moveTab {tab, to}; duplicateTab {tab}; removeTab {tab}; addSection {name, tab?, at?, x?, y?, width?, note?}; updateSection {section, name?, note?, width?}; moveSection {section, to?, tab?}; placeSection {section, x, y}; removeSection {section}; copySection {section, from?, tab?, name?, at?}; addFrame {section, name, html, css, at?, ...}; updateFrame {frameId, ...}; addPiece {section, kind, id, width?, size?, at?}; moveFrame {frameId, section, at?}; duplicateFrame {frameId}; removeFrame {frameId}; addLabel {text, style?, frame? or section?, status?}; updateLabel {label, ...}; removeLabel {label}; addLabelStyle, updateLabelStyle, removeLabelStyle. at and to count from 0. Tabs, sections, frames and labels by id or name. addFrame and updateFrame take what set_design_frame takes and draw nothing: view_design after. copySection's from is another of the project's sheets. addPiece's kind is pattern, yarn or part. x and y are board pixels. Returns what was made and removed; the person can undo it. get_guide designing explains each change.",
     "params": [
       {
         "name": "designId",
@@ -1928,13 +1934,19 @@
   },
   {
     "name": "view_design",
-    "summary": "LOOK at a design sheet as the person sees it: the whole board with its labelled sections, one section, or one frame. A whole sheet is small: look at a frame or a section to check the detail. A tall frame is cut into columns, left to right. It also says in words what is off in each frame: its size as drawn, classes no CSS rule styles, boxes with a background but no size, what is cut off or reaches past the edge, and code still the starter's.",
+    "summary": "LOOK at a design sheet as the person sees it: a tab's board with its labelled sections (the first tab, unless tab names one), one section, or one frame. A whole tab is small: look at a frame or a section to check the detail. A tall frame is cut into columns, left to right. It also says in words what is off in each frame: its size as drawn, classes no CSS rule styles, boxes with a background but no size, what is cut off or reaches past the edge, and code still the starter's.",
     "params": [
       {
         "name": "designId",
         "type": "string",
         "required": true,
         "description": "The design sheet's id, like ds_01..., or its name"
+      },
+      {
+        "name": "tab",
+        "type": "string",
+        "required": false,
+        "description": "A tab's id or name, for its board. The first tab when left out"
       },
       {
         "name": "sectionId",

@@ -1,0 +1,208 @@
+// Tabs and labels on a design sheet: a sheet is a workbook of tabs, each a board of its own, and
+// labels (Title, Note, Callout, Status) are placed on a tab or attached to a frame or a section,
+// drawn in label styles designed once on the sheet.
+
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test, { after } from "node:test";
+import { applyDesignOps, designStartSheet, labelLook, layoutDesign, layoutLabels, sheetOf, withLabels, BUILTIN_LABEL_STYLES, DesignProblem } from "../src/index.ts";
+import { changeDesign, createDesign, getDesign, getDesignMeta, openStore, undoDesign } from "../src/node.ts";
+
+const NOW = "2026-12-06T12:00:00.000Z";
+const home = { id: "f1", name: "Home", width: 1440, html: "<h1>Home</h1>", css: "", updatedAt: NOW };
+const sheet = (extra = {}) => sheetOf({ name: "Site", sections: [{ id: "s1", name: "Pages", frames: [structuredClone(home)] }], ...extra });
+
+test("a sheet kept before tabs reads as one tab, Sheet 1, with the four label styles", () => {
+  const d = sheet();
+  assert.deepEqual(d.tabs, [{ id: "t1", name: "Sheet 1" }]);
+  assert.equal(d.sections[0].tab, "t1");
+  assert.deepEqual(d.labels, []);
+  assert.deepEqual(d.labelStyles.map((s) => s.id), ["title", "note", "callout", "status"]);
+  // A section on a tab that is not there goes to the first.
+  assert.equal(sheetOf({ name: "S", tabs: [{ id: "t2", name: "A" }], sections: [{ id: "s1", name: "P", tab: "t9", frames: [] }] }).sections[0].tab, "t2");
+});
+
+test("a sheet from the brand starts with a Foundations tab and a Pages tab, its pages marked Draft", () => {
+  const s = designStartSheet("brand", { brand: "Northwind", hasLogo: false, now: NOW });
+  assert.deepEqual(s.tabs.map((t) => t.name), ["Foundations", "Pages"]);
+  assert.deepEqual(s.sections.map((x) => [x.name, x.tab]), [["Foundations", "t1"], ["Components", "t1"], ["Pages", "t2"]]);
+  assert.deepEqual(s.labels.filter((l) => l.style === "status").map((l) => [l.on.frame, l.status]), [["f7", "Draft"], ["f8", "Draft"]]);
+  assert.equal(s.labels.find((l) => l.style === "title").text, "Northwind website");
+  assert.deepEqual(designStartSheet("blank", { brand: "B", hasLogo: false, now: NOW }).tabs, [{ id: "t1", name: "Pages" }]);
+});
+
+test("tabs are added, renamed, coloured, moved, copied and deleted; the last one stays", () => {
+  const r = applyDesignOps(sheet(), [
+    { op: "addTab", name: "Checkout", color: "green" },
+    { op: "addTab", name: "Marketing", at: 0 },
+    { op: "updateTab", tab: "checkout", name: "Cart and pay", color: null },
+    { op: "moveTab", tab: "t3", to: 2 },
+    { op: "addSection", name: "Cart", tab: "Cart and pay" },
+  ], "human", NOW);
+  assert.deepEqual(r.tabs.map((t) => t.name), ["Sheet 1", "Cart and pay", "Marketing"]);
+  assert.equal(r.tabs[1].color, undefined);
+  assert.deepEqual(r.made.tabs, ["t2", "t3"]);
+  assert.equal(r.sections.find((s) => s.name === "Cart").tab, "t2");
+  assert.throws(() => applyDesignOps(r, [{ op: "updateTab", tab: "t2", color: "pink" }], "human"), /colour is one of/);
+  assert.throws(() => applyDesignOps(r, [{ op: "removeTab", tab: "Nowhere" }], "human"), /no tab "Nowhere".*Sheet 1 \(t1\)/);
+  // Deleting a tab takes its sections and labels with it.
+  const labelled = applyDesignOps(r, [{ op: "addLabel", text: "Shop", style: "title", section: "Cart" }], "human", NOW);
+  const gone = applyDesignOps(labelled, [{ op: "removeTab", tab: "t2" }], "human", NOW);
+  assert.deepEqual(gone.tabs.map((t) => t.id), ["t1", "t3"]);
+  assert.equal(gone.sections.some((s) => s.name === "Cart"), false);
+  assert.deepEqual(gone.labels, []);
+  const one = sheet();
+  assert.throws(() => applyDesignOps(one, [{ op: "removeTab", tab: "t1" }], "human"), (e) => e instanceof DesignProblem && /only tab/.test(e.message));
+});
+
+test("a tab copied has new ids throughout, its labels on the copies", () => {
+  const base = applyDesignOps(sheet(), [
+    { op: "addLabel", style: "status", frame: "Home", status: "In review" },
+    { op: "addLabel", text: "Hero photo to come", frame: "f1" },
+    { op: "addLabel", text: "The site", style: "title", x: 0, y: -600 },
+  ], "human", NOW);
+  const r = applyDesignOps(base, [{ op: "duplicateTab", tab: "Sheet 1" }], "model", NOW);
+  assert.deepEqual(r.tabs.map((t) => t.name), ["Sheet 1", "Sheet 1 copy"]);
+  const copy = r.sections.find((s) => s.tab === "t2");
+  assert.notEqual(copy.id, "s1");
+  assert.notEqual(copy.frames[0].id, "f1");
+  const on = r.labels.filter((l) => l.tab === "t2");
+  assert.equal(on.length, 3);
+  assert.deepEqual(on.filter((l) => l.on).map((l) => l.on.frame), [copy.frames[0].id, copy.frames[0].id]);
+  assert.ok(on.every((l) => !base.labels.some((b) => b.id === l.id)), "every label is new");
+  assert.deepEqual(r.made.copies, [{ section: "s1", to: copy.id, frames: { f1: copy.frames[0].id } }]);
+});
+
+test("a section moved to another tab stands in its column there, and its labels go with it", () => {
+  const base = applyDesignOps(sheet(), [{ op: "addTab", name: "Later" }, { op: "placeSection", section: "s1", x: 400, y: 400 }, { op: "addLabel", text: "Check prices", style: "callout", frame: "f1" }], "human", NOW);
+  const r = applyDesignOps(base, [{ op: "moveSection", section: "Pages", tab: "Later" }], "human", NOW);
+  assert.equal(r.sections[0].tab, "t2");
+  assert.equal(r.sections[0].x, undefined);
+  assert.equal(r.labels[0].tab, "t2");
+  // And a frame moved to a section on another tab takes its labels too.
+  const two = applyDesignOps(base, [{ op: "addSection", name: "Elsewhere", tab: "t2" }, { op: "moveFrame", frameId: "f1", section: "Elsewhere" }], "human", NOW);
+  assert.equal(two.labels[0].tab, "t2");
+  assert.throws(() => applyDesignOps(base, [{ op: "moveSection", section: "s1" }], "human"), /Say where the section goes/);
+});
+
+test("labels: placed on a tab or attached, one status a frame, and they go with what they are on", () => {
+  const r = applyDesignOps(sheet(), [
+    { op: "addLabel", text: "Launch pages", style: "Title" },
+    { op: "addLabel", text: "Prices from the Brief", style: "callout", on: { frame: "Home" } },
+    { op: "addLabel", style: "status", frame: "f1" },
+  ], "model", NOW);
+  assert.deepEqual(r.made.labels, ["l1", "l2", "l3"]);
+  const [title, callout, status] = r.labels;
+  assert.equal(title.on, undefined);
+  assert.ok(title.y < 0, "above what is on the tab");
+  assert.deepEqual([callout.on, callout.x, callout.y], [{ frame: "f1" }, 1440 + 120, 0]);
+  assert.deepEqual([status.status, status.text, status.by], ["Draft", "", "model"]);
+  // Another status on the same frame is the same label, moved on.
+  const again = applyDesignOps(r, [{ op: "addLabel", status: "approved", frame: "Home" }], "model", NOW);
+  assert.equal(again.labels.length, 3);
+  assert.equal(again.labels[2].status, "Approved");
+  assert.deepEqual(again.made.labels, ["l3"]);
+  assert.throws(() => applyDesignOps(r, [{ op: "setLabel", label: "l3", status: "Done" }], "human"), /"Done" is not one of Status's statuses: Draft, In review, Approved/);
+  assert.throws(() => applyDesignOps(r, [{ op: "setLabel", label: "l1", status: "Draft" }], "human"), /a title, not a status/);
+  assert.throws(() => applyDesignOps(r, [{ op: "addLabel", text: "x", frame: "f9" }], "human"), /no frame "f9"/);
+  assert.throws(() => applyDesignOps(r, [{ op: "removeLabel", label: "l9" }], "human"), /no label "l9".*l1 "Launch pages"/);
+  // A label is found by its words too, where only one says them.
+  assert.equal(applyDesignOps(r, [{ op: "removeLabel", label: "launch pages" }], "human").labels.length, 2);
+  // Gone with its frame, back with Undo (the sheet before).
+  const gone = applyDesignOps(r, [{ op: "removeFrame", frameId: "f1" }], "human", NOW);
+  assert.deepEqual(gone.labels.map((l) => l.id), ["l1"]);
+});
+
+test("a label let go stays where it was drawn; attached again, it goes beside its new frame", () => {
+  const base = applyDesignOps(sheet(), [{ op: "setFrame", section: "s1", name: "About", width: 390, html: "<h1>About</h1>" }, { op: "addLabel", text: "Note", frame: "f1", x: 100, y: 50 }], "human", NOW);
+  const lay = layoutDesign(base.sections);
+  const f1 = lay.sections[0].frames[0];
+  const free = applyDesignOps(base, [{ op: "setLabel", label: "l1", on: null }], "human", NOW).labels[0];
+  assert.deepEqual([free.on, free.x, free.y], [undefined, f1.x + 100, f1.y + 50]);
+  const moved = applyDesignOps(base, [{ op: "setLabel", label: "l1", frame: "About" }], "human", NOW).labels[0];
+  assert.deepEqual([moved.on, moved.x, moved.y], [{ frame: "f2" }, 390 + 120, 0]);
+  const t2 = applyDesignOps(base, [{ op: "addTab", name: "Two" }], "human", NOW);
+  assert.throws(() => applyDesignOps(t2, [{ op: "setLabel", label: "l1", tab: "Two" }], "human"), /attached/);
+});
+
+test("label styles: made, changed with every label in them, and deleted back to the built-in", () => {
+  const r = applyDesignOps(sheet(), [
+    { op: "addLabelStyle", name: "Needs copy", kind: "note", fill: "orange", shape: "pill", icon: "pen" },
+    { op: "addLabel", text: "Words to come", style: "Needs copy", frame: "f1" },
+    { op: "addLabel", style: "status", frame: "f1", status: "In review" },
+  ], "human", NOW);
+  assert.deepEqual(r.made.labelStyles, ["ls1"]);
+  assert.throws(() => applyDesignOps(r, [{ op: "addLabelStyle", name: "needs copy", kind: "note" }], "human"), /called needs copy already/);
+  assert.throws(() => applyDesignOps(r, [{ op: "addLabelStyle", name: "X", kind: "sticker" }], "human"), /kind is one of title, note, callout, status/);
+  // A status renamed takes its labels with it; one taken away sends them to the first.
+  const renamed = applyDesignOps(r, [{ op: "setLabelStyle", labelStyle: "Status", statuses: [{ name: "Draft", color: "grey" }, { name: "Checking", color: "blue", was: "In review" }, { name: "Approved", color: "green" }] }], "human", NOW);
+  assert.equal(renamed.labels[1].status, "Checking");
+  const cut = applyDesignOps(renamed, [{ op: "setLabelStyle", labelStyle: "status", statuses: [{ name: "Draft", color: "grey" }] }], "human", NOW);
+  assert.equal(cut.labels[1].status, "Draft");
+  assert.throws(() => applyDesignOps(r, [{ op: "setLabelStyle", labelStyle: "note", statuses: [] }], "human"), /only a status style has statuses/);
+  const gone = applyDesignOps(r, [{ op: "removeLabelStyle", labelStyle: "Needs copy" }], "human", NOW);
+  assert.equal(gone.labels[0].style, "note");
+  assert.equal(gone.labelStyles.length, 4);
+  assert.throws(() => applyDesignOps(r, [{ op: "removeLabelStyle", labelStyle: "Callout" }], "human"), /four styles every sheet has/);
+});
+
+test("a label is drawn from its style: change the style, and how each of its labels looks changes", () => {
+  const status = BUILTIN_LABEL_STYLES.find((s) => s.id === "status");
+  assert.equal(labelLook(status, "Approved").fill, "#0f7a4a");
+  assert.equal(labelLook(status, "Draft").fill, "#e3ddd4");
+  assert.equal(labelLook(status, "Draft").radius, 999);
+  const r = applyDesignOps(sheet(), [{ op: "setLabelStyle", labelStyle: "note", fill: "blue", size: "xl", shape: "card" }], "human", NOW);
+  const note = r.labelStyles.find((s) => s.id === "note");
+  const before = labelLook(BUILTIN_LABEL_STYLES.find((s) => s.id === "note"));
+  const after = labelLook(note);
+  assert.notEqual(after.fill, before.fill);
+  assert.equal(after.ink, "#ffffff");
+  assert.ok(after.font > before.font);
+  assert.equal(after.shape, "card");
+});
+
+test("labels are laid out with the board: an attached one moves with its frame, a status is a chip, and the board's box takes them in", () => {
+  const base = applyDesignOps(sheet(), [{ op: "addLabel", text: "Look here", style: "callout", frame: "f1" }, { op: "addLabel", style: "status", frame: "f1" }, { op: "addLabel", text: "Far away", style: "note", x: -5000, y: -5000 }], "human", NOW);
+  const lay = layoutDesign(base.sections);
+  const laid = layoutLabels(base.labels, base.labelStyles, lay);
+  const f1 = lay.sections[0].frames[0];
+  assert.deepEqual([laid[0].x, laid[0].y], [f1.x + 1560, f1.y]);
+  assert.deepEqual(laid[0].to, { x: f1.x, y: f1.y, w: f1.w, h: f1.h }, "a callout points at its frame");
+  assert.deepEqual(laid[1].chip, { frame: "f1" });
+  const moved = layoutLabels(base.labels, base.labelStyles, layoutDesign(applyDesignOps(base, [{ op: "placeSection", section: "s1", x: 4000, y: 4000 }], "human").sections));
+  assert.equal(moved[0].x - laid[0].x, 4000 - lay.sections[0].x);
+  const box = withLabels(lay, laid);
+  assert.equal(box.x, -5000);
+  assert.ok(box.x + box.w >= laid[0].x + laid[0].w);
+});
+
+const dir = mkdtempSync(join(tmpdir(), "knitted-tabs-"));
+const store = openStore(join(dir, "k.db"));
+after(() => { store.db.close?.(); rmSync(dir, { recursive: true, force: true }); });
+const p = store.createProject({ name: "Tabs" });
+
+test("the store keeps tabs and labels, Undo brings them back, and the board's sheet has them", () => {
+  const d = createDesign(store, p.id, { name: "Site" });
+  assert.deepEqual(d.tabs.map((t) => t.name), ["Foundations", "Pages"]);
+  const r = changeDesign(store, d.id, [{ op: "addTab", name: "Checkout" }, { op: "addLabel", text: "Ship it", style: "note", tab: "Checkout", x: 0, y: 0 }]);
+  assert.equal(r.tabs.length, 3);
+  assert.equal(getDesign(store, d.id).labels.at(-1).text, "Ship it");
+  assert.equal(getDesignMeta(store, d.id).labels.length, 4);
+  const back = undoDesign(store, d.id);
+  assert.deepEqual(back.tabs, d.tabs);
+  assert.deepEqual(back.labels, d.labels);
+});
+
+test("a section copied from another sheet brings its labels, in this sheet's styles", () => {
+  const from = createDesign(store, p.id, { name: "Draft site" });
+  changeDesign(store, from.id, [{ op: "addLabelStyle", name: "Needs copy", kind: "note", fill: "orange" }, { op: "addLabel", text: "Words to come", style: "Needs copy", frame: "f7" }]);
+  const to = createDesign(store, p.id, { name: "Real site", start: "blank" });
+  const r = changeDesign(store, to.id, [{ op: "copySection", section: "Pages", from: from.id }]);
+  const copy = r.sections.find((s) => s.id === r.made.sections[0]);
+  const labels = r.labels.filter((l) => l.on?.frame && copy.frames.some((f) => f.id === l.on.frame));
+  assert.deepEqual(labels.map((l) => [l.style, l.status ?? l.text]).sort(), [["note", "Words to come"], ["status", "Draft"], ["status", "Draft"]]);
+  // A title on the section comes too.
+  assert.ok(r.labels.some((l) => l.on?.section === copy.id && l.style === "title"));
+});

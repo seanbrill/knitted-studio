@@ -7,7 +7,7 @@ import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { extname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import sharp from "sharp";
-import { BOARD, findSection, fontFor, framePage, frameRev, frameSize, guessHeight, layoutDesign, stillMs, tokensCss, yarnIn } from "@knitted/core";
+import { BOARD, findSection, findTab, fontFor, framePage, frameRev, frameSize, guessHeight, labelLook, labelText, layoutDesign, layoutLabels, sectionsOn, stillMs, styleOf, tokensCss, withLabels, yarnIn } from "@knitted/core";
 import { activeSwatch, codeHash, getDesign as getDesignRaw, getDesignMeta, getPart, listYarn, setFrameHeights, withPieces } from "@knitted/core/node";
 import { bundledFont, fontFaceCss, fontPath } from "@knitted/fonts";
 import { pageFor } from "@knitted/render";
@@ -32,14 +32,22 @@ const TILE = 4096;
  */
 const pageFile = (dir, what) => join(dir, `${what}-${randomUUID()}.html`);
 
-/** What is drawn: the whole sheet, one section, or one frame. */
-function pick(design, { sectionId, frameId } = {}) {
+/**
+ * What is drawn: a tab of the sheet (the first, unless `tab` names one), one section, or one
+ * frame; and the labels drawn with it: a tab's own, or those on the section and its frames.
+ */
+function pick(design, { sectionId, frameId, tab } = {}) {
   if (frameId) {
-    for (const s of design.sections) { const f = s.frames.find((x) => x.id === frameId); if (f) return { sections: [{ ...s, frames: [f] }], one: true }; }
+    for (const s of design.sections) { const f = s.frames.find((x) => x.id === frameId); if (f) return { sections: [{ ...s, frames: [f] }], one: true, labels: [] }; }
     throw Object.assign(new Error(`There is no frame "${frameId}" in this design.`), { kind: "not_found" });
   }
-  if (sectionId) return { sections: [findSection(design.sections, sectionId)], one: false };
-  return { sections: design.sections, one: false };
+  if (sectionId) {
+    const s = findSection(design.sections, sectionId, design.tabs);
+    const ids = new Set(s.frames.map((f) => f.id));
+    return { sections: [s], one: false, labels: design.labels.filter((l) => l.on?.section === s.id || (l.on?.frame && ids.has(l.on.frame))) };
+  }
+  const t = tab ? findTab(design.tabs, tab) : design.tabs[0];
+  return { sections: sectionsOn(design.sections, t.id), one: false, labels: design.labels.filter((l) => l.tab === t.id), tab: t };
 }
 
 /** The brand's fonts and the project's own, as file:// faces, and where each Yarn file is. */
@@ -105,9 +113,12 @@ const MARGIN = 96;
  * labels, frames one after another, to measure or to draw one. With `pictures`, each frame is
  * its picture (`src`, `h` tall) in place of its page: a sheet of hundreds, light to draw.
  */
-export function boardPage(design, sections, { ctx, labels = true, pieces = new Map(), pictures }) {
+export function boardPage(design, sections, { ctx, captions = true, pieces = new Map(), pictures, labels = [] }) {
   const frames = sections.flatMap((s) => s.frames);
-  const caption = (f) => (labels ? `<figcaption>${esc(f.name)} <span>${esc(frameSize(f))}</span></figcaption>` : "");
+  const styles = design.labelStyles ?? [];
+  // A status on a frame or a section is a chip by its name.
+  const chipsOn = (key, id) => labels.filter((l) => l.on?.[key] === id && styleOf(styles, l.style).kind === "status").map((l) => chipHtml(l, styleOf(styles, l.style))).join("");
+  const caption = (f) => (captions ? `<figcaption>${esc(f.name)} <span>${esc(frameSize(f))}</span>${chipsOn("frame", f.id)}</figcaption>` : "");
   const frameHtml = (f, at) => {
     const pos = at ? ` style="left:${at.x}px;top:${at.y}px"` : "";
     if (pictures) {
@@ -123,19 +134,19 @@ export function boardPage(design, sections, { ctx, labels = true, pieces = new M
     return `<figure class="frame" data-f="${esc(f.id)}"${pos}>${caption(f)}<iframe title="${esc(f.name)}" data-id="${esc(f.id)}" scrolling="no" onload="window.__loaded=(window.__loaded||0)+1" style="width:${f.width}px;height:${f.height ?? 200}px" ${f.height ? `data-fixed="1"` : ""} srcdoc="${esc(framePage(f, ctx))}"></iframe></figure>`;
   };
   let body;
-  if (labels) {
-    const lay = layoutDesign(sections);
-    const ox = MARGIN - lay.x, oy = MARGIN - lay.y;
-    body = `<div class="board" style="width:${lay.w + 2 * MARGIN}px;height:${lay.h + 2 * MARGIN}px">${sections.map((s, i) => {
+  if (captions) {
+    const { lay, laid, box } = boardBox(design, sections, labels);
+    const ox = MARGIN - box.x, oy = MARGIN - box.y;
+    body = `<div class="board" style="width:${box.w + 2 * MARGIN}px;height:${box.h + 2 * MARGIN}px">${sections.map((s, i) => {
       const b = lay.sections[i];
       const at = new Map(b.frames.map((f) => [f.id, { x: f.x - b.x, y: f.y - b.y }]));
-      return `<section class="section" data-s="${esc(s.id)}" style="left:${b.x + ox}px;top:${b.y + oy}px;width:${b.w}px;height:${b.h}px"><header><b>${esc(s.name)}</b>${s.note ? `<span>${esc(s.note)}</span>` : ""}</header>${s.frames.length ? s.frames.map((f) => frameHtml(f, at.get(f.id))).join("") : `<p class="empty">No frames yet</p>`}</section>`;
-    }).join("")}</div>`;
+      return `<section class="section" data-s="${esc(s.id)}" style="left:${b.x + ox}px;top:${b.y + oy}px;width:${b.w}px;height:${b.h}px"><header><b>${esc(s.name)}</b>${chipsOn("section", s.id)}${s.note ? `<span>${esc(s.note)}</span>` : ""}</header>${s.frames.length ? s.frames.map((f) => frameHtml(f, at.get(f.id))).join("") : `<p class="empty">No frames yet</p>`}</section>`;
+    }).join("")}<svg class="arrows" width="${box.w + 2 * MARGIN}" height="${box.h + 2 * MARGIN}"></svg>${laid.filter((l) => !l.chip).map((l) => labelHtml(labels.find((x) => x.id === l.id), styles, { ...l, x: l.x + ox, y: l.y + oy, to: l.to && { ...l.to, x: l.to.x + ox, y: l.to.y + oy } })).join("")}</div>`;
   } else body = frames.map((f) => frameHtml(f)).join("");
   // What the page waits for: each frame's page, or each picture.
   const loads = pictures ? frames.filter((f) => pictures.has(f.id)).length : frames.length;
   return { frames: loads, html: `<!doctype html><html><head><meta charset="utf-8"><style>${ctx.fontFaces}
-*{box-sizing:border-box}html,body{margin:0;background:${labels ? "#ebe6de" : "transparent"};font-family:"Geist",system-ui,sans-serif;color:#17110b}
+*{box-sizing:border-box}html,body{margin:0;background:${captions ? "#ebe6de" : "transparent"};font-family:"Geist",system-ui,sans-serif;color:#17110b}
 .board{position:relative}
 .section{position:absolute;border-radius:24px;background:rgba(255,255,255,.6);box-shadow:inset 0 0 0 1px rgba(23,17,11,.08)}
 .section>header{position:absolute;left:0;bottom:100%;margin-bottom:14px;display:flex;align-items:baseline;gap:16px;white-space:nowrap}
@@ -143,20 +154,85 @@ export function boardPage(design, sections, { ctx, labels = true, pieces = new M
 .section>header span{font-size:16px;color:#5e5246;max-width:${BOARD.emptyW * 2}px;overflow:hidden;text-overflow:ellipsis}
 .section>.frame{position:absolute}
 .frame{margin:0}.frame figcaption{position:absolute;left:0;bottom:100%;margin:0 0 12px;font-size:16px;font-weight:500;color:#3d342b;white-space:nowrap}.frame figcaption span{color:#7a6e61;font-weight:400;margin-left:6px}
-.frame iframe{display:block;border:0;background:#fff;${labels ? "box-shadow:0 2px 6px rgba(0,0,0,.08),0 24px 48px -24px rgba(0,0,0,.25)" : ""}}
-.frame .piece{overflow:hidden;${labels ? "box-shadow:0 2px 6px rgba(0,0,0,.08),0 24px 48px -24px rgba(0,0,0,.25)" : ""}}.frame .piece iframe{box-shadow:none;background:transparent}
+.frame iframe{display:block;border:0;background:#fff;${captions ? "box-shadow:0 2px 6px rgba(0,0,0,.08),0 24px 48px -24px rgba(0,0,0,.25)" : ""}}
+.frame .piece{overflow:hidden;${captions ? "box-shadow:0 2px 6px rgba(0,0,0,.08),0 24px 48px -24px rgba(0,0,0,.25)" : ""}}.frame .piece iframe{box-shadow:none;background:transparent}
 .frame .pic{display:block;background:#fff;box-shadow:0 2px 6px rgba(0,0,0,.08),0 24px 48px -24px rgba(0,0,0,.25)}
 .empty{position:absolute;left:${BOARD.pad}px;top:${BOARD.pad}px;font-size:16px;color:#7a6e61;margin:0}
+.chip{display:inline-flex;align-items:center;vertical-align:middle;height:1.6em;padding:0 .7em;margin-left:10px;border-radius:999px;font-size:.85em;font-weight:600;font-style:normal;white-space:nowrap}
+.section>header .chip{font-size:18px;margin-left:0}
+.label{position:absolute;margin:0;white-space:pre-wrap;overflow-wrap:break-word;display:flex;align-items:flex-start;gap:.4em}
+.label svg{flex:none;width:1em;height:1em;margin-top:.2em}
+.arrows{position:absolute;left:0;top:0;pointer-events:none;overflow:visible}
 </style></head><body>${body}</body></html>` };
 }
 
-/** The board's sections and frames where they go now that every frame's height is known. Returns the board's size. */
-async function placeBoard(page, sections, heights) {
-  const lay = layoutDesign(sections, (f) => heights[f.id] ?? f.height ?? Math.round(f.width * 0.625));
-  const ox = MARGIN - lay.x, oy = MARGIN - lay.y;
-  const at = { sections: lay.sections.map((b) => ({ id: b.id, x: b.x + ox, y: b.y + oy, w: b.w, h: b.h, frames: b.frames.map((f) => ({ id: f.id, x: f.x - b.x, y: f.y - b.y })) })), w: lay.w + 2 * MARGIN, h: lay.h + 2 * MARGIN };
+/** Where a picture's sections and labels go, and the box round them all. */
+function boardBox(design, sections, labels, heightOf) {
+  const lay = layoutDesign(sections, heightOf);
+  const laid = layoutLabels(labels, design.labelStyles ?? [], lay);
+  return { lay, laid, box: withLabels(lay, laid) };
+}
+/** Simple marks for a label's icon, drawn in its ink. */
+const ICONS = {
+  pen: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',
+  flag: '<path d="M4 22V4"/><path d="M4 4h13l-2 4 2 4H4"/>',
+  check: '<path d="M20 6 9 17l-5-5"/>',
+  alert: '<path d="M12 3 2 21h20z"/><path d="M12 10v4"/><path d="M12 18h.01"/>',
+  star: '<path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z"/>',
+  message: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+};
+const iconSvg = (icon) => (icon && ICONS[icon] ? `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[icon]}</svg>` : "");
+/** A status label as a chip by a name. */
+function chipHtml(l, style) {
+  const k = labelLook(style, l.status);
+  return `<i class="chip" style="background:${k.fill};color:${k.ink ?? "#17110b"}">${iconSvg(k.icon)}${esc(labelText(l, style))}</i>`;
+}
+/** A label where it goes on the picture's board, in its style; a Callout says what it points at. */
+function labelHtml(l, styles, at) {
+  const st = styleOf(styles, l.style);
+  const k = labelLook(st, l.status);
+  const width = l.width ?? k.width;
+  const look = `left:${at.x}px;top:${at.y}px;${width ? `width:${width + 2 * k.padX}px;` : "white-space:pre;"}font:${k.weight} ${k.font}px/${k.lineHeight} "Geist",system-ui,sans-serif;${k.kind === "title" ? "letter-spacing:-.02em;" : ""}padding:${k.padY}px ${k.padX}px;border-radius:${k.radius}px;background:${k.fill};color:${k.ink ?? "#17110b"};${k.shadow ? "box-shadow:0 2px 6px rgba(0,0,0,.08),0 16px 32px -16px rgba(0,0,0,.35);" : ""}`;
+  return `<p class="label" data-l="${esc(l.id)}"${at.to ? ` data-to="${[at.to.x, at.to.y, at.to.w, at.to.h].join(",")}"` : ""} style="${look}">${iconSvg(k.icon)}<span>${esc(labelText(l, st))}</span></p>`;
+}
+/**
+ * Each Callout's arrow, from the label's edge to the nearest point of what it points at. Runs in
+ * the picture's page, once the labels are where they go and their sizes are known.
+ */
+function drawArrows() {
+  const svg = document.querySelector(".arrows");
+  if (!svg) return;
+  const near = (b, px, py) => {
+    const x = Math.min(Math.max(px, b.x), b.x + b.w), y = Math.min(Math.max(py, b.y), b.y + b.h);
+    return { x, y };
+  };
+  svg.innerHTML = [...document.querySelectorAll(".label[data-to]")].map((el) => {
+    const [x, y, w, h] = el.dataset.to.split(",").map(Number);
+    const L = { x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight };
+    const to = near({ x, y, w, h }, L.x + L.w / 2, L.y + L.h / 2);
+    const from = near(L, to.x, to.y);
+    const len = Math.hypot(to.x - from.x, to.y - from.y);
+    if (len < 8) return "";
+    const ux = (to.x - from.x) / len, uy = (to.y - from.y) / len, s = Math.max(14, L.h * 0.18);
+    const color = getComputedStyle(el).backgroundColor === "rgba(0, 0, 0, 0)" ? "#17110b" : getComputedStyle(el).backgroundColor;
+    return `<path d="M${from.x} ${from.y}L${to.x - ux * s} ${to.y - uy * s}" stroke="${color}" stroke-width="${Math.max(3, s / 4)}" fill="none"/><path d="M${to.x} ${to.y}L${to.x - ux * s - uy * s * 0.6} ${to.y - uy * s + ux * s * 0.6}L${to.x - ux * s + uy * s * 0.6} ${to.y - uy * s - ux * s * 0.6}z" fill="${color}"/>`;
+  }).join("");
+}
+
+/** The board's sections, frames and labels where they go now that every frame's height is known, and the Callouts' arrows. Returns the board's size. */
+async function placeBoard(page, design, sections, labels, heights) {
+  const { lay, laid, box } = boardBox(design, sections, labels, (f) => heights[f.id] ?? f.height ?? Math.round(f.width * 0.625));
+  const ox = MARGIN - box.x, oy = MARGIN - box.y;
+  const at = {
+    sections: lay.sections.map((b) => ({ id: b.id, x: b.x + ox, y: b.y + oy, w: b.w, h: b.h, frames: b.frames.map((f) => ({ id: f.id, x: f.x - b.x, y: f.y - b.y })) })),
+    labels: laid.filter((l) => !l.chip).map((l) => ({ id: l.id, x: l.x + ox, y: l.y + oy, to: l.to ? [l.to.x + ox, l.to.y + oy, l.to.w, l.to.h].join(",") : null })),
+    w: box.w + 2 * MARGIN, h: box.h + 2 * MARGIN,
+  };
   await page.evaluate((a) => {
     const board = document.querySelector(".board");
+    if (!board) return;
     board.style.width = `${a.w}px`; board.style.height = `${a.h}px`;
     for (const s of a.sections) {
       const el = board.querySelector(`[data-s="${CSS.escape(s.id)}"]`);
@@ -164,7 +240,16 @@ async function placeBoard(page, sections, heights) {
       Object.assign(el.style, { left: `${s.x}px`, top: `${s.y}px`, width: `${s.w}px`, height: `${s.h}px` });
       for (const f of s.frames) { const fe = el.querySelector(`[data-f="${CSS.escape(f.id)}"]`); if (fe) Object.assign(fe.style, { left: `${f.x}px`, top: `${f.y}px` }); }
     }
+    for (const l of a.labels) {
+      const el = board.querySelector(`[data-l="${CSS.escape(l.id)}"]`);
+      if (!el) continue;
+      Object.assign(el.style, { left: `${l.x}px`, top: `${l.y}px` });
+      if (l.to) el.dataset.to = l.to;
+    }
+    const svg = board.querySelector(".arrows");
+    if (svg) { svg.setAttribute("width", String(a.w)); svg.setAttribute("height", String(a.h)); }
   }, at);
+  await page.evaluate(drawArrows);
   return { width: at.w, height: at.h };
 }
 
@@ -291,18 +376,19 @@ async function capture(page, size, s) {
  * @param {{ sectionId?: string, frameId?: string, scale?: number, renderer?: any, model?: boolean, checks?: (m: Record<string, any>) => void }} [opts]
  * @returns {Promise<Buffer>}
  */
-export async function renderDesign(store, designId, { sectionId, frameId, scale = 1, renderer: injected, model = false, checks } = {}) {
+export async function renderDesign(store, designId, { sectionId, frameId, tab, scale = 1, renderer: injected, model = false, checks } = {}) {
   const design = getDesign(store, designId);
-  const picked = pick(design, { sectionId, frameId });
+  const picked = pick(design, { sectionId, frameId, tab });
+  const labels = picked.labels;
   // One section is drawn on its own, from the top left, wherever it is on the board.
   const sections = sectionId ? picked.sections.map(({ x: _x, y: _y, ...s }) => s) : picked.sections;
   const { one } = picked;
   const swatch = activeSwatch(store, design.projectId);
   const files = filesFor(store, design.projectId, swatch);
   const ctx = { swatch, fontFaces: files.fontFaces, yarnUrl: files.yarnUrl };
-  if (model && !one && seenSmall(store, designId, sections)) return drawPictures(store, design, sections, { swatch, files, ctx, renderer: injected });
+  if (model && !one && seenSmall(store, designId, sections)) return drawPictures(store, design, sections, labels, { swatch, files, ctx, renderer: injected });
   const pieces = piecePages(store, design.projectId, sections.flatMap((s) => s.frames), swatch, files);
-  const { html, frames } = boardPage(design, sections, { ctx, labels: !one, pieces });
+  const { html, frames } = boardPage(design, sections, { ctx, captions: !one, pieces, labels });
   const dir = join(store.paths.projectDir(design.projectId), ".pages");
   await mkdir(dir, { recursive: true });
   const file = pageFile(dir, `design-${designId}`);
@@ -315,7 +401,7 @@ export async function renderDesign(store, designId, { sectionId, frameId, scale 
       let size = frames ? await settle(page, frames) : await page.evaluate(() => ({ width: document.body.scrollWidth, height: document.body.scrollHeight }));
       if (frames) keepHeights(store, designId, sections.flatMap((x) => x.frames), size.heights);
       if (checks && frames) checks(await page.evaluate(measureFrames).catch(() => ({})));
-      if (frames && !one) size = await placeBoard(page, sections, size.heights);
+      if (!one) size = await placeBoard(page, design, sections, labels, size.heights ?? {});
       if (Math.max(size.width, size.height) * s > MAX_SIDE) return { again: MAX_SIDE / Math.max(size.width, size.height) };
       if (one) {
         // The frame asked for, and no other: a picture of another frame is worse than none.
@@ -362,7 +448,7 @@ function seenSmall(store, designId, sections) {
  * small as it is shown, with the labels drawn by the browser: in one shot, no more than TILE
  * pixels a side, so there is no seam where tiles meet.
  */
-async function drawPictures(store, design, sections, { swatch, files, ctx, renderer: injected }) {
+async function drawPictures(store, design, sections, labels, { swatch, files, ctx, renderer: injected }) {
   const frames = sections.flatMap((s) => s.frames);
   const pics = new Map(await Promise.all(frames.map(async (f) => [f.id, await frameThumb(store, design, f, { swatch, files }).catch(() => null)])));
   const heights = Object.fromEntries(frames.filter((f) => pics.get(f.id)).map((f) => [f.id, f.height ?? pics.get(f.id).height]));
@@ -378,7 +464,7 @@ async function drawPictures(store, design, sections, { swatch, files, ctx, rende
     const small = await sharp(p.webp).resize(Math.max(1, Math.round(f.width * s)), Math.max(1, Math.round(h * s)), { fit: "fill" }).webp({ quality: 85 }).toBuffer();
     pictures.set(f.id, { h, src: `data:image/webp;base64,${small.toString("base64")}` });
   }
-  const { html, frames: loads } = boardPage(design, sections, { ctx, pictures });
+  const { html, frames: loads } = boardPage(design, sections, { ctx, pictures, labels });
   const dir = join(store.paths.projectDir(design.projectId), ".pages");
   await mkdir(dir, { recursive: true });
   const file = pageFile(dir, `sheet-${design.id}`);
@@ -388,7 +474,7 @@ async function drawPictures(store, design, sections, { swatch, files, ctx, rende
   try {
     await page.goto(pathToFileURL(file).href);
     await settle(page, loads);
-    return await capture(page, await placeBoard(page, sections, heights), s);
+    return await capture(page, await placeBoard(page, design, sections, labels, heights), s);
   } finally { await page.close().catch(() => {}); await rm(file, { force: true }); if (!injected) await renderer.close(); }
 }
 
@@ -455,7 +541,7 @@ export async function designThumb(store, designId, frameId) {
 async function frameThumb(store, design, f, { swatch, files }) {
   const designId = design.id, frameId = f.id;
   const ctx = { swatch, fontFaces: files.fontFaces, yarnUrl: files.yarnUrl };
-  const { html } = boardPage(design, [{ id: "one", name: "", frames: [f] }], { ctx, labels: false, pieces: piecePages(store, design.projectId, [f], swatch, files) });
+  const { html } = boardPage(design, [{ id: "one", name: "", frames: [f] }], { ctx, captions: false, pieces: piecePages(store, design.projectId, [f], swatch, files) });
   const key = createHash("sha1").update(html).digest("hex").slice(0, 20);
   const dir = join(store.paths.cacheDir, "sheets", designId);
   const name = `${frameId}-${key}`;
@@ -502,7 +588,7 @@ export async function measureDesign(store, designId) {
   // Forty at a time: a page of hundreds of frames is slow to load and can run out of memory.
   for (let i = 0; i < frames.length; i += 40) {
     const some = frames.slice(i, i + 40);
-    const { html } = boardPage(design, [{ id: "measure", name: "", frames: some }], { ctx, labels: false });
+    const { html } = boardPage(design, [{ id: "measure", name: "", frames: some }], { ctx, captions: false });
     const heights = await withSheetRenderer(async (renderer) => {
       const pages = join(store.paths.projectDir(design.projectId), ".pages");
       await mkdir(pages, { recursive: true });
@@ -631,20 +717,26 @@ export async function designCode(store, designId, { sectionId } = {}) {
   const ctx = { swatch, fontFaces: faces.join("\n"), tokensHref: "../tokens.css", yarnUrl: (id) => (used.has(id) ? `../images/${used.get(id)}` : undefined) };
 
   const contents = [];
-  for (const [i, s] of design.sections.entries()) {
-    const folder = `${String(i + 1).padStart(2, "0")}-${slug(s.name)}`;
-    const links = [];
-    for (const [j, f] of s.frames.entries()) {
-      // A piece is a pattern, a part or a picture from knitted, not code: it is in the sheet's picture.
-      if (f.piece) { links.push(`<li>${esc(f.name)} <small>${esc(frameSize(f))}, from knitted: not code, so it is only in the picture of the sheet</small></li>`); continue; }
-      const name = `${folder}/${String(j + 1).padStart(2, "0")}-${slug(f.name)}.html`;
-      await put(name, framePage(f, ctx).replace("overflow:hidden}", "}"));
-      links.push(`<li><a href="${name}">${esc(f.name)}</a> <small>${esc(frameSize(f))}</small>${f.note ? `<br><span>${esc(f.note)}</span>` : ""}</li>`);
+  // A sheet of several tabs: a folder for each tab, and in it a folder for each section.
+  const many = !design.section && design.tabs.length > 1;
+  const groups = many ? design.tabs.map((t) => ({ tab: t, sections: sectionsOn(design.sections, t.id) })) : [{ tab: null, sections: design.sections }];
+  for (const [g, { tab, sections }] of groups.entries()) {
+    if (tab) contents.push(`<h2>${esc(tab.name)}</h2>`);
+    for (const [i, s] of sections.entries()) {
+      const folder = `${tab ? `${String(g + 1).padStart(2, "0")}-${slug(tab.name)}/` : ""}${String(i + 1).padStart(2, "0")}-${slug(s.name)}`;
+      const links = [];
+      for (const [j, f] of s.frames.entries()) {
+        // A piece is a pattern, a part or a picture from knitted, not code: it is in the sheet's picture.
+        if (f.piece) { links.push(`<li>${esc(f.name)} <small>${esc(frameSize(f))}, from knitted: not code, so it is only in the picture of the sheet</small></li>`); continue; }
+        const name = `${folder}/${String(j + 1).padStart(2, "0")}-${slug(f.name)}.html`;
+        await put(name, framePage(f, ctx).replace("overflow:hidden}", "}"));
+        links.push(`<li><a href="${name}">${esc(f.name)}</a> <small>${esc(frameSize(f))}</small>${f.note ? `<br><span>${esc(f.note)}</span>` : ""}</li>`);
+      }
+      contents.push(`<h${tab ? 3 : 2}>${esc(s.name)}</h${tab ? 3 : 2}>${s.note ? `<p>${esc(s.note)}</p>` : ""}<ul>${links.join("") || "<li>No frames</li>"}</ul>`);
     }
-    contents.push(`<h2>${esc(s.name)}</h2>${s.note ? `<p>${esc(s.note)}</p>` : ""}<ul>${links.join("") || "<li>No frames</li>"}</ul>`);
   }
   await put("index.html", `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${esc(design.title)}</title><style>body{font:16px/1.5 system-ui,sans-serif;max-width:720px;margin:48px auto;padding:0 24px}small,span{color:#666}li{margin:6px 0}</style></head><body><h1>${esc(design.title)}</h1><p>Every frame of the ${design.section ? "section" : "design"}, as a page. They use tokens.css, the brand's colours, fonts and corners, so a change there changes them all.</p>${contents.join("")}</body></html>`);
-  await put("README.md", `# ${design.title}\n\n${design.section ? `The section ${design.section} of a design from knitted` : "A design from knitted"}: each frame is a page of HTML and CSS, in a folder for its section. Open index.html to see them all.\n\n- tokens.css holds the brand: \`${"--color-primary"}\` and the other colours, \`--font-display\`, \`--font-body\`, \`--font-mono\` and \`--radius\`. Build with these, not with the values.\n- fonts/ has the brand's fonts, and images/ the pictures the design uses.\n- A design shows one state of each screen. A menu open and a menu closed are two frames.\n`);
+  await put("README.md", `# ${design.title}\n\n${design.section ? `The section ${design.section} of a design from knitted` : "A design from knitted"}: each frame is a page of HTML and CSS, in a folder for its ${many ? "tab and " : ""}section. Open index.html to see them all.\n\n- tokens.css holds the brand: \`${"--color-primary"}\` and the other colours, \`--font-display\`, \`--font-body\`, \`--font-mono\` and \`--radius\`. Build with these, not with the values.\n- fonts/ has the brand's fonts, and images/ the pictures the design uses.\n- A design shows one state of each screen. A menu open and a menu closed are two frames.\n`);
   return { name: `${root}.zip`, entries, dir, root, used, logo };
 }
 

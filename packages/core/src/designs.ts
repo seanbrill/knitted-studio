@@ -12,7 +12,7 @@ import { tx } from "./db.ts";
 import { newId } from "./ids.ts";
 import { NotFoundError, ValidationError, type Store } from "./store.ts";
 import { activeSwatch } from "./swatch.ts";
-import { applyDesignOps, designStarter, DESIGN_LIMITS, DesignProblem, findSection, frameRev, PIECE_KINDS, type Design, type DesignFrame, type DesignLint, type DesignMade, type DesignMeta, type DesignOp, type DesignPiece, type DesignSection, type FrameCode, type FrameMeta, type PieceNow } from "./design-pure.ts";
+import { applyDesignOps, designStartSheet, DESIGN_LIMITS, DesignProblem, findLabelStyle, findSection, frameRev, PIECE_KINDS, sheetOf, styleOf, BUILTIN_LABEL_STYLES, type Design, type DesignFrame, type DesignLabel, type DesignLint, type DesignMade, type DesignMeta, type DesignOp, type DesignPiece, type DesignSection, type FrameCode, type FrameMeta, type LabelStyle, type PieceNow, type SheetData } from "./design-pure.ts";
 import { getPart } from "./parts.ts";
 import { getYarn } from "./yarn.ts";
 import { LIBRARY_ID, SIZES, type Actor } from "./types.ts";
@@ -23,11 +23,17 @@ const KEEP = 50;
 const now = () => new Date().toISOString();
 const byOf = (actor: Actor): "human" | "model" => (actor === "model" ? "model" : "human");
 
+/** What a sheet keeps in its row: its tabs, sections, labels and label styles. Its name is a column. */
+type Kept = Omit<SheetData, "name">;
+const keptOf = (d: Kept): Kept => ({ tabs: d.tabs, sections: d.sections, labels: d.labels, labelStyles: d.labelStyles });
+
 function toDesign(store: Store, r: Row): Design {
-  const data = JSON.parse(r.data as string) as { sections: DesignSection[] };
+  // A sheet kept before tabs is read as one tab, unchanged until it is next changed.
+  const raw = JSON.parse(r.data as string) as Partial<Kept>;
+  const data = sheetOf({ name: r.name as string, ...raw, sections: raw.sections ?? [] });
   const older = store.db.prepare("select 1 from design_versions where design_id = ? limit 1").get(r.id as string);
   return {
-    id: r.id as string, projectId: r.project_id as string, name: r.name as string, sections: data.sections ?? [],
+    id: r.id as string, projectId: r.project_id as string, name: r.name as string, ...keptOf(data),
     version: Number(r.version), canUndo: !!older, createdAt: r.created_at as string, updatedAt: r.updated_at as string, deletedAt: (r.deleted_at as string) ?? null,
   };
 }
@@ -138,9 +144,28 @@ function fillCopies(store: Store, d: Design, ops: DesignOp[]): DesignOp[] {
     try { from = getDesign(store, o.from); } catch { throw new ValidationError(`There is no design "${o.from}" to copy from. list_designs shows the project's.`); }
     if (from.projectId !== d.projectId) throw new ValidationError(`"${from.name}" is in another project: copy only between the sheets of one project.`);
     if (from.deletedAt) throw new ValidationError(`"${from.name}" is deleted. The person can bring it back first.`);
-    try { return { ...rest, source: findSection(from.sections, o.section) }; } catch (e) {
+    let source: DesignSection;
+    try { source = findSection(from.sections, o.section, from.tabs); } catch (e) {
       throw new ValidationError(`In "${from.name}": ${(e as Error).message}`);
     }
+    return { ...rest, source, sourceLabels: labelsFor(from, source, d.labelStyles) };
+  });
+}
+
+/**
+ * The labels on a section and its frames in another sheet, each in a style of this one: the same
+ * built-in, or one of the same name, or else the built-in of its kind. A style the label came with
+ * that this sheet has not got is not brought over: the person keeps their own styles.
+ */
+function labelsFor(from: Design, s: DesignSection, styles: LabelStyle[]): DesignLabel[] {
+  const ids = new Set(s.frames.map((f) => f.id));
+  return from.labels.filter((l) => l.on?.section === s.id || (l.on?.frame && ids.has(l.on.frame))).map((l) => {
+    const st = styleOf(from.labelStyles, l.style);
+    let here: LabelStyle;
+    try { here = findLabelStyle(styles, st.builtin ? st.id : st.name); } catch { here = styles.find((x) => x.id === st.kind) ?? BUILTIN_LABEL_STYLES.find((b) => b.kind === st.kind)!; }
+    if (here.kind !== st.kind) here = styles.find((x) => x.id === st.kind) ?? BUILTIN_LABEL_STYLES.find((b) => b.kind === st.kind)!;
+    const status = here.kind === "status" ? (here.statuses?.find((x) => x.name === l.status)?.name ?? here.statuses?.[0]?.name) : undefined;
+    return { ...l, style: here.id, ...(status ? { status } : {}) };
   });
 }
 
@@ -205,15 +230,16 @@ function keepVersion(store: Store, d: Design, actor: Actor, at: string) {
   const put = store.db.prepare("insert or ignore into design_code (design_id, hash, html, css) values (?, ?, ?, ?)");
   const sections = d.sections.map((s) => ({ ...s, frames: s.frames.map(({ html, css, ...f }) => { const code = codeHash(html, css); put.run(d.id, code, html, css); return { ...f, code }; }) }));
   store.db.prepare("insert or replace into design_versions (design_id, version, name, data, actor, at) values (?, ?, ?, ?, ?, ?)")
-    .run(d.id, d.version, d.name, JSON.stringify({ refs: 1, sections }), actor, at);
+    .run(d.id, d.version, d.name, JSON.stringify({ refs: 1, sections, tabs: d.tabs, labels: d.labels, labelStyles: d.labelStyles }), actor, at);
 }
 type KeptFrame = Omit<DesignFrame, "html" | "css"> & { code: string };
-/** A kept version's sections, with their code: from design_code, or in it, as versions were kept before. */
-function readVersion(store: Store, id: string, data: string): DesignSection[] {
-  const v = JSON.parse(data) as { refs?: 1; sections: (Omit<DesignSection, "frames"> & { frames: (KeptFrame | DesignFrame)[] })[] };
-  if (!v.refs) return (v.sections ?? []) as DesignSection[];
+/** A kept version, with its frames' code: from design_code, or in it, as versions were kept before. Kept before tabs, it has only sections. */
+function readVersion(store: Store, id: string, data: string): Partial<Kept> & { sections: DesignSection[] } {
+  const v = JSON.parse(data) as Partial<Omit<Kept, "sections">> & { refs?: 1; sections: (Omit<DesignSection, "frames"> & { frames: (KeptFrame | DesignFrame)[] })[] };
+  const rest = { ...(v.tabs ? { tabs: v.tabs } : {}), ...(v.labels ? { labels: v.labels } : {}), ...(v.labelStyles ? { labelStyles: v.labelStyles } : {}) };
+  if (!v.refs) return { ...rest, sections: (v.sections ?? []) as DesignSection[] };
   const get = store.db.prepare("select html, css from design_code where design_id = ? and hash = ?");
-  return v.sections.map((s) => ({ ...s, frames: (s.frames as KeptFrame[]).map(({ code, ...f }) => ({ ...f, ...((get.get(id, code) as { html: string; css: string } | undefined) ?? { html: "", css: "" }) })) }));
+  return { ...rest, sections: v.sections.map((s) => ({ ...s, frames: (s.frames as KeptFrame[]).map(({ code, ...f }) => ({ ...f, ...((get.get(id, code) as { html: string; css: string } | undefined) ?? { html: "", css: "" }) })) })) };
 }
 /** Code no kept version names any more, let go. */
 function sweepCode(store: Store, id: string) {
@@ -258,12 +284,12 @@ export function createDesign(store: Store, projectId: string, input: { name: str
   const project = store.getProject(projectId);
   const t = now();
   const swatch = activeSwatch(store, projectId);
-  const base = designStarter(input.start ?? "brand", { brand: project.name, hasLogo: swatch.logos.length > 0, now: t });
-  const out = run(() => applyDesignOps({ name: input.name, sections: base }, [{ op: "rename", name: input.name }, ...fillPieces(store, projectId, input.ops ?? [])], byOf(actor), t));
+  const base = designStartSheet(input.start ?? "brand", { brand: project.name, hasLogo: swatch.logos.length > 0, now: t });
+  const out = run(() => applyDesignOps({ name: input.name, ...base }, [{ op: "rename", name: input.name }, ...fillPieces(store, projectId, input.ops ?? [])], byOf(actor), t));
   const id = newId("ds");
   store.write(() => {
     store.db.prepare("insert into designs (id, project_id, name, data, version, created_at, updated_at) values (?, ?, ?, ?, 1, ?, ?)")
-      .run(id, projectId, out.name, JSON.stringify({ sections: out.sections }), t, t);
+      .run(id, projectId, out.name, JSON.stringify(keptOf(out)), t, t);
     store.logRow(projectId, actor, "design.created", out.name, { designId: id });
   });
   return { ...getDesign(store, id), made: out.made, lint: out.lint };
@@ -281,7 +307,7 @@ export function changeDesign(store: Store, id: string, ops: DesignOp[], actor: A
   store.write(() => {
     keepVersion(store, d, actor, t);
     const trimmed = store.db.prepare("delete from design_versions where design_id = ? and version <= ?").run(id, d.version - KEEP).changes;
-    store.db.prepare("update designs set name = ?, data = ?, version = version + 1, updated_at = ? where id = ?").run(out.name, JSON.stringify({ sections: out.sections }), t, id);
+    store.db.prepare("update designs set name = ?, data = ?, version = version + 1, updated_at = ? where id = ?").run(out.name, JSON.stringify(keptOf(out)), t, id);
     if (trimmed && d.version % 10 === 0) sweepCode(store, id);
     // A copied frame is drawn as tall as the one it came from: its code and width are the same.
     const size = store.db.prepare("insert or replace into design_sizes (design_id, frame_id, rev, height) select ?, ?, rev, height from design_sizes where design_id = ? and frame_id = ?");
@@ -295,9 +321,10 @@ export function undoDesign(store: Store, id: string): Design {
   const d = getDesign(store, id);
   const prev = store.db.prepare("select * from design_versions where design_id = ? order by version desc limit 1").get(id) as { name: string; data: string; version: number } | undefined;
   if (!prev) throw new ValidationError("There is nothing to undo in this design.");
-  const sections = readVersion(store, id, prev.data);
+  // A version kept before tabs comes back as one tab, as it was then.
+  const was = sheetOf({ name: prev.name, ...readVersion(store, id, prev.data) });
   store.write(() => {
-    store.db.prepare("update designs set name = ?, data = ?, version = ?, updated_at = ? where id = ?").run(prev.name, JSON.stringify({ sections }), d.version + 1, now(), id);
+    store.db.prepare("update designs set name = ?, data = ?, version = ?, updated_at = ? where id = ?").run(prev.name, JSON.stringify(keptOf(was)), d.version + 1, now(), id);
     store.db.prepare("delete from design_versions where design_id = ? and version = ?").run(id, prev.version);
   });
   return getDesign(store, id);
@@ -309,7 +336,7 @@ export function duplicateDesign(store: Store, id: string, actor: Actor = "human"
   const t = now();
   store.write(() => {
     store.db.prepare("insert into designs (id, project_id, name, data, version, created_at, updated_at) values (?, ?, ?, ?, 1, ?, ?)")
-      .run(copy, d.projectId, `${d.name} copy`.slice(0, 80), JSON.stringify({ sections: d.sections }), t, t);
+      .run(copy, d.projectId, `${d.name} copy`.slice(0, 80), JSON.stringify(keptOf(d)), t, t);
     store.logRow(d.projectId, actor, "design.duplicated", d.name, { designId: copy });
   });
   return getDesign(store, copy);

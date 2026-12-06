@@ -217,6 +217,8 @@ button.make-pic:hover, button.make-pic:focus-visible { border-color: var(--ember
 .menu-item[data-highlighted], .select-item[data-highlighted] { background: var(--tint); }
 .select-label { padding: 8px var(--space-3) 2px; font-size: 11px; font-weight: 600; letter-spacing: 0.04em; color: var(--ink-muted); }
 .menu-item[data-disabled] { opacity: 0.4; cursor: not-allowed; }
+.menu-sub-trigger[data-state=open] { background: var(--tint); }
+svg.menu-aside { padding-left: 0; margin-left: auto; box-sizing: content-box; }
 .menu-item.danger { color: var(--danger); }
 .menu-sep { height: 1px; background: var(--line); margin: var(--space-1) 0; }
 .menu-kbd { margin-left: auto; min-width: 20px; padding: 1px 5px; border: 1px solid var(--line-strong); border-radius: 4px; color: var(--ink-muted); font-family: var(--font-ui); font-weight: 600; font-size: 11px; line-height: 16px; text-align: center; }
@@ -714,8 +716,8 @@ body:has(.dialog, .viewer) .toasts { top: var(--space-4); bottom: auto; }
    the same size on screen at any zoom, as they do in a design tool. */
 .design-page { display: flex; flex-direction: column; height: 100vh; }
 .design-body { flex: 1; display: flex; min-height: 0; }
-.design-view { flex: 1; overflow: auto; background: var(--surface-sunken); position: relative; }
-.design-stage { flex: 1; min-width: 0; position: relative; display: flex; }
+.design-view { flex: 1; min-height: 0; overflow: auto; background: var(--surface-sunken); position: relative; }
+.design-stage { flex: 1; min-width: 0; position: relative; display: flex; flex-direction: column; }
 /* The grid's dots, 40 board pixels apart or a multiple, from the board's 0, 0 (set with the zoom). */
 .design-wrap { position: relative; background-image: radial-gradient(circle, color-mix(in srgb, var(--ink) 16%, transparent) 1px, transparent 1.4px); background-size: var(--dot, 40px) var(--dot, 40px); background-position: calc(var(--dx, 0px) - var(--dot, 40px) / 2) calc(var(--dy, 0px) - var(--dot, 40px) / 2); }
 /* The board, in the frames' own pixels, scaled: sections and frames are placed by layoutDesign. Names and controls keep their size on screen;
@@ -747,13 +749,14 @@ body:has(.dialog, .viewer) .toasts { top: var(--space-4); bottom: auto; }
 .design-ghost { position: absolute; z-index: 3; pointer-events: none; border: calc(2px / var(--z)) dashed var(--ember); border-radius: calc(4px / var(--z)); background: color-mix(in srgb, var(--ember) 8%, transparent); }
 .design-drop { position: absolute; z-index: 3; pointer-events: none; width: calc(4px / var(--z)); translate: -50% 0; border-radius: calc(2px / var(--z)); background: var(--ember); box-shadow: 0 0 0 calc(3px / var(--z)) color-mix(in srgb, var(--ember) 25%, transparent); }
 /* The map: the board small, and the view on it. */
-.design-map { position: absolute; left: 16px; bottom: 16px; z-index: 4; padding: 6px; line-height: 0; border-radius: 10px; background: color-mix(in srgb, var(--surface) 92%, transparent); box-shadow: 0 0 0 1px var(--line), 0 8px 24px -8px rgba(0, 0, 0, 0.35); }
+.design-map { position: absolute; left: 16px; bottom: 56px; z-index: 4; padding: 6px; line-height: 0; border-radius: 10px; background: color-mix(in srgb, var(--surface) 92%, transparent); box-shadow: 0 0 0 1px var(--line), 0 8px 24px -8px rgba(0, 0, 0, 0.35); }
 .design-map svg { display: block; cursor: pointer; touch-action: none; }
 .design-map-section { fill: var(--surface-sunken); stroke: var(--line-strong); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .design-map-frame { fill: var(--line-strong); }
 .design-map-view { fill: color-mix(in srgb, var(--ember) 14%, transparent); stroke: var(--ember); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
 .design-frame figcaption { position: absolute; left: 0; bottom: 100%; max-width: 100%; font-size: calc(12px / var(--z)); font-weight: 500; margin: 0 0 calc(6px / var(--z)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ink); }
 .design-frame figcaption span { color: var(--ink-muted); font-weight: 400; margin-left: 0.5em; }
+.design-frame-name { font-weight: inherit; }
 /* Too far out for a frame's name to fit above it. */
 .design-board[data-small] .design-frame figcaption { display: none; }
 .design-frame-box { position: relative; background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1), 0 12px 32px -18px rgba(0, 0, 0, 0.3); }
@@ -1224,3 +1227,70 @@ body:has(.dialog, .viewer) .toasts { top: var(--space-4); bottom: auto; }
 .claims-backed ul { list-style: none; margin: 8px 0 2px; padding: 0; display: grid; gap: 8px; }
 .claims-backed .claim-quote { font-size: 12px; }
 .claims-backed .claim-text { color: var(--ink-muted); }
+
+/* Design sheets: tabs along the bottom of the board, like a workbook's. */
+.sheet-tabs { flex: none; height: 40px; display: flex; align-items: stretch; gap: var(--space-1); padding: 0 var(--space-2); background: var(--surface); border-top: 1px solid var(--line); font-size: 13px; z-index: 5; }
+.sheet-tabs > .icon-btn { align-self: center; flex: none; }
+.sheet-tabs-list { display: flex; align-items: stretch; gap: 2px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.sheet-tab-slot { position: relative; display: flex; }
+.sheet-tab-slot[data-drop]::before { content: ""; position: absolute; left: -2px; top: 6px; bottom: 6px; width: 2px; border-radius: 1px; background: var(--ember); }
+.sheet-tab { all: unset; box-sizing: border-box; position: relative; display: inline-flex; align-items: center; gap: 7px; padding: 0 14px; color: var(--ink-muted); white-space: nowrap; border-radius: 0 0 8px 8px; cursor: pointer; touch-action: none; user-select: none; }
+.sheet-tab:hover { color: var(--ink); background: var(--tint); }
+.sheet-tab[aria-selected="true"] { background: var(--surface-sunken); color: var(--ink); font-weight: 600; box-shadow: inset 0 2px 0 var(--ember); }
+.sheet-tab:focus-visible { outline: 2px solid var(--ember); outline-offset: -2px; }
+.sheet-tab[data-lifted] { opacity: 0.5; }
+.sheet-tab::after { content: ""; position: absolute; left: 14px; right: 14px; bottom: 6px; height: 3px; border-radius: 2px; background: var(--tab, transparent); }
+.sheet-tab-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+.sheet-tab-input { padding: 0 10px; margin: 6px 4px; border-radius: 6px; background: var(--surface-sunken); box-shadow: inset 0 0 0 1.5px var(--ember); color: var(--ink); font-weight: 600; cursor: text; user-select: text; }
+.sheet-tab-input::after { content: none; }
+.sheet-tab-swatch { display: inline-block; width: 12px; height: 12px; border-radius: 3px; flex: none; }
+.sheet-tabs-info { align-self: center; margin-left: auto; padding-right: var(--space-2); color: var(--ink-muted); white-space: nowrap; }
+.design-empty-tab { position: absolute; left: 50%; top: 45%; translate: -50% -50%; z-index: 3; display: grid; gap: var(--space-2); justify-items: center; text-align: center; max-width: 360px; padding: var(--space-5); border-radius: var(--radius-lg); background: var(--surface); box-shadow: 0 0 0 1px var(--line); }
+.design-empty-tab p { margin: 0; }
+.design-empty-tab .body-sm { color: var(--ink-muted); }
+
+/* Labels on the board: drawn in their style, in the board's pixels. */
+.design-label { position: absolute; z-index: 2; margin: 0; box-sizing: border-box; display: flex; align-items: flex-start; gap: 0.4em; overflow-wrap: break-word; cursor: grab; touch-action: none; user-select: none; }
+.design-label[data-shape="card"], .design-label[data-shape="sticky"] { box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08), 0 16px 32px -16px rgba(0, 0, 0, 0.35); }
+.design-label > svg { flex: none; width: 1em; height: 1em; margin-top: 0.2em; }
+.design-label:hover { outline: calc(2px / var(--z)) solid color-mix(in srgb, var(--ember) 45%, transparent); outline-offset: calc(4px / var(--z)); }
+.design-label[aria-pressed="true"] { outline: calc(2px / var(--z)) solid var(--ember); outline-offset: calc(4px / var(--z)); }
+.design-label:focus-visible { outline: calc(3px / var(--z)) solid var(--ember); outline-offset: calc(4px / var(--z)); }
+.design-label-edit { all: unset; field-sizing: content; min-width: 2ch; max-width: 100%; white-space: inherit; font: inherit; color: inherit; letter-spacing: inherit; cursor: text; user-select: text; }
+.design-view[data-moving="label"], .design-view[data-moving="label"] * { cursor: grabbing !important; }
+.design-view[data-placing], .design-view[data-placing] * { cursor: crosshair !important; }
+.design-arrows { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; z-index: 1; }
+.design-drop-on { position: absolute; z-index: 1; pointer-events: none; border-radius: calc(4px / var(--z)); box-shadow: 0 0 0 calc(2px / var(--z)) var(--ember); background: color-mix(in srgb, var(--ember) 8%, transparent); }
+.design-chip { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; gap: 0.35em; height: 1.6em; padding: 0 0.7em; margin-left: 0.6em; border-radius: 999px; font-size: 0.85em; font-weight: 600; white-space: nowrap; cursor: pointer; vertical-align: middle; }
+.design-chip svg { width: 1em; height: 1em; flex: none; }
+.design-chip:hover { filter: brightness(1.08); }
+.design-chip:focus-visible { outline: calc(2px / var(--z)) solid var(--ember); outline-offset: calc(2px / var(--z)); }
+.design-section > header .design-chip { margin-left: 0; }
+.design-place-bar { position: absolute; top: 12px; left: 50%; translate: -50% 0; z-index: 6; display: flex; align-items: center; gap: var(--space-2); padding: 6px 8px 6px 12px; border-radius: 12px; background: var(--surface-raised); box-shadow: var(--shadow-lift), 0 0 0 1px var(--line); font-size: 13px; white-space: nowrap; }
+.design-place-bar .select-trigger { min-width: 120px; }
+
+/* The Label pane: a label, and the sheet's label styles. */
+.design-label-pane { display: grid; gap: var(--space-5); }
+.design-label-edit-pane { display: grid; gap: var(--space-3); padding-bottom: var(--space-5); border-bottom: 1px solid var(--line); }
+.design-two { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); }
+.design-label-styles { display: grid; gap: var(--space-3); }
+.design-label-styles-head { display: flex; align-items: center; justify-content: space-between; }
+.design-style-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.design-style-row { all: unset; box-sizing: border-box; width: 100%; display: grid; grid-template-columns: 28px auto 1fr; align-items: center; gap: var(--space-2); padding: 6px 8px; border-radius: var(--radius-sm); cursor: pointer; }
+.design-style-row:hover, .design-style-list li[data-open] > .design-style-row { background: var(--tint); }
+.design-style-row:focus-visible { outline: 2px solid var(--ember); outline-offset: 1px; }
+.design-style-row em { font-style: normal; color: var(--ink-muted); font-size: 12px; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.design-style-swatch { width: 26px; height: 18px; display: grid; place-items: center; font: 700 11px var(--font-ui); box-shadow: inset 0 0 0 1px var(--line); }
+.design-style-swatch svg { width: 12px; height: 12px; }
+.design-style-editor { margin: var(--space-1) 0 var(--space-2); padding: var(--space-3); border-radius: var(--radius-md); background: var(--surface-sunken); display: grid; gap: var(--space-3); }
+.design-style-new { display: grid; gap: var(--space-3); padding: var(--space-3); border-radius: var(--radius-md); background: var(--surface-sunken); }
+.design-swatches { display: flex; flex-wrap: wrap; gap: 6px; }
+.design-swatch { width: 22px; height: 22px; border-radius: 50%; border: 0; padding: 0; cursor: pointer; box-shadow: inset 0 0 0 1px var(--line-strong); }
+.design-swatch[data-none] { background: repeating-linear-gradient(135deg, transparent 0 4px, var(--line-strong) 4px 5px) !important; }
+.design-swatch[aria-checked="true"] { box-shadow: 0 0 0 2px var(--surface-sunken), 0 0 0 4px var(--ink); }
+.design-swatch:focus-visible { outline: 2px solid var(--ember); outline-offset: 3px; }
+.design-statuses { border: 0; margin: 0; padding: 0; display: grid; gap: var(--space-2); min-width: 0; }
+.design-statuses ol { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-1); }
+.design-statuses li { display: grid; grid-template-columns: minmax(0, 1fr) 118px auto auto auto; gap: 4px; align-items: center; }
+.design-status-color { display: inline-flex; align-items: center; gap: 6px; }
+.design-status-color i { width: 10px; height: 10px; border-radius: 50%; }

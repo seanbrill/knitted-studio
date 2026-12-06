@@ -24,6 +24,17 @@ async function call(name, args) {
   return (await res.json()).result;
 }
 const frame = (name) => page.frameLocator(`iframe[title="${name}"]`);
+/** The sheet open, on a tab named in its address (the first, when none is). */
+/** A spot on the board with nothing on it: no section, frame or label, with room to drag from. */
+const emptySpot = () => page.locator(".design-view").evaluate((el) => {
+  const r = el.getBoundingClientRect();
+  for (let y = r.top + 20; y < r.bottom - 20; y += 15) for (let x = r.left + 20; x < r.right - 20; x += 15) {
+    const at = document.elementFromPoint(x, y);
+    if (at && el.contains(at) && !at.closest(".design-section, .design-frame-box, .design-label, button, a, input, textarea, select, [role=menu]") && y + 80 < r.bottom && x + 60 < r.right) return { x, y };
+  }
+  return null;
+});
+const openSheet = (tab) => page.goto(`${studio.url}/projects/${projectId}/designs/${designId}${tab ? `?tab=${encodeURIComponent(tab)}` : ""}`);
 
 before(async () => {
   studio = await startStudio();
@@ -33,7 +44,7 @@ before(async () => {
 });
 after(async () => { await browser?.close(); await studio?.stop(); });
 
-test("a sheet starts from the brand: Foundations, Components and Pages, on a board", async () => {
+test("a sheet starts from the brand: Foundations and Components on one tab, and its Pages, marked Draft, on another", async () => {
   await page.goto(`${studio.url}/projects/${projectId}/designs`);
   await page.getByText("No designs yet").waitFor();
   await page.getByRole("button", { name: "New design" }).first().click();
@@ -42,8 +53,18 @@ test("a sheet starts from the brand: Foundations, Components and Pages, on a boa
   assert.equal(await dialog.getByRole("radio", { name: /From your brand/ }).isChecked(), true);
   await dialog.getByRole("button", { name: "Start it" }).click();
   await page.waitForURL(/\/designs\/ds_/);
-  designId = page.url().split("/").pop();
-  for (const name of ["Foundations", "Components", "Pages"]) await page.getByRole("heading", { name, exact: true }).waitFor();
+  designId = new URL(page.url()).pathname.split("/").pop();
+  for (const name of ["Foundations", "Components"]) await page.getByRole("heading", { name, exact: true }).waitFor();
+  const tabs = page.getByRole("tablist", { name: "Tabs" });
+  assert.deepEqual(await tabs.getByRole("tab").allInnerTexts(), ["Foundations", "Pages"]);
+  assert.equal(await tabs.getByRole("tab", { name: "Foundations" }).getAttribute("aria-selected"), "true");
+  await tabs.getByRole("tab", { name: "Pages" }).click();
+  await page.getByRole("heading", { name: "Pages", exact: true }).waitFor();
+  await page.waitForURL(/\?tab=t2$/);
+  assert.equal(await page.getByRole("heading", { name: "Foundations", exact: true }).count(), 0, "a tab shows only its own sections");
+  // Its two pages are Drafts: a chip by each name moves on to the next status.
+  assert.equal(await page.getByRole("button", { name: "Status: Draft. Press for In review" }).count(), 2);
+  await page.getByText("Northwind Coffee website").waitFor();
   await frame("Home").getByRole("heading", { name: "A headline that says what Northwind Coffee does" }).waitFor();
   // A page is as tall as what is in it: the home page is far taller than one screen.
   await page.waitForFunction(() => Number.parseInt(document.querySelector('iframe[title="Home"]').style.height) > 1200);
@@ -109,7 +130,7 @@ test("the model designs a page while the board is open, and sees it", async () =
   assert.equal(r.content[0].type, "image");
   assert.match(r.content[1].text, /^Added Menu \(f\d+\) in Shop \(s4\), Desktop 1440\./);
   // It is on the board as soon as it is saved, small, as a picture; zoomed to, it is drawn live.
-  await page.locator("[data-frame-box]").filter({ has: page.getByRole("button", { name: "Menu, Desktop 1440" }) }).locator('[data-drawn="picture"], [data-drawn="live"]').or(page.locator('[data-frame-box]:has(button[aria-label="Menu, Desktop 1440"])[data-drawn="picture"]')).first().waitFor({ state: "attached" }).catch(() => {});
+  await page.locator('[data-frame-box]:has(button[aria-label="Menu, Desktop 1440"]):is([data-drawn="picture"], [data-drawn="live"])').waitFor({ state: "attached" });
   await page.getByRole("button", { name: "Menu, Desktop 1440" }).dblclick();
   await frame("Menu").getByRole("heading", { name: "Our menu" }).waitFor();
   await page.getByText("by your model").first().waitFor();
@@ -159,6 +180,7 @@ test("a model's quick changes leave the board on the newest: an older answer tha
 });
 
 test("each frame keeps its own unsaved changes: picking another shows that one's code, and going back shows them again", async () => {
+  await openSheet("Pages");
   await page.getByRole("button", { name: "Product, Mobile 390" }).click();
   const product = page.getByRole("complementary", { name: "Frame: Product" });
   await product.getByLabel("Note").fill("Half written");
@@ -209,14 +231,7 @@ test("the board zooms past 100% and about the pointer, zooms to a frame, and dra
   assert.ok(Math.abs(m.width - (v.width - 96)) < 4 || Math.abs(m.height - (v.height - 120)) < 4, `and as big as the view holds it: ${m.width}x${m.height} in ${v.width}x${v.height}`);
 
   // A drag on the space between frames moves the board by as much as the pointer moved.
-  const empty = await view.evaluate((el) => {
-    const r = el.getBoundingClientRect();
-    for (let y = r.top + 20; y < r.bottom - 20; y += 15) for (let x = r.left + 20; x < r.right - 20; x += 15) {
-      const at = document.elementFromPoint(x, y);
-      if (at && el.contains(at) && !at.closest(".design-frame-box, button, a, input, textarea, select, [role=menu]") && y + 80 < r.bottom && x + 60 < r.right) return { x, y };
-    }
-    return null;
-  });
+  const empty = await emptySpot();
   assert.ok(empty, "somewhere empty to drag from");
   const s1 = await view.evaluate((el) => ({ l: el.scrollLeft, t: el.scrollTop }));
   await page.mouse.move(empty.x, empty.y); await page.mouse.down(); await page.mouse.move(empty.x + 60, empty.y + 80, { steps: 6 }); await page.mouse.up();
@@ -251,19 +266,22 @@ test("the sheet downloads as a picture and as code", async () => {
   const file = join(mkdtempSync(join(tmpdir(), "knitted-design-zip-")), "w.zip");
   writeFileSync(file, Buffer.from(await zip.arrayBuffer()));
   const names = execFileSync("unzip", ["-Z1", file], { encoding: "utf8" }).trim().split("\n");
-  for (const n of ["website/tokens.css", "website/index.html", "website/README.md", "website/03-pages/01-home.html", "website/04-shop/02-menu.html"]) assert.ok(names.includes(n), `${n} in ${names.join(", ")}`);
+  // A folder for each tab, and in it one for each section.
+  for (const n of ["website/tokens.css", "website/index.html", "website/README.md", "website/01-foundations/01-foundations/01-colours.html", "website/02-pages/01-pages/01-home.html", "website/02-pages/02-shop/02-menu.html"]) assert.ok(names.includes(n), `${n} in ${names.join(", ")}`);
   assert.ok(names.some((n) => /^website\/fonts\/.+\.woff2$/.test(n)), "with the brand's fonts");
 });
 
 test("everything downloads together: the pictures, the code, its fonts and images, and a style guide of what it is drawn with", async () => {
-  await page.goto(`${studio.url}/projects/${projectId}/designs/${designId}`);
+  await openSheet();
   await page.getByRole("button", { name: "Download" }).click();
   const [download] = await Promise.all([page.waitForEvent("download", { timeout: 120000 }), page.getByRole("menuitem", { name: /^Everything/ }).click()]);
   assert.equal(download.suggestedFilename(), "website.zip");
   const file = join(mkdtempSync(join(tmpdir(), "knitted-design-all-")), "w.zip");
   await download.saveAs(file);
   const names = execFileSync("unzip", ["-Z1", file], { encoding: "utf8" }).trim().split("\n");
-  for (const n of ["website/sheet.png", "website/style-guide.html", "website/style-guide.png", "website/tokens.css", "website/tokens.json", "website/index.html", "website/README.md", "website/03-pages/01-home.html"]) assert.ok(names.includes(n), `${n} in ${names.join(", ")}`);
+  // A picture of each tab.
+  for (const n of ["website/tabs/01-foundations.png", "website/tabs/02-pages.png", "website/style-guide.html", "website/style-guide.png", "website/tokens.css", "website/tokens.json", "website/index.html", "website/README.md", "website/02-pages/01-pages/01-home.html"]) assert.ok(names.includes(n), `${n} in ${names.join(", ")}`);
+  assert.ok(!names.includes("website/sheet.png"), "a tab at a time, not all of them in one");
   assert.ok(names.some((n) => /^website\/sections\/\d\d-.+\.png$/.test(n)), "each section as a picture");
   assert.ok(names.some((n) => /^website\/fonts\/.+\.woff2$/.test(n)), "with the brand's fonts");
   assert.ok(!names.some((n) => n.includes(".render.")), "and not the page it was drawn from");
@@ -273,12 +291,12 @@ test("everything downloads together: the pictures, the code, its fonts and image
   const tokens = JSON.parse(execFileSync("unzip", ["-p", file, "website/tokens.json"], { encoding: "utf8" }));
   assert.match(tokens.colors["color-primary"], /^#[0-9a-f]{6}$/);
   assert.ok(tokens.fonts["font-display"]);
-  const sheet = await sharp(execFileSync("unzip", ["-p", file, "website/sheet.png"], { maxBuffer: 1 << 28 })).metadata();
-  assert.ok(sheet.width > 1440, `the whole sheet, ${sheet.width} wide`);
+  const sheet = await sharp(execFileSync("unzip", ["-p", file, "website/tabs/02-pages.png"], { maxBuffer: 1 << 28 })).metadata();
+  assert.ok(sheet.width > 1440, `the whole tab, ${sheet.width} wide`);
 });
 
 test("a section downloads on its own: everything in it with a style guide, or its code", async () => {
-  await page.goto(`${studio.url}/projects/${projectId}/designs/${designId}`);
+  await openSheet("Pages");
   const grab = async (item) => {
     await page.getByRole("button", { name: "Actions for Pages", exact: true }).click();
     const [download] = await Promise.all([page.waitForEvent("download", { timeout: 120000 }), page.getByRole("menuitem", { name: item }).click()]);
@@ -301,7 +319,7 @@ test("a section downloads on its own: everything in it with a style guide, or it
 });
 
 test("a comment is pinned to a spot on a frame, shows on the board, and the sheet's card counts it", async () => {
-  await page.goto(`${studio.url}/projects/${projectId}/designs/${designId}`);
+  await openSheet("Pages");
   await page.getByRole("button", { name: "Comments", exact: true }).click();
   const panel = page.getByRole("complementary", { name: "Comments on the sheet" });
   await panel.getByText("None yet").waitFor();
@@ -342,7 +360,7 @@ test("the pane has a knit's tabs: a frame picked shows its comments first, a pin
   const frames = meta.sections.flatMap((x) => x.frames);
   const home = frames.find((f) => f.name === "Home"), menu = frames.find((f) => f.name === "Menu");
   assert.equal((await j("POST", "/api/comments", { designId, frameId: menu.id, x: 0.5, y: 0.5, text: "The menu needs prices" })).status, 201);
-  await page.goto(`${studio.url}/projects/${projectId}/designs/${designId}`);
+  await openSheet("Pages");
   const hit = page.getByRole("button", { name: /^Home, / }).first();
   await hit.click();
   const pane = page.getByRole("complementary", { name: "Frame: Home" });
@@ -407,7 +425,7 @@ test("the pane has a knit's tabs: a frame picked shows its comments first, a pin
 });
 
 test("the comments hide and show on the board, by the eye on the bar or Shift+C, and stay so on the next visit; the bar switches Day and Night", async () => {
-  await page.goto(`${studio.url}/projects/${projectId}/designs/${designId}`);
+  await openSheet("Pages");
   const pins = page.locator(".design-board .pin");
   await pins.first().waitFor();
   assert.equal(await pins.count(), 3);
@@ -437,7 +455,8 @@ test("the comments hide and show on the board, by the eye on the bar or Shift+C,
   assert.equal(await reply.inputValue(), "C");
   assert.equal(await pins.count(), 1, "typed, not shown");
   await reply.fill("");
-  await page.locator(".design-view").click({ position: { x: 6, y: 6 } });
+  const empty = await emptySpot();
+  await page.mouse.click(empty.x, empty.y);
   await page.keyboard.press("Shift+C");
   await page.getByRole("button", { name: "Hide comments on the board" }).waitFor();
   assert.equal(await pins.count(), 3);
@@ -466,7 +485,7 @@ test("a pattern and a Yarn picture go on the sheet as themselves: drawn live, ch
   const added = await call("import_yarn_file", { projectId, path: join(dir, "Red wall.png") });
   const redId = JSON.parse(added.content[0].text).id;
 
-  await page.goto(`${studio.url}/projects/${projectId}/designs/${designId}`);
+  await openSheet("Pages");
   // From a section's menu: a pattern, picked by its picture and name.
   await page.getByRole("button", { name: "Add to Shop" }).click();
   await page.getByRole("menuitem", { name: /^A pattern/ }).click();
@@ -554,7 +573,7 @@ test("a pattern and a Yarn picture go on the sheet as themselves: drawn live, ch
 test("a sheet is deleted from the list, and Undo brings it back", async () => {
   await page.goto(`${studio.url}/projects/${projectId}/designs`);
   // The pattern and the picture from Yarn are counted as what they are.
-  await page.getByText(/4 sections, 10 frames, 2 pieces/).waitFor();
+  await page.getByText(/2 tabs, 4 sections, 10 frames, 2 pieces/).waitFor();
   await page.getByRole("button", { name: "Actions for Website" }).click();
   await page.getByRole("menuitem", { name: "Delete" }).click();
   await page.getByText("No designs yet").waitFor();
@@ -569,7 +588,7 @@ for (const theme of ["day", "night"]) {
     await page.getByRole("link", { name: "Open Website" }).waitFor();
     await page.waitForTimeout(300);
     assert.deepEqual(await axeProblems(page), []);
-    await page.goto(`${studio.url}/projects/${projectId}/designs/${designId}`);
+    await openSheet("Pages");
     await page.evaluate((t) => document.documentElement.setAttribute("data-theme", t), theme);
     await page.getByRole("button", { name: "Home, Desktop 1440" }).click();
     await page.getByRole("complementary", { name: "Frame: Home" }).waitFor();

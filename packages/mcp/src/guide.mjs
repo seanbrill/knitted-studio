@@ -167,9 +167,14 @@ A design sheet is a whole site's UI on one board, like a Figma file: labelled se
 Before designing:
 1. get_brief for what the business does, offers and says, and get_brand_guidelines for its voice. Every word on a page is the business's own, from the brief: never "Lorem ipsum", never a feature it does not have.
 2. list_yarn for its pictures: the logo, products, the team, the place. A design with the real photos is the design; grey boxes are a sketch. Find more with search_stock, or make them (get_guide making), only when asked.
-3. list_designs: change the sheet the person means. A new one: create_design with start "brand", which already has Foundations (colours, type, buttons and fields), Components (header and footer) and Pages (a home page on a computer and a phone), all in the brand. view_design to see where you start.
+3. list_designs: change the sheet the person means. A new one: create_design with start "brand", which already has two tabs: Foundations, with the sections Foundations (colours, type, buttons and fields) and Components (header and footer), and Pages (a home page on a computer and a phone, marked Draft), all in the brand. view_design to see where you start.
 
 Sections: Foundations for the brand's colours, type and controls; Components for what pages share; then Pages, or a section per part of the site ("Home", "Shop", "Checkout") when there are many pages. Name frames for what they are: "Home", "Home, mobile", "Pricing card".
+
+Tabs and labels:
+- A sheet has tabs, like pages in a Figma file, each its own board of sections. Give each part of a big site its own tab (addTab, then addSection with tab, or moveSection with tab), and keep Foundations on its own. view_design shows one tab at a time (tab names it); get_design lists them all.
+- Labels are words on the board for the person: a Title over each area, a Note or Callout beside a frame to say what to look at, and a Status on each page (Draft, In review, Approved). addLabel {text, style, frame or section}: a label on a frame or section moves with it. Keep each page's Status true as you work: updateLabel with its status. Status shows as a chip by the frame's name.
+- The sheet's label styles are in get_design. A style change (updateLabelStyle) restyles every label in it.
 
 Writing a frame (set_design_frame):
 - html is only what goes inside <body>, and the styles go in css. Sent a whole page (<!doctype>, <head>, <style>), knitted keeps the body, moves each <style> into css, leaves out <meta>, <title> and <link>, and says so: send it split next time.

@@ -57,6 +57,10 @@ export const GROUPS: Group[] = [
   ] },
   { name: "A design sheet", rows: [
     { what: "Hide or show the comments on the board", keys: [["shift", "C"]] },
+    { what: "Place a label, stop placing", keys: [["L"], ["Esc"]] },
+    { what: "Change a label's words", keys: [["Enter"]], or: "or double-click it" },
+    { what: "The next tab, the one before", keys: [["Ctrl", "Page Down"], ["Ctrl", "Page Up"]] },
+    { what: "Rename a tab", keys: [["F2"]], or: "or double-click it" },
   ] },
 ];
 

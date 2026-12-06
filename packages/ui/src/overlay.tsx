@@ -6,7 +6,7 @@ import * as M from "@radix-ui/react-dropdown-menu";
 import * as C from "@radix-ui/react-context-menu";
 import * as T from "@radix-ui/react-tooltip";
 import * as P from "@radix-ui/react-popover";
-import { Check, X } from "lucide-react";
+import { Check, ChevronRight, X } from "lucide-react";
 import { Button } from "./button.tsx";
 import { cx } from "./cx.ts";
 
@@ -180,20 +180,39 @@ export function Drawer({ open, onOpenChange, title, children }: { open: boolean;
 
 // ── Menus ──────────────────────────────────────────────────────────────────
 export interface MenuEntry {
-  label: string; onSelect: () => void; icon?: React.ReactNode; danger?: boolean; disabled?: boolean; shortcut?: string;
+  label: string; onSelect?: () => void; icon?: React.ReactNode; danger?: boolean; disabled?: boolean; shortcut?: string;
   /** A quiet line under the label: what it does to what is inside, or why it cannot be done now. */
   hint?: string;
   /** For a menu that picks one: a tick on the one picked, and room for it on the rest. */
   checked?: boolean;
   /** A quiet word at the end, like "newest first". */
   aside?: string;
+  /** A menu of its own, opened from this entry: to the right, or with the right arrow key. */
+  items?: MenuItems;
 }
 export type MenuItems = (MenuEntry | "separator")[];
 
-function renderItems(items: MenuItems, Item: typeof M.Item, Sep: typeof M.Separator) {
+/** The parts a menu is drawn with: a dropdown's or a right-click menu's. */
+interface MenuKit { Item: typeof M.Item; Sep: typeof M.Separator; Sub: typeof M.Sub; SubTrigger: typeof M.SubTrigger; SubContent: typeof M.SubContent; Portal: typeof M.Portal }
+const DROPDOWN: MenuKit = { Item: M.Item, Sep: M.Separator, Sub: M.Sub, SubTrigger: M.SubTrigger, SubContent: M.SubContent, Portal: M.Portal };
+const RIGHT_CLICK = { Item: C.Item, Sep: C.Separator, Sub: C.Sub, SubTrigger: C.SubTrigger, SubContent: C.SubContent, Portal: C.Portal } as unknown as MenuKit;
+
+function renderItems(items: MenuItems, kit: MenuKit): React.ReactNode {
+  const { Item, Sep, Sub, SubTrigger, SubContent, Portal } = kit;
   return items.map((it, i) =>
     it === "separator" ? (
       <Sep key={`s${i}`} className="menu-sep" />
+    ) : it.items ? (
+      <Sub key={it.label}>
+        <SubTrigger className={cx("menu-item", "menu-sub-trigger", it.hint && "menu-item-hinted")} disabled={it.disabled}>
+          {it.icon}
+          <span className="menu-text">{it.label}{it.hint && <span className="menu-hint">{it.hint}</span>}</span>
+          <ChevronRight size={14} className="menu-aside" aria-hidden />
+        </SubTrigger>
+        <Portal>
+          <SubContent className="menu" sideOffset={4} alignOffset={-4}>{renderItems(it.items, kit)}</SubContent>
+        </Portal>
+      </Sub>
     ) : (
       <Item key={it.label} className={cx("menu-item", it.danger && "danger", it.hint && "menu-item-hinted")} disabled={it.disabled} onSelect={it.onSelect}
         {...(it.checked !== undefined ? { role: "menuitemradio", "aria-checked": it.checked } : {})}>
@@ -211,7 +230,7 @@ export function Menu({ trigger, items, align = "end", label }: { trigger: React.
     <M.Root>
       <M.Trigger asChild>{trigger}</M.Trigger>
       <M.Portal>
-        <M.Content className="menu" align={align} sideOffset={6} aria-label={label}>{label && <M.Label className="select-label">{label}</M.Label>}{renderItems(items, M.Item, M.Separator)}</M.Content>
+        <M.Content className="menu" align={align} sideOffset={6} aria-label={label}>{label && <M.Label className="select-label">{label}</M.Label>}{renderItems(items, DROPDOWN)}</M.Content>
       </M.Portal>
     </M.Root>
   );
@@ -223,7 +242,7 @@ export function ContextMenu({ items, children }: { items: MenuItems; children: R
       <C.Trigger asChild>{children}</C.Trigger>
       <C.Portal>
         <C.Content className="menu">
-          {renderItems(items, C.Item as unknown as typeof M.Item, C.Separator as unknown as typeof M.Separator)}
+          {renderItems(items, RIGHT_CLICK)}
         </C.Content>
       </C.Portal>
     </C.Root>

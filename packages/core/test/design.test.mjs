@@ -211,7 +211,7 @@ test("sections are placed, wrapped and put back in the column; a sheet takes as 
   assert.deepEqual([placed.sections[0].x, placed.sections[0].y, placed.sections[0].width], [120, -80, 3000]);
   assert.deepEqual([placed.sections[1].x, placed.sections[1].y, placed.sections[1].width], [2000, 0, 1200]);
   const back = applyDesignOps(placed, [{ op: "placeSection", section: "s1", x: null, y: null }, { op: "updateSection", section: "s1", width: null }], "human");
-  assert.deepEqual(Object.keys(back.sections[0]).sort(), ["frames", "id", "name"]);
+  assert.deepEqual(Object.keys(back.sections[0]).sort(), ["frames", "id", "name", "tab"]);
   assert.throws(() => applyDesignOps(base, [{ op: "placeSection", section: "s1", x: "left", y: 0 }], "human"), /x on the board/);
   assert.throws(() => applyDesignOps(base, [{ op: "placeSection", section: "s1", x: 0, y: 5e7 }], "human"), /y on the board/);
   assert.throws(() => applyDesignOps(base, [{ op: "updateSection", section: "s1", width: 100 }], "human"), /400 to 100,000/);
@@ -243,13 +243,17 @@ test("Undo keeps each frame's code once, not a copy of the sheet a change, and b
 test("versions kept as whole copies are kept the lighter way when the library opens, and still undo", () => {
   const d = createDesign(store, p.id, { name: "Old versions" });
   const first = getDesign(store, d.id);
-  // As 0.1.48 kept them: the whole sheet, code and all.
-  store.db.prepare("insert into design_versions (design_id, version, name, data, actor, at) values (?, ?, ?, ?, ?, ?)").run(d.id, 1, first.name, JSON.stringify({ sections: first.sections }), "human", NOW);
+  // As 0.1.48 kept them: the whole sheet, code and all, and no tabs.
+  const old = first.sections.map(({ tab: _, ...s }) => s);
+  store.db.prepare("insert into design_versions (design_id, version, name, data, actor, at) values (?, ?, ?, ?, ?, ?)").run(d.id, 1, first.name, JSON.stringify({ sections: old }), "human", NOW);
   store.db.prepare("update designs set version = 2, data = ? where id = ?").run(JSON.stringify({ sections: [{ id: "s1", name: "Gone", frames: [] }] }), d.id);
   assert.ok(compactDesignVersions(store) >= 1);
   assert.match(store.db.prepare("select data from design_versions where design_id = ?").get(d.id).data, /^\{"refs":1,/);
   assert.equal(compactDesignVersions(store), 0, "once");
-  assert.deepEqual(undoDesign(store, d.id).sections, first.sections);
+  // Kept before tabs, it comes back as it was then: one tab.
+  const back = undoDesign(store, d.id);
+  assert.deepEqual(back.sections, old.map((s) => ({ ...s, tab: "t1" })));
+  assert.deepEqual(back.tabs, [{ id: "t1", name: "Sheet 1" }]);
 });
 
 test("the board's sheet has no code: each frame's names it, and how tall it was drawn while that is still so", () => {

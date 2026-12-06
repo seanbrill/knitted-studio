@@ -809,7 +809,7 @@ test("design sheets: the model starts one from the brand, designs a frame and se
 
   const r = await t.set_design_frame.handler({ designId: d.id, section: "Pricing", name: "Pricing", device: "mobile", html: '<h1>Plans</h1><img src="yarn:logo">', css: "h1{color:var(--color-primary)}" }, { store, engine });
   assert.equal(r.mime, "image/png");
-  assert.match(r.caption, /^Added Pricing \(f9\) in Pricing \(s4\), Mobile 390\. There was no section "Pricing", so it is a new one\. If you meant another, .*removeSection s4\. A picture has no alt text/);
+  assert.match(r.caption, /^Added Pricing \(f9\) in Pricing \(s4\), Mobile 390\. There was no section "Pricing", so it is a new one, on the tab Pages\. If you meant another, .*removeSection s4\. A picture has no alt text/);
   assert.match(r.caption, /This is f9 as saved, at version \d+ of the sheet, drawn\./, "it names the frame and the version it drew");
   assert.deepEqual(drawn.at(-1), { id: d.id, frameId: "f9" });
   await assert.rejects(t.set_design_frame.handler({ designId: d.id, section: "s9", name: "X", html: "" }, { store, engine }), /no section "s9"/);
@@ -828,9 +828,9 @@ test("design sheets: the model starts one from the brand, designs a frame and se
   assert.match(small.caption, /drawn small\./);
   assert.equal(drawn.length, n + 1);
 
-  const a = await tools.arrange_design({ designId: d.id, changes: [{ op: "moveSection", section: "Pricing", to: 2 }, { op: "duplicateFrame", frameId: "f9", name: "Pricing, annual" }] });
-  // What it did, not the whole sheet: the section it moved and copied in, where it is now.
-  assert.deepEqual(a.sections, [{ id: "s4", name: "Pricing", index: 2, frames: 2 }]);
+  const a = await tools.arrange_design({ designId: d.id, changes: [{ op: "moveSection", section: "Pricing", to: 0 }, { op: "duplicateFrame", frameId: "f9", name: "Pricing, annual" }] });
+  // What it did, not the whole sheet: the section it moved and copied in, where it is now on its tab.
+  assert.deepEqual(a.sections, [{ id: "s4", name: "Pricing", tab: "Pages", index: 0, frames: 2 }]);
   assert.deepEqual(a.made.frames, ["f10"]);
   assert.equal(a.total.sections, 4);
   assert.deepEqual((await tools.get_design({ designId: d.id })).sections.map((s) => s.name), ["Foundations", "Components", "Pricing", "Pages"]);
@@ -843,6 +843,40 @@ test("design sheets: the model starts one from the brand, designs a frame and se
   assert.ok(["list_designs", "get_design", "view_design"].every((n) => READ_ONLY.has(n)) && !READ_ONLY.has("set_design_frame"));
   const { pathFor } = await import("../apps/studio/lib/agent.ts");
   assert.equal(pathFor(lastCall()), `/projects/${project.id}/designs/${d.id}`);
+});
+
+test("tabs and labels: a model adds a tab, moves a section to it, labels a page and keeps its status, and looks at one tab", async () => {
+  const drawn = [];
+  const engine = { renderDesign: async (_s, id, { checks: _c, ...o }) => { drawn.push({ id, ...o }); return Buffer.from("png"); }, forModel: async (b) => b };
+  const t = toolByName();
+  const d = await tools.create_design({ projectId: project.id, name: "Tabbed" });
+  assert.deepEqual(d.tabs.map((x) => [x.name, x.sections, x.frames]), [["Foundations", 2, 6], ["Pages", 1, 2]]);
+  assert.deepEqual(d.sections.map((x) => [x.name, x.tab]), [["Foundations", "Foundations"], ["Components", "Foundations"], ["Pages", "Pages"]]);
+  assert.deepEqual(d.sections[2].frames.map((f) => f.status), ["Draft", "Draft"], "a page's status is said on it");
+  assert.match(d.labelStyles, /Status \(status: Draft, In review, Approved\)/);
+
+  const a = await tools.arrange_design({ designId: d.id, changes: [
+    { op: "addTab", name: "Shop" },
+    { op: "addSection", name: "Checkout", tab: "Shop" },
+    { op: "moveSection", section: "Components", tab: "Shop" },
+    { op: "addLabel", text: "Shop", style: "Title", section: "Checkout" },
+    { op: "updateLabel", label: "l2", status: "In review" },
+  ] });
+  assert.equal(a.tabs, "Foundations (t1), Pages (t2), Shop (t3)");
+  assert.deepEqual(a.made.tabs, ["t3"]);
+  assert.equal(a.made.labels.length, 1);
+  assert.deepEqual(a.sections.map((x) => [x.name, x.tab, x.index]), [["Checkout", "Shop", 0], ["Components", "Shop", 1]], "a section moved to a tab goes last on it");
+  const shop = await tools.get_design({ designId: d.id, tab: "Shop" });
+  assert.deepEqual([shop.tab.name, shop.sections.map((x) => x.name)], ["Shop", ["Checkout", "Components"]]);
+  assert.deepEqual(shop.labels.map((l) => [l.style, l.text, l.on]), [["Title", "Shop", "s4"]]);
+  assert.equal((await tools.get_design({ designId: d.id, frameId: "f7" })).frame.status, "In review");
+  await assert.rejects(tools.arrange_design({ designId: d.id, changes: [{ op: "addLabel", text: "x", section: "Nowhere" }] }), /no section "Nowhere"\. The sections are on Foundations: Foundations \(s1\); on Pages: Pages \(s3\); on Shop: Checkout \(s4\), Components \(s2\)\./);
+  await assert.rejects(tools.arrange_design({ designId: d.id, changes: [{ op: "removeLabelStyle", labelStyle: "Status" }] }), /four styles every sheet has/);
+
+  const v = await t.view_design.handler({ designId: d.id, tab: "Shop" }, { store, engine });
+  assert.match(v.caption, /^This is Tabbed, the tab Shop: Checkout \(empty\); Components \(Header, Header, mobile, Footer\)\. Its other tabs: Foundations \(3 frames\), Pages \(2 frames\)/);
+  assert.equal(drawn.at(-1).tab, "t3");
+  await assert.rejects(t.view_design.handler({ designId: d.id, tab: "Blog" }, { store, engine }), /There is no tab "Blog"\. The tabs are Foundations \(t1\), Pages \(t2\), Shop \(t3\)/);
 });
 
 test("a model that reads only words is told in words what is off in a frame, and fixes it from that", async () => {
@@ -882,8 +916,12 @@ test("a model that reads only words is told in words what is off in a frame, and
   const v = await t.view_design.handler({ designId: d.id, frameId: "f7" }, { store, engine });
   assert.match(v.caption, /Checked in words: f7 "Home", 1440 wide, 900 tall: reaching past its right edge \(1440\): p\.wide to 1800; no CSS rule names hero-section; its CSS is still the starter's\./);
   measure = {};
+  const pages = await t.view_design.handler({ designId: d.id, tab: "Pages" }, { store, engine });
+  assert.match(pages.caption, /^This is Text only, the tab Pages: Pages \(Home, Home, mobile\)\. Its other tabs: Foundations \(6 frames\)/);
+  assert.match(pages.caption, /f7 "Home": no CSS rule names hero-section; its CSS is still the starter's\./);
+  // Left out, the tab is the first, and only its frames are checked.
   const sheet = await t.view_design.handler({ designId: d.id }, { store, engine });
-  assert.match(sheet.caption, /f7 "Home": no CSS rule names hero-section; its CSS is still the starter's\./);
+  assert.doesNotMatch(sheet.caption, /f7 "Home"/);
   assert.match(sheet.caption, /f2 "Type": its code is still the starter's\./);
   assert.doesNotMatch(sheet.caption, /f1 "Colours"/, "a frame with nothing to fix is counted, not listed");
 });
@@ -1001,7 +1039,7 @@ test("a big sheet: frames added many at a time without a drawing each, read a pa
   // A big sheet's view names its sections with how many frames each, not every frame.
   const v = await t.view_design.handler({ designId: site.id }, { store, engine });
   assert.match(v.caption, /^This is New site: Shop \(s\d+, 45\); Pages \(s1, 0\); Shop, again \(s\d+, 45\), at version \d+\. Checked in words: All 90 frames: nothing found wrong in the code \(the drawing was not measured\)\. Next: set_design_frame \{[^}]*\} to change a frame; /);
-  assert.deepEqual(drawn.at(-1), { id: site.id, model: true, sectionId: undefined, frameId: undefined });
+  assert.deepEqual(drawn.at(-1), { id: site.id, model: true, sectionId: undefined, frameId: undefined, tab: "t1" });
 });
 
 test("a model reads the person's comments, looks at the spot each is pinned to, and answers them", async () => {

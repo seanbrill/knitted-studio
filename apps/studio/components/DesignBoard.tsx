@@ -15,9 +15,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import { api, ApiError, subscribeChanges, yarnFileUrl, yarnPictureUrl, yarnThumbUrl } from "@knitted/core/client";
-import { DESIGN_DEVICES, BOARD, PIECE_NAMES, SIZES, deviceOf, dropIndex, frameRev, frameSize, guessHeight, layoutDesign, lintDesignCode, snapToGrid, stillMs, type BoardLayout, type DesignDevice, type DesignFrame, type DesignMeta, type DesignOp, type FrameCode, type FrameMeta, type LaidFrame, type LaidSection, type Part, type Pattern, type PieceKind, type PieceNow, type SectionMeta, type Swatch, type Yarn } from "@knitted/core";
+import { DESIGN_DEVICES, BOARD, PIECE_NAMES, SIZES, deviceOf, dropIndex, frameRev, frameSize, guessHeight, labelSize, layoutDesign, layoutLabels, lintDesignCode, sectionsOn, snapToGrid, stillMs, styleOf, withLabels, type BoardLayout, type DesignLabel, type TabColor, type DesignDevice, type DesignFrame, type DesignMeta, type DesignOp, type FrameCode, type FrameMeta, type LaidFrame, type LaidSection, type Part, type Pattern, type PieceKind, type PieceNow, type SectionMeta, type Swatch, type Yarn } from "@knitted/core";
 import { pageFor } from "@knitted/render/pure";
-import { Button, ConfirmDialog, Dialog, Field, IconButton, Input, Menu, SegmentedControl, Select, TabPanel, Tabs, Textarea, Tip, icons, useTheme, useToast } from "@knitted/ui";
+import { Button, ConfirmDialog, Dialog, Field, IconButton, Input, Menu, SegmentedControl, Select, TabPanel, Tabs, Textarea, Tip, icons, useTheme, useToast, type MenuItems } from "@knitted/ui";
 import { useLive } from "@/lib/hooks";
 import { brandKey, frameDoc, frameHeight, framePicUrl, hashOf } from "@/lib/design";
 import { AskModelButton, AskModelDialog, aboutDesign, aboutPart, aboutPattern, aboutYarn, type About } from "./AskModel";
@@ -34,8 +34,10 @@ import { keyText } from "./Shortcuts";
 import { CommentThreads, PinCatch, Pins, shownThreads, useCommentState, useComments, type CommentsOn } from "./Comments";
 import type { CommentThread } from "@knitted/core";
 import { stepZoom, typingIn, useSpaceHeld, wheelZoom, zoomKey } from "@/lib/zoom";
+import { SheetTabs, type TabFacts, type TabModel } from "./SheetTabs";
+import { Chips, KIND_NAMES, LabelArrows, LabelPane, LabelView, chipsOf, type Chip, type LabelAct } from "./DesignLabels";
 
-const { ArrowLeft, ArrowUp, ArrowDown, ChevronRight, Copy, Download, ExternalLink, Eye, EyeOff, FileCode, Image, Layers, LayoutGrid, Maximize2, MessageSquare, Moon, MoreHorizontal, Package, Pencil, Plus, Shapes, Sparkles, Sun, Trash2, Undo2, X, AlertTriangle } = icons;
+const { ArrowLeft, ArrowUp, ArrowDown, ChevronRight, Copy, Download, ExternalLink, Eye, EyeOff, FileCode, FolderInput, Image, Layers, LayoutGrid, Maximize2, MessageSquare, Moon, MoreHorizontal, Package, Pencil, Plus, Shapes, Sparkles, StickyNote, Sun, Trash2, Undo2, X, AlertTriangle } = icons;
 const ZOOM_MIN = 0.02;
 const ZOOM_MAX = 4;
 // Round a frame zoomed to: room to see it is the whole frame, and its label.
@@ -44,7 +46,7 @@ const FRAME_ROOM = 48;
 const EDGE = 40;
 const EDGE_TOP = 64;
 // Somewhere on the board that is not a frame or a control: a drag there moves the board.
-const NOT_EMPTY = ".design-frame-box, .design-acts, button, a, input, textarea, select, [role=menu]";
+const NOT_EMPTY = ".design-frame-box, .design-acts, .design-label, .design-chip, button, a, input, textarea, select, [role=menu]";
 // What is drawn live: a frame at least this wide on screen, while pictures can be had, and no
 // more than so many at once. Without pictures (no browser to draw them), more are live, and the
 // rest are outlines.
@@ -159,11 +161,31 @@ type Moving = (
   | { kind: "section"; id: string; x: number; y: number; pin: Record<string, { x: number; y: number }> }
   | { kind: "wrap"; id: string; width: number | null }
   | { kind: "frame"; id: string; x: number; y: number; w: number; h: number; to: { section: string; at: number; py: number } | null }
+  | { kind: "label"; id: string; x: number; y: number; onto: Onto | null }
 ) & {
   /** The board's box when the move began: it is drawn no smaller until the move ends. */
   keep: Rect;
 };
 type SectionMove = Extract<Moving, { kind: "section" }>;
+/** A frame or a section a label is dropped on or placed in: it attaches there. */
+interface Onto { frame?: string; section?: string; box: Rect }
+
+// ── where the view was on each tab ──
+// Kept on this computer, a tab at a time: going back to a tab goes back to where it was and how
+// close. A tab never seen opens fitted to what is on it.
+interface Cam { z: number | "fit"; x: number; y: number }
+const camKey = (design: string, tab: string) => `knitted.design.cam.${design}.${tab}`;
+function readCam(design: string, tab: string): Cam | null {
+  try {
+    const v = JSON.parse(localStorage.getItem(camKey(design, tab)) ?? "null") as Cam | null;
+    return v && (v.z === "fit" || (typeof v.z === "number" && v.z > 0)) && Number.isFinite(v.x) && Number.isFinite(v.y) ? v : null;
+  } catch { return null; }
+}
+function keepCam(design: string, tab: string, c: Cam) { try { localStorage.setItem(camKey(design, tab), JSON.stringify(c)); } catch { /* kept for this visit only */ } }
+/** The tab a link names, by id or name; the first when it names none. */
+const tabNamed = (tabs: { id: string; name: string }[], ref?: string | null) => (ref ? tabs.find((t) => t.id === ref) ?? tabs.find((t) => t.name.toLowerCase() === ref.toLowerCase()) : undefined)?.id ?? tabs[0].id;
+/** A name no tab has yet: Tab 3, Tab 4... */
+const newTabName = (tabs: { name: string }[]) => { let n = tabs.length + 1; while (tabs.some((t) => t.name.toLowerCase() === `tab ${n}`)) n++; return `Tab ${n}`; };
 
 /** The sections with what is being moved or wrapped where it would go. */
 function shaped(sections: SectionMeta[], shape: Moving | null): SectionMeta[] {
@@ -280,11 +302,29 @@ function pickModes(lay: BoardLayout, view: Rect, z: number, selected: string | n
   return out;
 }
 
-export function DesignBoard({ projectId, initial, swatch }: { projectId: string; initial: DesignMeta; swatch: Swatch }) {
+export function DesignBoard({ projectId, initial, swatch, initialTab }: { projectId: string; initial: DesignMeta; swatch: Swatch; initialTab?: string }) {
   const toast = useToast();
   const { design, put } = useSheet(initial);
   const { data: project } = useLive(() => api.projects.get(projectId), [projectId]);
   const [selected, setSelected] = useState<string | null>(null);
+
+  // ── the tab open: a board of its own, with its own sections, labels, place and zoom ──
+  const tabs = design.tabs;
+  const [tabId, setTabId] = useState(() => tabNamed(initial.tabs, initialTab));
+  const tab = tabs.find((t) => t.id === tabId) ?? tabs[0];
+  const tabSections = useMemo(() => sectionsOn(design.sections, tab.id), [design.sections, tab.id]);
+  const tabLabels = useMemo(() => design.labels.filter((l) => l.tab === tab.id), [design.labels, tab.id]);
+  const labelById = useMemo(() => new Map(design.labels.map((l) => [l.id, l] as const)), [design.labels]);
+  const frameTab = useMemo(() => new Map(design.sections.flatMap((s) => s.frames.map((f) => [f.id, s.tab!] as const))), [design.sections]);
+  // ── labels: the one picked, the one whose words are being written, and placing a new one ──
+  const [selectedLabel, setSelectedLabel] = useState<string | null>(null);
+  const [editing, setEditing] = useState<string | null>(null);
+  /** Placing a label: the next click on the board puts one there, in this style. */
+  const [placing, setPlacing] = useState<string | null>(null);
+  const [placeStyle, setPlaceStyle] = useState("note");
+  const [labelDims, setLabelDims] = useState<Record<string, { w: number; h: number }>>({});
+  const [stylesOpen, setStylesOpen] = useState(false);
+  const pickedLabel = selectedLabel ? labelById.get(selectedLabel) ?? null : null;
   const [zoom, setZoom] = useState<number | "fit">("fit");
   const [viewW, setViewW] = useState(0);
   const [viewH, setViewH] = useState(0);
@@ -309,6 +349,19 @@ export function DesignBoard({ projectId, initial, swatch }: { projectId: string;
   const view = useRef<HTMLDivElement>(null);
   const wrap = useRef<HTMLDivElement>(null);
   const boardEl = useRef<HTMLDivElement>(null);
+
+  /** Changes to the sheet, saved as one version: `said`, when given, is said with a way to undo it. */
+  const change = useCallback(async (ops: DesignOp[], said?: string) => {
+    setSaving("saving");
+    try {
+      const r = await api.designs.change(design.id, ops);
+      put(r);
+      setSaving("idle");
+      if (said) toast(said, { label: "Undo", onClick: () => void api.designs.undo(design.id).then(put) });
+      return r;
+    } catch (e) { setSaving("error"); toast.problem((e as Error).message); return null; }
+  }, [design.id, put, toast]);
+
 
   // ── code, a frame at a time ──
   // The code here, for drawing; the ref holds the same for asking, outside drawing.
@@ -359,6 +412,26 @@ export function DesignBoard({ projectId, initial, swatch }: { projectId: string;
     return out;
   }, [marked, lastHere, followWho, agent, initial.id]);
   const leadFrame = leadOf(marks, followWho);
+  // The followed model's newest frame: on another tab, the board goes there with it.
+  const followTab = useMemo(() => {
+    if (!followWho) return null;
+    let best: { at: number; tab: string } | null = null;
+    for (const [id, m] of marks) { const t = m.by === followWho ? frameTab.get(id) : undefined; if (t && (!best || m.at > best.at)) best = { at: m.at, tab: t }; }
+    return best;
+  }, [marks, followWho, frameTab]);
+  // A model at work on a tab is a dot in its colour on that tab.
+  const tabModels = useMemo(() => {
+    const out = new Map<string, TabModel[]>();
+    for (const [id, m] of marks) {
+      const t = frameTab.get(id), list = t ? out.get(t) ?? [] : null;
+      if (t && list && !list.some((x) => x.by === m.by)) out.set(t, [...list, { by: m.by, who: m.who, color: m.color }]);
+    }
+    return out;
+  }, [marks, frameTab]);
+  const tabFacts = useMemo(() => new Map<string, TabFacts>(tabs.map((t) => {
+    const ss = sectionsOn(design.sections, t.id);
+    return [t.id, { sections: ss.length, frames: ss.reduce((n, s) => n + s.frames.length, 0), labels: design.labels.filter((l) => l.tab === t.id).length }];
+  })), [tabs, design.sections, design.labels]);
   const where = design.sections.map((section) => ({ section, frame: section.frames.find((x) => x.id === selected) })).find((w): w is { section: SectionMeta; frame: FrameMeta } => !!w.frame) ?? null;
   const selectedCode = where ? codeOf(where.frame.id) : undefined;
   const full: DesignFrame | null = where && selectedCode ? { ...where.frame, html: selectedCode.html, css: selectedCode.css } : null;
@@ -371,8 +444,8 @@ export function DesignBoard({ projectId, initial, swatch }: { projectId: string;
   const commentsOn: CommentsOn = { kind: "design", projectId, designId: design.id, name: design.name };
   const { threads, refresh: refreshComments } = useComments(commentsOn);
   const cs = useCommentState();
-  const [tab, setTab] = useState<"frame" | "comments">("frame");
-  const commenting = tab === "comments";
+  const [paneTab, setPaneTab] = useState<"frame" | "label" | "comments">("frame");
+  const commenting = paneTab === "comments";
   // The frame whose pane shows all of the sheet's comments, not only its own.
   const [wideFor, setWideFor] = useState<string | null>(null);
   const [askingFrame, setAskingFrame] = useState(false);
@@ -385,16 +458,16 @@ export function DesignBoard({ projectId, initial, swatch }: { projectId: string;
   const openComments = threads.filter((t) => !t.resolvedAt).length;
   /** The comments, shown or not. With none yet, shown is ready to place the first. */
   const comment = (on: boolean) => {
-    setTab(on ? "comments" : "frame");
+    setPaneTab(on ? "comments" : pickedLabel || stylesOpen ? "label" : "frame");
     if (on && !threads.length) { cs.setPicking(true); cs.setActive(null); }
     if (!on) { cs.setPicking(false); cs.setDraft(null); cs.setActive(null); }
   };
   /** Pin a comment: the next press on a frame places it. */
-  const pinOne = () => { setTab("comments"); cs.setDraft(null); cs.setActive(null); cs.setPicking(true); };
+  const pinOne = () => { setPaneTab("comments"); cs.setDraft(null); cs.setActive(null); cs.setPicking(true); };
   /** A pin pressed: its frame picked and its thread open. */
   const pickComment = (t: CommentThread) => {
-    if (t.frameId && metaOf.has(t.frameId)) setSelected(t.frameId);
-    setWideFor(null); setTab("comments"); cs.setPicking(false); cs.setDraft(null); cs.setActive(t.id);
+    if (t.frameId && metaOf.has(t.frameId)) { const on = frameTab.get(t.frameId); if (on && on !== tab.id) switchTab(on, t.frameId); else setSelected(t.frameId); setSelectedLabel(null); }
+    setWideFor(null); setPaneTab("comments"); cs.setPicking(false); cs.setDraft(null); cs.setActive(t.id);
   };
   const next = threads.length ? Math.max(...threads.map((t) => t.n)) + 1 : 1;
 
@@ -408,7 +481,7 @@ export function DesignBoard({ projectId, initial, swatch }: { projectId: string;
   const shown = useMemo(() => (shownPreview
     ? design.sections.map((s) => ({ ...s, frames: s.frames.map((f) => (f.id === shownPreview.id ? { ...f, name: shownPreview.draft.name, width: shownPreview.draft.width, height: shownPreview.draft.height ?? undefined } : f)) }))
     : design.sections), [design, shownPreview]);
-  const sections = useMemo(() => shaped(shown, shape), [shown, shape]);
+  const sections = useMemo(() => sectionsOn(shaped(shown, shape), tab.id), [shown, shape, tab.id]);
   const heightOf = useCallback((f: Pick<DesignFrame, "id" | "width" | "height">) => {
     const m = f as FrameMeta;
     const seen = heights[m.id];
@@ -417,13 +490,21 @@ export function DesignBoard({ projectId, initial, swatch }: { projectId: string;
   }, [heights, shownPreview, previewRev]);
   // A section being dragged floats where it is; the others make room once it is put down. While
   // something moves, the board only grows, so the point under the pointer stays under it.
+  const frameLay = useMemo(() => layoutDesign(sections, heightOf, { float: shape?.kind === "section" ? shape.id : undefined }), [sections, heightOf, shape]);
+  // Each label where it goes: from what it is on, at the size it was drawn (a guess until it is).
+  const laidLabels = useMemo(() => layoutLabels(tabLabels, design.labelStyles, frameLay,
+    (l, st) => labelDims[(l as DesignLabel).id] ?? labelSize(l, st)), [tabLabels, design.labelStyles, frameLay, labelDims]);
+  // A label being dragged is drawn where it would go.
+  const laid = useMemo(() => (moving?.kind === "label" ? laidLabels.map((x) => (x.id === moving.id ? { ...x, x: moving.x, y: moving.y } : x)) : laidLabels), [laidLabels, moving]);
+  const laidOf = useMemo(() => new Map(laid.map((x) => [x.id, x] as const)), [laid]);
+  const chips = useMemo(() => chipsOf(tabLabels, design.labelStyles), [tabLabels, design.labelStyles]);
   const lay = useMemo(() => {
-    const L = layoutDesign(sections, heightOf, { float: shape?.kind === "section" ? shape.id : undefined });
+    const L = withLabels(frameLay, laid);
     const k = moving?.keep;
-    if (!k || !L.sections.length) return L;
+    if (!k || (!L.sections.length && !laid.length)) return L;
     const x = Math.min(L.x, k.x), y = Math.min(L.y, k.y);
     return { ...L, x, y, w: Math.max(L.x + L.w, k.x + k.w) - x, h: Math.max(L.y + L.h, k.y + k.h) - y };
-  }, [sections, heightOf, shape, moving?.keep]);
+  }, [frameLay, laid, moving?.keep]);
   const boxOf = useMemo(() => new Map(lay.sections.flatMap((s) => s.frames.map((f) => [f.id, f] as const))), [lay]);
   // The layout as last drawn, for handlers that run while a drag goes on.
   const layRef = useRef(lay);
@@ -478,6 +559,19 @@ export function DesignBoard({ projectId, initial, swatch }: { projectId: string;
   const zNow = useRef(z);
   const ahead = useRef(false);
   const [ready, setReady] = useState(false);
+  // Where to put the view on arriving at a tab: where it was there, or (null) fitted. Undefined once placed.
+  const arriving = useRef<Cam | null | undefined>(undefined);
+  const tabRef = useRef(tab.id);
+  const zoomRef = useRef(zoom);
+  useLayoutEffect(() => { tabRef.current = tab.id; zoomRef.current = zoom; });
+  // The first tab's place, read once the page is in the window (the server has no record of it).
+  useLayoutEffect(() => {
+    const c = readCam(initial.id, tab.id);
+    arriving.current = c;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (c && c.z !== "fit") setZoom(clampZ(c.z));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   useLayoutEffect(() => {
     const v = view.current, w = wrap.current;
     if (!v || !w || !viewW) return;
@@ -485,9 +579,12 @@ export function DesignBoard({ projectId, initial, swatch }: { projectId: string;
     zNow.current = zz;
     w.style.width = `${lay.w * zz + 2 * mx}px`;
     w.style.height = `${lay.h * zz + 2 * my}px`;
-    const was = drawn.current;
-    if (!was) { v.scrollLeft = mx - EDGE; v.scrollTop = my - EDGE_TOP; }
-    else {
+    const was = drawn.current, cam = arriving.current;
+    if (!was || cam !== undefined) {
+      arriving.current = undefined;
+      if (cam) { v.scrollLeft = (cam.x - lay.x) * zz + mx; v.scrollTop = (cam.y - lay.y) * zz + my; }
+      else { v.scrollLeft = mx - EDGE; v.scrollTop = my - EDGE_TOP; }
+    } else {
       // The board moved under the view (its corner, the window's size, or the fit with it): what
       // was at the view's top left stays there; at the fit, the board's left edge stays at its edge.
       const bx = (v.scrollLeft - was.mx) / was.z + was.x, by = (v.scrollTop - was.my) / was.z + was.y;
@@ -500,7 +597,7 @@ export function DesignBoard({ projectId, initial, swatch }: { projectId: string;
     // eslint-disable-next-line react-hooks/set-state-in-effect
     if (!ready) setReady(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [z, lay.x, lay.y, lay.w, lay.h, mx, my, viewW]);
+  }, [z, lay.x, lay.y, lay.w, lay.h, mx, my, viewW, tab.id]);
 
   /** Draw the board at zoom zz with the board's a.bx, a.by at a.sx, a.sy, straight away. */
   const paint = (zz: number, a: Anchor) => {
@@ -596,12 +693,48 @@ export function DesignBoard({ projectId, initial, swatch }: { projectId: string;
     const v = view.current, d = drawn.current;
     if (!v || !d) return;
     const r = { x: (v.scrollLeft - d.mx) / d.z + d.x, y: (v.scrollTop - d.my) / d.z + d.y, w: v.clientWidth / d.z, h: v.clientHeight / d.z, z: d.z };
+    keepCam(initial.id, tabRef.current, { z: zoomRef.current === "fit" && !ahead.current ? "fit" : d.z, x: Math.round(r.x), y: Math.round(r.y) });
     setSeen((o) => (o && o.z === r.z && Math.abs(o.x - r.x) < 1 && Math.abs(o.y - r.y) < 1 && Math.abs(o.w - r.w) < 1 && Math.abs(o.h - r.h) < 1 ? o : r));
-  }, []);
+  }, [initial.id]);
   // Looked at a few times a second while the board moves, not at every step of a scroll or a pinch.
   const lookSoon = useCallback(() => { if (!settle.current) settle.current = setTimeout(() => { settle.current = undefined; look(); }, 100); }, [look]);
   useEffect(() => { if (ready) lookSoon(); }, [ready, z, lay, viewW, viewH, lookSoon]);
   useEffect(() => () => clearTimeout(settle.current), []);
+
+  /** Go to another tab: to where the view was there, or fitted to what is on it. `keep`: a frame there to keep picked. */
+  const switchTab = (id: string, keep?: string) => {
+    if (id === tab.id) { if (keep) setSelected(keep); return; }
+    stopGlide(); clearTimeout(settleTimer.current);
+    look();
+    ahead.current = false;
+    const c = readCam(design.id, id);
+    arriving.current = c;
+    setZoom(c ? (c.z === "fit" ? "fit" : clampZ(c.z)) : "fit");
+    setTabId(id);
+    setSelected(keep ?? null); setSelectedLabel(null); setEditing(null); setPlacing(null); setMoving(null);
+  };
+  // A frame to zoom to once its tab is drawn.
+  const goAfter = useRef<string | null>(null);
+  /** Go to a frame, on whichever tab it is. */
+  const goToFrame = (id: string) => {
+    const on = frameTab.get(id);
+    if (on && on !== tab.id) { goAfter.current = id; switchTab(on, id); } else zoomToFrame(id);
+  };
+  useEffect(() => {
+    const id = goAfter.current;
+    if (id && boxOf.has(id) && drawn.current) { goAfter.current = null; zoomToFrame(id); }
+  });
+  // Following a model that goes to another tab.
+  useEffect(() => {
+    if (followTab && followTab.tab !== tab.id) switchTab(followTab.tab);
+  }, [followTab?.at, followTab?.tab]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The address keeps the tab, so a link opens it. The first tab's is the sheet's own address, as a link without a tab opens it.
+  const firstTab = tabs[0].id;
+  useEffect(() => {
+    const u = new URL(window.location.href);
+    if (tab.id !== firstTab) u.searchParams.set("tab", tab.id); else u.searchParams.delete("tab");
+    if (u.href !== window.location.href) window.history.replaceState(window.history.state, "", u.href);
+  }, [tab.id, firstTab]);
 
   // ── where models are on the sheet ──
   // Each model's newest frames: those of its newest call here, all of them when it works on several at once.
@@ -701,11 +834,15 @@ export function DesignBoard({ projectId, initial, swatch }: { projectId: string;
   const quiet = useRef(false);
   const panFrom = (e: React.PointerEvent<HTMLDivElement>) => {
     e.preventDefault();
+    // Kept from moving the focus, the press still takes it out of a field: the board's keys are the board's again.
+    if (typingIn(document.activeElement)) (document.activeElement as HTMLElement).blur();
     e.currentTarget.setPointerCapture(e.pointerId);
     drag.current = { id: e.pointerId, x: e.clientX, y: e.clientY, left: e.currentTarget.scrollLeft, top: e.currentTarget.scrollTop, moved: false };
   };
   const panDownCapture = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.pointerType === "touch") return;
+    // Placing a label: the click places it, and nothing under it is dragged.
+    if (placing && e.button === 0) { e.stopPropagation(); return; }
     if (e.button === 1 || (e.button === 0 && handy)) { e.stopPropagation(); panFrom(e); }
   };
   const panDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -740,7 +877,7 @@ export function DesignBoard({ projectId, initial, swatch }: { projectId: string;
   const standing = (but: string) => Object.fromEntries(layRef.current.sections.filter((x) => !x.placed && x.id !== but).map((x) => [x.id, { x: Math.round(x.x), y: Math.round(x.y) }]));
   /** A section put somewhere: saves where it is, and where every section it pinned or pushed now stands. */
   const place = async (m: SectionMove) => {
-    const now = layoutDesign(shaped(shown, m), heightOf, { first: m.id });
+    const now = layoutDesign(sectionsOn(shaped(shown, m), tab.id), heightOf, { first: m.id });
     const was = new Map(design.sections.map((x) => [x.id, x]));
     const ops: DesignOp[] = now.sections.filter((l) => l.placed && (was.get(l.id)?.x !== l.x || was.get(l.id)?.y !== l.y))
       .map((l) => ({ op: "placeSection", section: l.id, x: Math.round(l.x), y: Math.round(l.y) }));
@@ -838,7 +975,7 @@ export function DesignBoard({ projectId, initial, swatch }: { projectId: string;
 
   /** A frame dragged to another place in its section, or into another. */
   const frameDown = (e: React.PointerEvent, id: string) => {
-    if (e.button !== 0 || handy || cs.picking) return;
+    if (e.button !== 0 || handy || cs.picking || placing) return;
     const from = layRef.current.sections.find((x) => x.frames.some((f) => f.id === id)); if (!from) return;
     const fb = from.frames.find((f) => f.id === id)!, index = from.frames.indexOf(fb);
     const p0 = boardAt(e.clientX, e.clientY), keep = boxNow();
@@ -857,8 +994,111 @@ export function DesignBoard({ projectId, initial, swatch }: { projectId: string;
       void change([{ op: "moveFrame", frameId: id, section: t.section, at: t.at }]).then(() => setMoving(null));
     });
   };
-  const anyPlaced = design.sections.some((x) => x.x != null);
-  const tidy = () => void change(design.sections.filter((x) => x.x != null).map((x) => ({ op: "placeSection" as const, section: x.id, x: null, y: null })), "Put the sections back in a column");
+  // ── labels: placed, picked, dragged, nudged and written on the board ──
+  /** A label picked: its pane open, unless the comments are. */
+  const pickLabel = (id: string) => { setSelectedLabel(id); setSelected(null); if (!commenting) setPaneTab("label"); };
+  /** The frame, or else the section, at a point on the board: what a label put there attaches to. */
+  const thingAt = (bx: number, by: number): Onto | null => {
+    const L = layRef.current, hit = (b: Rect) => bx >= b.x && bx <= b.x + b.w && by >= b.y && by <= b.y + b.h;
+    for (const s of L.sections) for (const f of s.frames) if (hit(f)) return { frame: f.id, box: f };
+    for (const s of L.sections) if (hit(s)) return { section: s.id, box: s };
+    return null;
+  };
+  /** A label of the style being placed, where the board was clicked: on the frame or section there, or on the tab. */
+  const placeAt = async (cx: number, cy: number) => {
+    const st = placing; if (!st) return;
+    const p = boardAt(cx, cy), on = thingAt(p.bx, p.by);
+    const x = Math.round(p.bx), y = Math.round(p.by);
+    // On a frame or a section, a Title goes above it and a Callout beside it, pointing at it; a Note goes where it was clicked.
+    const kind = styleOf(design.labelStyles, st).kind;
+    const where = kind === "title" || kind === "callout" ? {} : on ? { x: x - Math.round(on.box.x), y: y - Math.round(on.box.y) } : {};
+    setPlacing(null);
+    const r = await change([on
+      ? { op: "addLabel", style: st, ...(on.frame ? { frame: on.frame } : { section: on.section }), ...where }
+      : { op: "addLabel", style: st, tab: tab.id, x, y }]);
+    const id = r?.made.labels?.[0];
+    if (!id) return;
+    pickLabel(id);
+    if (kind !== "status") setEditing(id);
+  };
+  /** A label moved to x, y on the board: from what it is on when attached; a loose one dropped on a frame or a section attaches to it. */
+  const moveLabel = async (id: string, x: number, y: number, onto: Onto | null) => {
+    const l = labelById.get(id); if (!l) return;
+    const L = layRef.current;
+    const box = l.on ? (l.on.frame ? L.sections.flatMap((s) => s.frames).find((f) => f.id === l.on!.frame) : L.sections.find((s) => s.id === l.on!.section)) : undefined;
+    const op: DesignOp = l.on ? { op: "setLabel", label: id, x: Math.round(x - (box?.x ?? 0)), y: Math.round(y - (box?.y ?? 0)) }
+      : onto ? { op: "setLabel", label: id, ...(onto.frame ? { frame: onto.frame } : { section: onto.section }), x: Math.round(x - onto.box.x), y: Math.round(y - onto.box.y) }
+      : { op: "setLabel", label: id, x: Math.round(x), y: Math.round(y) };
+    await change([op]);
+  };
+  /** A label dragged: where it would go shows as it moves, and a loose one shows what it would attach to. */
+  const labelDown = (e: React.PointerEvent, id: string) => {
+    if (e.button !== 0 || handy || cs.picking || editing === id) return;
+    pickLabel(id);
+    const L = laidOf.get(id), l = labelById.get(id); if (!L || !l) return;
+    const p0 = boardAt(e.clientX, e.clientY), keep = boxNow();
+    let at: { x: number; y: number } | null = null, onto: Onto | null = null;
+    follow(e, (ev) => {
+      const p = boardAt(ev.clientX, ev.clientY);
+      at = { x: Math.round(L.x + p.bx - p0.bx), y: Math.round(L.y + p.by - p0.by) };
+      onto = l.on ? null : thingAt(p.bx, p.by);
+      hold();
+      setMoving({ kind: "label", id, x: at.x, y: at.y, onto, keep });
+    }, (moved) => {
+      if (!moved) return;
+      hush();
+      const t: { x: number; y: number } | null = at;
+      if (!t) { setMoving(null); return; }
+      void moveLabel(id, t.x, t.y, onto).then(() => setMoving(null));
+    });
+  };
+  // A label moved by the arrow keys is saved once they stop.
+  const nudgingLabel = useRef<{ id: string; x: number; y: number; keep: Rect; timer?: ReturnType<typeof setTimeout> } | null>(null);
+  const labelKeys = (e: React.KeyboardEvent, id: string) => {
+    const l = labelById.get(id); if (!l) return;
+    const name = styleOf(design.labelStyles, l.style).name;
+    if (e.key === "Enter" || e.key === "F2") { e.preventDefault(); labelAct.current.edit(id); return; }
+    if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); setSelectedLabel(null); void change([{ op: "removeLabel", label: id }], `Deleted the ${name} label`); return; }
+    if (e.key === "Escape") { e.preventDefault(); setSelectedLabel(null); return; }
+    const d = ARROWS[e.key];
+    if (!d || e.metaKey || e.ctrlKey || e.altKey) return;
+    e.preventDefault();
+    if (selectedLabel !== id) pickLabel(id);
+    let n = nudgingLabel.current;
+    if (!n || n.id !== id) { const L = laidOf.get(id); if (!L) return; n = nudgingLabel.current = { id, x: L.x, y: L.y, keep: boxNow() }; }
+    const k = e.shiftKey ? BOARD.grid : BOARD.grid / 4;
+    n.x += d[0] * k; n.y += d[1] * k;
+    hold();
+    setMoving({ kind: "label", id, x: n.x, y: n.y, onto: null, keep: n.keep });
+    setSaid(`${name} label at ${Math.round(n.x)}, ${Math.round(n.y)}`);
+    clearTimeout(n.timer);
+    const done = n;
+    n.timer = setTimeout(() => { if (nudgingLabel.current === done) nudgingLabel.current = null; void moveLabel(id, done.x, done.y, null).then(() => setMoving(null)); }, 600);
+  };
+  const labelAct = useRef<LabelAct>({ down: () => {}, edit: () => {}, keys: () => {}, text: () => {}, size: () => {}, chip: () => {} });
+  useLayoutEffect(() => {
+    labelAct.current.down = labelDown;
+    labelAct.current.keys = labelKeys;
+    labelAct.current.edit = (id) => { const l = labelById.get(id); if (l && styleOf(design.labelStyles, l.style).kind !== "status") { pickLabel(id); setEditing(id); } };
+    labelAct.current.text = (id, t) => {
+      setEditing(null);
+      const l = labelById.get(id);
+      if (l && t != null && t.trim() && t !== l.text) void change([{ op: "setLabel", label: id, text: t }]);
+      setTimeout(() => boardEl.current?.querySelector<HTMLElement>(`[data-label="${id}"]`)?.focus(), 0);
+    };
+    labelAct.current.size = (id, w, h) => setLabelDims((m) => (m[id]?.w === w && m[id]?.h === h ? m : { ...m, [id]: { w, h } }));
+    labelAct.current.chip = (id) => {
+      const l = labelById.get(id); if (!l) return;
+      const st = styleOf(design.labelStyles, l.style), list = st.statuses ?? [];
+      if (list.length < 2) return;
+      const next = list[(list.findIndex((x) => x.name === l.status) + 1) % list.length].name;
+      setSaid(`${st.name}: ${next}`);
+      void change([{ op: "setLabel", label: id, status: next }]);
+    };
+  });
+
+  const anyPlaced = tabSections.some((x) => x.x != null);
+  const tidy = () => void change(tabSections.filter((x) => x.x != null).map((x) => ({ op: "placeSection" as const, section: x.id, x: null, y: null })), "Put the sections back in a column");
 
   // A section or frame just added is brought into view, at the zoom it is.
   const revealing = useRef<string | null>(null);
@@ -883,6 +1123,16 @@ export function DesignBoard({ projectId, initial, swatch }: { projectId: string;
   const onKeys = (e: KeyboardEvent) => {
     if (e.defaultPrevented || typingIn(e.target)) return;
     if (e.shiftKey && e.code === "KeyC" && !e.metaKey && !e.ctrlKey && !e.altKey) { e.preventDefault(); togglePins(); return; }
+    // Ctrl+Page Down and Up: the next tab and the one before, as in a workbook.
+    if (e.ctrlKey && !e.metaKey && !e.altKey && (e.key === "PageDown" || e.key === "PageUp") && tabs.length > 1) {
+      e.preventDefault();
+      const i = tabs.findIndex((t) => t.id === tab.id);
+      switchTab(tabs[(i + (e.key === "PageDown" ? 1 : -1) + tabs.length) % tabs.length].id);
+      return;
+    }
+    // L places a label; Escape stops.
+    if (e.key === "Escape" && placing) { e.preventDefault(); setPlacing(null); return; }
+    if ((e.key === "l" || e.key === "L") && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey) { e.preventDefault(); setPlacing((p) => (p ? null : placeStyle)); return; }
     const k = zoomKey(e); if (!k) return;
     if (k === "selection" && !selected) return;
     e.preventDefault();
@@ -918,17 +1168,6 @@ export function DesignBoard({ projectId, initial, swatch }: { projectId: string;
     return () => clearTimeout(t);
   }, [written, dirty, selected]);
 
-  const change = useCallback(async (ops: DesignOp[], said?: string) => {
-    setSaving("saving");
-    try {
-      const r = await api.designs.change(design.id, ops);
-      put(r);
-      setSaving("idle");
-      if (said) toast(said, { label: "Undo", onClick: () => void api.designs.undo(design.id).then(put) });
-      return r;
-    } catch (e) { setSaving("error"); toast.problem((e as Error).message); return null; }
-  }, [design.id, put, toast]);
-
   const undo = async () => { try { put(await api.designs.undo(design.id)); } catch (e) { toast.problem((e as Error).message); } };
   const save = async () => {
     if (!where || !draft) return;
@@ -939,7 +1178,7 @@ export function DesignBoard({ projectId, initial, swatch }: { projectId: string;
   // A frame's handlers, the same from one drawing to the next, so a frame that has not changed is not drawn again.
   const act = useRef<Act>({ select: () => {}, zoom: () => {}, height: onHeight, comment: () => {}, picFailed, down: () => {}, box: () => {} });
   useLayoutEffect(() => {
-    act.current.select = (id) => setSelected(id);
+    act.current.select = (id) => { setSelected(id); setSelectedLabel(null); setEditing(null); if (paneTab === "label") setPaneTab("frame"); };
     act.current.zoom = zoomToFrame;
     act.current.box = (r, most) => zoomToBox(r, FRAME_ROOM, most);
     act.current.height = onHeight;
@@ -951,16 +1190,33 @@ export function DesignBoard({ projectId, initial, swatch }: { projectId: string;
   const { theme, setTheme } = useTheme();
   const projectName = project?.name ?? "Project";
   const home = `/projects/${projectId}`;
-  const sectionMenu = (s: SectionMeta, i: number) => [
+  const sectionMenu = (s: SectionMeta, i: number): MenuItems => [
     { label: "Rename", icon: <Pencil size={14} />, onSelect: () => setAsking({ kind: "section", section: s }) },
+    { label: "Fit this section", icon: <Maximize2 size={14} />, onSelect: () => zoomToSection(s.id) },
     { label: "Move up", icon: <ArrowUp size={14} />, disabled: i === 0, onSelect: () => void change([{ op: "moveSection", section: s.id, to: i - 1 }]) },
-    { label: "Move down", icon: <ArrowDown size={14} />, disabled: i === design.sections.length - 1, onSelect: () => void change([{ op: "moveSection", section: s.id, to: i + 1 }]) },
+    { label: "Move down", icon: <ArrowDown size={14} />, disabled: i === tabSections.length - 1, onSelect: () => void change([{ op: "moveSection", section: s.id, to: i + 1 }]) },
+    { label: "Move to tab", icon: <FolderInput size={14} />, items: [
+      ...tabs.map((t) => ({ label: t.id === tab.id ? `${t.name} (here)` : t.name, disabled: t.id === tab.id, onSelect: () => void change([{ op: "moveSection", section: s.id, tab: t.id }], `Moved ${s.name} to ${t.name}`) })),
+      "separator",
+      { label: "A new tab", icon: <Plus size={14} />, onSelect: () => { const name = newTabName(tabs); void change([{ op: "addTab", name }, { op: "moveSection", section: s.id, tab: name }], `Moved ${s.name} to a new tab, ${name}`); } },
+    ] },
     { label: "Download as a picture", icon: <Download size={14} />, disabled: !s.frames.length, onSelect: () => { window.location.href = api.designs.pictureUrl(design.id, { section: s.id }); } },
     { label: "Download its code", icon: <FileCode size={14} />, disabled: !s.frames.length, onSelect: () => { window.location.href = api.designs.codeUrl(design.id, { section: s.id }); } },
     { label: "Download everything, with a style guide", icon: <Package size={14} />, disabled: !s.frames.length, onSelect: () => { toast(`Putting ${s.name} together. It takes a moment to draw.`); window.location.href = api.designs.bundleUrl(design.id, { section: s.id }); } },
     { label: "Delete the section", icon: <Trash2 size={14} />, danger: true, onSelect: () => (s.frames.length ? setAsking({ kind: "delete-section", section: s }) : void change([{ op: "removeSection", section: s.id }], `Deleted ${s.name}`)) },
   ];
   const catching = cs.picking && !cs.draft;
+  // The pane's Label tab: a label picked, or the label styles asked for.
+  const labelShown = !!pickedLabel || stylesOpen;
+  const paneValue = commenting ? "comments" : paneTab === "label" && labelShown ? "label" : where ? "frame" : labelShown ? "label" : "comments";
+  // The comments on frames of the other tabs, still open.
+  const otherOpen = threads.filter((t) => !t.resolvedAt && t.frameId && frameTab.has(t.frameId) && frameTab.get(t.frameId) !== tab.id).length;
+  /** A frame moved to a section, on this tab or another: the board goes with it. */
+  const moveFrameTo = async (frameId: string, sectionId: string) => {
+    const r = await change([{ op: "moveFrame", frameId, section: sectionId }]);
+    const to = design.sections.find((x) => x.id === sectionId)?.tab;
+    if (r && to && to !== tab.id) switchTab(to, frameId);
+  };
   // The pane's first tab is named for what is picked: a frame, or a pattern, Yarn or a part.
   const pickedKind = where?.frame.piece ? PIECE_NAMES[where.frame.piece.kind] : "Frame";
   // With a frame picked, the comments on it, or all of the sheet's when asked.
@@ -997,6 +1253,7 @@ export function DesignBoard({ projectId, initial, swatch }: { projectId: string;
         <div style={{ flex: 1 }} />
         <div className="editor-group roomy">
           <Button size="sm" tip="A labelled part of the board, like Foundations, Components or Pages." onClick={() => setAsking({ kind: "section" })}><Plus size={14} aria-hidden /> Add a section</Button>
+          <Button size="sm" aria-pressed={!!placing} tip="Words on the board: a title for an area, a note, a callout pointing at a frame, or a status. Or press L, then click where it goes." onClick={() => setPlacing(placing ? null : placeStyle)}><StickyNote size={14} aria-hidden /> Label</Button>
           {anyPlaced && <Button size="sm" tip="Puts every section back in one column, in their order. Undo puts them back." onClick={tidy}><LayoutGrid size={14} aria-hidden /> Tidy up</Button>}
         </div>
         <div className="editor-group">
@@ -1018,9 +1275,11 @@ export function DesignBoard({ projectId, initial, swatch }: { projectId: string;
         <div className="editor-group roomy">
           <AskModelButton size="sm" about={aboutDesign(projectId, design)} />
           <Menu trigger={<Button size="sm"><Download size={14} aria-hidden /> Download</Button>} items={[
-            { label: "The sheet, as a picture", onSelect: () => { window.location.href = api.designs.pictureUrl(design.id); } },
+            tabs.length > 1
+              ? { label: `This tab, ${tab.name}, as a picture`, onSelect: () => { window.location.href = api.designs.pictureUrl(design.id, { tab: tab.id }); } }
+              : { label: "The sheet, as a picture", onSelect: () => { window.location.href = api.designs.pictureUrl(design.id); } },
             { label: "The code: a page for each frame", onSelect: () => { window.location.href = api.designs.codeUrl(design.id); } },
-            { label: "Everything: pictures, code, fonts, images and a style guide", onSelect: () => { toast("Putting it together. A big sheet takes a moment to draw."); window.location.href = api.designs.bundleUrl(design.id); } },
+            { label: tabs.length > 1 ? "Everything, every tab: pictures, code, fonts, images and a style guide" : "Everything: pictures, code, fonts, images and a style guide", onSelect: () => { toast("Putting it together. A big sheet takes a moment to draw."); window.location.href = api.designs.bundleUrl(design.id); } },
           ]} />
         </div>
         <div className="editor-group">
@@ -1032,21 +1291,37 @@ export function DesignBoard({ projectId, initial, swatch }: { projectId: string;
 
       <div className="design-body">
         <div className="design-stage">
-        <div className="design-view" ref={view} data-hand={handy || undefined} data-dragging={dragging || undefined} data-moving={moving ? moving.kind : undefined}
+        {placing && (
+          <div className="design-place-bar" role="status">
+            <StickyNote size={14} aria-hidden />
+            <span>Click on the board to place a</span>
+            <Select aria-label="Label style" value={placing} onValueChange={(v) => { setPlacing(v); setPlaceStyle(v); }}
+              options={design.labelStyles.map((x) => ({ value: x.id, label: x.name, group: KIND_NAMES[x.kind] }))} />
+            <span>label. On a frame or a section, it moves with it.</span>
+            <Button size="sm" variant="ghost" onClick={() => { setStylesOpen(true); setSelected(null); setPaneTab("label"); }}>Label styles</Button>
+            <Button size="sm" variant="ghost" onClick={() => setPlacing(null)}>Stop <kbd className="menu-kbd">Esc</kbd></Button>
+          </div>
+        )}
+        <div className="design-view" ref={view} role="tabpanel" id="design-board" aria-labelledby={`sheet-tab-${tab.id}`} data-placing={placing ? "" : undefined}
+          data-hand={handy || undefined} data-dragging={dragging || undefined} data-moving={moving ? moving.kind : undefined}
           onScroll={() => { lookSoon(); mapSoon(); }}
           onPointerDownCapture={panDownCapture} onPointerDown={panDown} onPointerMove={panMove} onPointerUp={panUp} onPointerCancel={panUp}
           onMouseDown={(e) => { if (e.button === 1) e.preventDefault(); }}
-          onClickCapture={(e) => { if (quiet.current) { quiet.current = false; e.stopPropagation(); e.preventDefault(); } }}
-          onClick={(e) => { if (!handy && !(e.target as HTMLElement).closest(".design-frame, .design-acts, button, a, [role=menu]")) setSelected(null); }}
+          onClickCapture={(e) => {
+            if (quiet.current) { quiet.current = false; e.stopPropagation(); e.preventDefault(); return; }
+            if (placing && e.button === 0) { e.stopPropagation(); e.preventDefault(); void placeAt(e.clientX, e.clientY); }
+          }}
+          onClick={(e) => { if (!handy && !(e.target as HTMLElement).closest(".design-frame, .design-acts, .design-label, .design-chip, button, a, [role=menu]")) { setSelected(null); setSelectedLabel(null); } }}
           onDoubleClick={(e) => { if (!handy && !(e.target as HTMLElement).closest(NOT_EMPTY)) zoomTo("fit"); }}>
           <div ref={wrap} className="design-wrap" style={{ visibility: ready ? undefined : "hidden", ...dotsAt(z, lay.x, lay.y, mx, my) } as CSSProperties}>
             <div ref={boardEl} className="design-board" data-small={z < LABELS_MIN || undefined} style={{ left: mx, top: my, width: lay.w, height: lay.h, transform: `scale(${z})`, "--z": z, "--hz": Math.max(z, HEAD_Z), "--az": Math.max(z, ADD_Z) } as CSSProperties}>
-              {design.sections.map((s, i) => {
+              {tabSections.map((s, i) => {
                 const b = lay.sections[i];
                 return (
                   <section key={s.id} className="design-section" aria-labelledby={`sec-${s.id}`} data-moving={(shape && shape.id === s.id) || undefined} style={{ left: b.x - lay.x, top: b.y - lay.y, width: b.w, height: b.h }}>
                     <header>
                       <h2 id={`sec-${s.id}`}><button type="button" className="design-section-name" aria-describedby="design-move-how" onPointerDown={(e) => sectionDown(e, s)} onKeyDown={(e) => sectionKeys(e, s)} onDoubleClick={() => zoomToSection(s.id)}>{s.name}</button></h2>
+                      <Chips chips={chips.get(s.id)} act={labelAct} />
                       {s.note && <p title={s.note}>{s.note}</p>}
                       <Menu trigger={<IconButton label={`Add to ${s.name}`}><Plus size={14} /></IconButton>} items={[
                         { label: "A frame", hint: "A page or a screen, in code", icon: <FileCode size={14} />, onSelect: () => setAsking({ kind: "frame", section: s }) },
@@ -1069,7 +1344,7 @@ export function DesignBoard({ projectId, initial, swatch }: { projectId: string;
                         pic={mode === "pic" || (mode === "live" && !c && pics && !noPic.has(m.id)) ? framePicUrl(design.id, m, swatchKey) : null}
                         selected={selected === m.id} mark={marks.get(m.id)} lead={leadFrame === m.id} act={act}
                         pins={(pins.length > 0 || cs.draft?.frameId === m.id) ? <Pins threads={pins} draft={cs.draft?.frameId === m.id ? cs.draft : null} active={cs.active} onPick={pickComment} /> : null}
-                        catching={catching} lifted={moving?.kind === "frame" && moving.id === m.id} piece={shows.get(m.id)} />;
+                        catching={catching} lifted={moving?.kind === "frame" && moving.id === m.id} piece={shows.get(m.id)} chips={chips.get(m.id)} labelAct={labelAct} />;
                     })}
                     {picked && picked.section === s.id && (
                       <div className="design-acts" role="toolbar" aria-label={`${picked.name}, picked`} style={{ left: picked.x - b.x, top: picked.y - b.y }}>
@@ -1084,6 +1359,14 @@ export function DesignBoard({ projectId, initial, swatch }: { projectId: string;
                   </section>
                 );
               })}
+              <LabelArrows laid={laid} labels={labelById} styles={design.labelStyles} ox={lay.x} oy={lay.y} z={z} />
+              {tabLabels.map((l) => {
+                const L = laidOf.get(l.id);
+                if (!L || L.chip) return null;
+                return <LabelView key={l.id} l={l} style={styleOf(design.labelStyles, l.style)} x={L.x - lay.x} y={L.y - lay.y} selected={selectedLabel === l.id} editing={editing === l.id}
+                  lifted={false} act={labelAct} />;
+              })}
+              {moving?.kind === "label" && moving.onto && <div className="design-drop-on" aria-hidden style={{ left: moving.onto.box.x - lay.x, top: moving.onto.box.y - lay.y, width: moving.onto.box.w, height: moving.onto.box.h }} />}
               {moving?.kind === "frame" && <>
                 <div className="design-ghost" aria-hidden style={{ left: moving.x - lay.x, top: moving.y - lay.y, width: moving.w, height: moving.h }} />
                 {bar && <i className="design-drop" aria-hidden style={{ left: bar.x - lay.x, top: bar.y - lay.y, height: bar.h }} />}
@@ -1094,20 +1377,44 @@ export function DesignBoard({ projectId, initial, swatch }: { projectId: string;
         {showMap && <BoardMap lay={lay} box={mapView} onGo={(bx, by) => { const v = view.current; if (!v) return; stopGlide(); bring({ bx, by, sx: v.clientWidth / 2, sy: v.clientHeight / 2 }); lookSoon(); mapSoon(); }} />}
         {/* A model working out of sight: a pointer at the view's edge, the way there, whether or not it is followed. */}
         {seen && <ModelsAway spots={modelSpots} seen={seen} act={act} />}
+        {ready && !tabSections.length && !tabLabels.length && (
+          <div className="design-empty-tab">
+            <p className="label">Nothing on {tab.name} yet</p>
+            <p className="body-sm">A section holds frames: the pages of one part of the site. Or ask your model to design this part.</p>
+            <Button size="sm" variant="primary" onClick={() => setAsking({ kind: "section" })}><Plus size={14} aria-hidden /> Add a section</Button>
+          </div>
+        )}
+        <SheetTabs tabs={tabs} current={tab.id} facts={tabFacts} models={tabModels} panelId="design-board" onPick={(id) => switchTab(id)}
+          onAdd={async () => { const r = await change([{ op: "addTab", name: newTabName(tabs) }]); const id = r?.made.tabs?.[0]; if (id) switchTab(id); return id ?? null; }}
+          onRename={(id, name) => void change([{ op: "updateTab", tab: id, name }])}
+          onMove={(id, to) => void change([{ op: "moveTab", tab: id, to }])}
+          onDuplicate={async (id) => { const t = tabs.find((x) => x.id === id); const r = await change([{ op: "duplicateTab", tab: id }], `Duplicated ${t?.name ?? "the tab"}`); const made = r?.made.tabs?.[0]; if (made) switchTab(made); }}
+          onColor={(id, color: TabColor | null) => void change([{ op: "updateTab", tab: id, color }])}
+          onDelete={async (id) => {
+            const i = tabs.findIndex((x) => x.id === id), t = tabs[i], next = tabs[i + 1] ?? tabs[i - 1];
+            const r = await change([{ op: "removeTab", tab: id }], `Deleted the tab ${t?.name ?? ""}`);
+            if (r && id === tab.id && next) switchTab(next.id);
+          }} />
         </div>
 
-        {(commenting || where) && (
-          <aside className="design-inspector design-pane" aria-label={commenting ? "Comments on the sheet" : `${pickedKind}: ${where!.frame.name}`} aria-busy={(!commenting && !where?.frame.piece && !(draft && full)) || undefined}>
-            <Tabs value={commenting ? "comments" : "frame"} onValueChange={(v) => comment(v === "comments")}
-              tabs={[...(where ? [{ value: "frame", label: pickedKind }] : []), { value: "comments", label: "Comments", count: openScoped || undefined }]}
-              end={<IconButton label={commenting ? "Close the comments" : "Close"} onClick={() => { comment(false); setSelected(null); }}><X size={16} /></IconButton>}>
+        {(commenting || where || labelShown) && (
+          <aside className="design-inspector design-pane" aria-label={commenting ? "Comments on the sheet" : paneValue === "label" ? (pickedLabel ? "Label" : "Label styles") : `${pickedKind}: ${where!.frame.name}`}
+            aria-busy={(paneValue === "frame" && !where?.frame.piece && !(draft && full)) || undefined}>
+            <Tabs value={paneValue} onValueChange={(v) => { if (v === "comments") comment(true); else { comment(false); setPaneTab(v as "frame" | "label"); } }}
+              tabs={[...(where ? [{ value: "frame", label: pickedKind }] : []), ...(labelShown ? [{ value: "label", label: pickedLabel ? "Label" : "Label styles" }] : []), { value: "comments", label: "Comments", count: openScoped || undefined }]}
+              end={<IconButton label={commenting ? "Close the comments" : "Close"} onClick={() => { comment(false); setSelected(null); setSelectedLabel(null); setStylesOpen(false); }}><X size={16} /></IconButton>}>
+              {labelShown && (
+                <TabPanel value="label" className="design-panel">
+                  <LabelPane key={pickedLabel?.id ?? "styles"} design={design} label={pickedLabel} change={change} onSelect={setSelectedLabel} />
+                </TabPanel>
+              )}
               {where && (
                 <TabPanel value="frame" className="design-panel">
                   {where.frame.piece ? (
                     <PiecePane key={where.frame.id} design={design} projectId={projectId} section={where.section} frame={where.frame as FrameMeta & { piece: PieceNow }} things={things} change={change} onSelect={setSelected} />
                   ) : draft && full ? (
                     <Inspector key={where.frame.id} design={design} projectId={projectId} section={where.section} frame={full} draft={draft} setDraft={setDraft} dirty={dirty}
-                      onSave={save} onDiscard={() => { forget(where.frame.id); setPreview(null); }} change={change} onSelect={setSelected} />
+                      onSave={save} onDiscard={() => { forget(where.frame.id); setPreview(null); }} change={change} onSelect={setSelected} onMoveTo={moveFrameTo} />
                   ) : <>
                     <h2 className="label" style={{ margin: 0 }}>{where.frame.name}</h2>
                     <p className="body-sm" style={{ margin: 0, color: "var(--ink-muted)" }}>Loading its code...</p>
@@ -1115,6 +1422,7 @@ export function DesignBoard({ projectId, initial, swatch }: { projectId: string;
                 </TabPanel>
               )}
               <TabPanel value="comments" className="design-panel">
+                {otherOpen > 0 && <p className="body-sm design-scope">{otherOpen} open on other tabs</p>}
                 {!pinsShown && threads.length > 0 && (
                   <p className="body-sm design-scope">Hidden on the board · <button type="button" className="link" onClick={togglePins}>show them</button></p>
                 )}
@@ -1126,7 +1434,7 @@ export function DesignBoard({ projectId, initial, swatch }: { projectId: string;
                   </p>
                 )}
                 <CommentThreads on={commentsOn} threads={scoped} c={cs} refresh={refreshComments} wholeWords="sheet" hint="Click the spot on a frame that should change." heading={false} nextN={next}
-                  onGo={(t) => { if (t.frameId && metaOf.has(t.frameId)) zoomToFrame(t.frameId); }} />
+                  onGo={(t) => { if (t.frameId && metaOf.has(t.frameId)) goToFrame(t.frameId); }} />
               </TabPanel>
             </Tabs>
           </aside>
@@ -1142,12 +1450,13 @@ export function DesignBoard({ projectId, initial, swatch }: { projectId: string;
         }} />
 
       <p id="design-move-how" hidden>Drag it to place the section anywhere on the board, or move it with the arrow keys, further with Shift. A double-click zooms to it.</p>
+      <p id="design-label-how" hidden>Drag it, or move it with the arrow keys (further with Shift). Enter changes its words, Delete deletes it. Dropped on a frame or a section, it moves with it.</p>
       <p id="design-wrap-how" hidden>Drag it in, or press the left arrow key, to wrap the section&apos;s frames into rows; out, or the right arrow key, to put them back in one.</p>
       <p className="sr-only" role="status">{said}</p>
-      <ModelAtWork right={where || commenting ? 436 : 16} />
+      <ModelAtWork right={where || commenting || labelShown ? 436 : 16} />
       <SectionDialog asking={asking?.kind === "section" ? asking : null} onClose={() => setAsking(null)}
         onDone={async (name, note, s) => {
-          const r = await change(s ? [{ op: "updateSection", section: s.id, name, note }] : [{ op: "addSection", name, note }]);
+          const r = await change(s ? [{ op: "updateSection", section: s.id, name, note }] : [{ op: "addSection", name, note, tab: tab.id }]);
           if (!s && r?.made.sections[0]) revealing.current = r.made.sections[0];
         }} />
       <FrameDialog asking={asking?.kind === "frame" ? asking : null} onClose={() => setAsking(null)}
@@ -1215,7 +1524,7 @@ function ModelsAway({ spots, seen, act }: { spots: { ids: string[]; mark: Mark; 
   })}</>;
 }
 
-const FrameView = memo(function FrameView({ f, x, y, h, rev, doc, pic, selected, mark, lead, act, pins, catching, lifted, piece }: {
+const FrameView = memo(function FrameView({ f, x, y, h, rev, doc, pic, selected, mark, lead, act, pins, catching, lifted, piece, chips, labelAct }: {
   f: Pick<FrameMeta, "id" | "name" | "width" | "height" | "by" | "piece">; x: number; y: number; h: number; rev: string; doc: string | null; pic: string | null;
   selected: boolean; mark?: Mark; lead: boolean; act: { current: Act };
   /** The comments pinned to it. */
@@ -1226,6 +1535,9 @@ const FrameView = memo(function FrameView({ f, x, y, h, rev, doc, pic, selected,
   lifted?: boolean;
   /** A piece, drawn from its thing: in place of the frame's own page. */
   piece?: PieceShow;
+  /** Its statuses, by its name. */
+  chips?: Chip[];
+  labelAct: { current: LabelAct };
 }) {
   const ref = useRef<HTMLIFrameElement>(null);
   const measure = async () => { if (!f.height && ref.current) { const m = await frameHeight(ref.current); if (m) act.current.height(f.id, rev, m, true); } };
@@ -1237,7 +1549,7 @@ const FrameView = memo(function FrameView({ f, x, y, h, rev, doc, pic, selected,
   }, [doc]);
   return (
     <figure className="design-frame" data-lifted={lifted || undefined} style={{ left: x, top: y, width: f.width }}>
-      <figcaption title={`${f.name}, ${frameSize(f)}${f.by === "model" ? ", by your model" : ""}`}>{f.name}<span>{frameSize(f)}</span>{f.by === "model" && <span>by your model</span>}</figcaption>
+      <figcaption title={`${f.name}, ${frameSize(f)}${f.by === "model" ? ", by your model" : ""}`}><b className="design-frame-name">{f.name}</b><span>{frameSize(f)}</span>{f.by === "model" && <span>by your model</span>}<Chips chips={chips} act={labelAct} /></figcaption>
       <div className="design-frame-box" data-frame-box={f.id} data-piece={f.piece?.kind} data-drawn={piece?.draw === "page" || doc ? "live" : piece || pic ? "picture" : "outline"} style={{ width: f.width, height: h }}>
         {/* Drawn and nothing more: no scripts run in it, and nothing in it can be focused or clicked. */}
         {piece ? <PieceDrawn piece={piece} name={f.name} width={f.width} />
@@ -1440,10 +1752,13 @@ function PieceDialog({ adding, things, thumbs, swatch, projectId, onClose, onPic
   );
 }
 
-function Inspector({ design, projectId, section, frame, draft, setDraft, dirty, onSave, onDiscard, change, onSelect }: {
+function Inspector({ design, projectId, section, frame, draft, setDraft, dirty, onSave, onDiscard, change, onSelect, onMoveTo }: {
   design: DesignMeta; projectId: string; section: SectionMeta; frame: DesignFrame; draft: Draft; setDraft: (d: Draft) => void; dirty: boolean;
   onSave: () => void; onDiscard: () => void; change: (ops: DesignOp[], said?: string) => Promise<{ made: { frames: string[] } } | null>; onSelect: (id: string | null) => void;
+  /** Moves it to a section, on this tab or another. */
+  onMoveTo: (frameId: string, sectionId: string) => Promise<void>;
 }) {
+  const many = design.tabs.length > 1;
   const lint = useMemo(() => lintDesignCode(draft.html, draft.css), [draft.html, draft.css]);
   const errors = lint.filter((l) => l.level === "error");
   const device = deviceOf(draft.width) ?? "custom";
@@ -1486,7 +1801,8 @@ function Inspector({ design, projectId, section, frame, draft, setDraft, dirty, 
         </div>
         {design.sections.length > 1 && (
           <Field label="Section" htmlFor="frame-section">
-            <Select id="frame-section" value={section.id} onValueChange={(v) => void change([{ op: "moveFrame", frameId: frame.id, section: v }])} options={design.sections.map((s) => ({ value: s.id, label: s.name }))} />
+            <Select id="frame-section" value={section.id} onValueChange={(v) => void onMoveTo(frame.id, v)}
+              options={design.tabs.flatMap((t) => sectionsOn(design.sections, t.id).map((s) => ({ value: s.id, label: s.name, group: many ? t.name : undefined })))} />
           </Field>
         )}
       </div>

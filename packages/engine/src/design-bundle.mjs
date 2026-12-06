@@ -6,7 +6,7 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { designStyles, tokensCss } from "@knitted/core";
+import { designStyles, sectionsOn, tokensCss } from "@knitted/core";
 import { fontFaceCss } from "@knitted/fonts";
 import { activeSwatch, getDesign } from "@knitted/core/node";
 import { captureTiles, designCode, designFiles, designOrSection, renderDesign } from "./design.mjs";
@@ -88,10 +88,16 @@ export async function designBundle(store, designId, { sectionId, renderer: injec
   const put = async (name, data) => { const at = join(dir, ...name.split("/")); await writeFile(at, data); entries.push({ name: `${root}/${name}`, path: at }); };
   const renderer = injected ?? (await openRenderer());
   try {
-    // The sheet, and each section on its own, as pictures; or the one section.
-    await put(design.section ? "section.png" : "sheet.png", await renderDesign(store, designId, { sectionId, renderer }));
+    // The sheet (each tab, when it has several), and each section on its own, as pictures; or the one section.
+    const tabs = design.section ? [] : design.tabs;
+    if (design.section || tabs.length === 1) await put(design.section ? "section.png" : "sheet.png", await renderDesign(store, designId, { sectionId, renderer }));
+    else {
+      await mkdir(join(dir, "tabs"), { recursive: true });
+      for (const [i, t] of tabs.entries()) await put(`tabs/${String(i + 1).padStart(2, "0")}-${slug(t.name)}.png`, await renderDesign(store, designId, { tab: t.id, renderer }));
+    }
     if (!design.section) await mkdir(join(dir, "sections"), { recursive: true });
-    for (const [i, s] of design.section ? [] : design.sections.entries()) {
+    const inOrder = tabs.flatMap((t) => sectionsOn(design.sections, t.id));
+    for (const [i, s] of inOrder.entries()) {
       if (!s.frames.length) continue;
       await put(`sections/${String(i + 1).padStart(2, "0")}-${slug(s.name)}.png`, await renderDesign(store, designId, { sectionId: s.id, renderer }));
     }
@@ -126,6 +132,6 @@ export async function designBundle(store, designId, { sectionId, renderer: injec
 
   // The README says what is in it all.
   const readme = entries.find((e) => e.name === `${root}/README.md`);
-  if (readme) await writeFile(readme.path, `# ${design.title}\n\n${design.section ? `The section ${design.section} of a design from knitted` : "A design from knitted"}, with everything that goes with it.\n\n${design.section ? "- section.png is the section, as a picture." : "- sheet.png is the whole sheet, and sections/ has each section on its own."}\n- style-guide.html (and style-guide.png, a picture of it) shows what the ${design.section ? "section" : "design"} is drawn with: the brand's colours, fonts and corners as the CSS variables the pages use, and the type sizes, weights, spacing and shadows in its code.\n- tokens.css holds the brand as CSS variables, and tokens.json the same as data.\n- Each frame is a page of HTML and CSS, in a folder for its section. Open index.html to see them all.\n- fonts/ has the brand's fonts, and images/ the pictures the design uses.\n- A design shows one state of each screen. A menu open and a menu closed are two frames.\n`, "utf8");
+  if (readme) await writeFile(readme.path, `# ${design.title}\n\n${design.section ? `The section ${design.section} of a design from knitted` : "A design from knitted"}, with everything that goes with it.\n\n${design.section ? "- section.png is the section, as a picture." : design.tabs.length > 1 ? "- tabs/ has each of the sheet's tabs as a picture, and sections/ each section on its own." : "- sheet.png is the whole sheet, and sections/ has each section on its own."}\n- style-guide.html (and style-guide.png, a picture of it) shows what the ${design.section ? "section" : "design"} is drawn with: the brand's colours, fonts and corners as the CSS variables the pages use, and the type sizes, weights, spacing and shadows in its code.\n- tokens.css holds the brand as CSS variables, and tokens.json the same as data.\n- Each frame is a page of HTML and CSS, in a folder for its ${!design.section && design.tabs.length > 1 ? "tab and " : ""}section. Open index.html to see them all.\n- fonts/ has the brand's fonts, and images/ the pictures the design uses.\n- A design shows one state of each screen. A menu open and a menu closed are two frames.\n`, "utf8");
   return { name: `${root}.zip`, entries };
 }

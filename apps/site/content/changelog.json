@@ -1,5 +1,19 @@
 {
   "note": "Newest first. Each version's entry is added when main gives the app that version: what is under next, or else the commits that changed the app (docs/RELEASING.md).",
+  "next": {
+    "title": "Tabs and labels on design sheets",
+    "items": [
+      "A design sheet has tabs along the bottom, like a workbook, each a board of its own for one part of the site. Add one with +, name it at once, drag it into place, colour it, duplicate it or delete it from its menu. Ctrl+Page Down and Up go from tab to tab, and each tab keeps its own place and zoom.",
+      "A sheet started from your brand now has two tabs: Foundations with your colours, type and components, and Pages with the home page, marked Draft.",
+      "A section moves to another tab, or to a new one, from its menu. Its menu also has Fit this section, and Move up and down within the tab.",
+      "Labels on the board: press Label or L and click to place a title, a sticky note, a callout with an arrow to a frame, or a status. One placed on a frame or a section moves with it.",
+      "A status on a frame is a chip by its name: press it to move it on, from Draft to In review to Approved.",
+      "Label styles: change a style's fill, size, shape or icon, and every label in it changes. Make your own, such as Needs copy, with statuses of your own.",
+      "The download of a sheet with several tabs files its code by tab, and has a picture of each tab.",
+      "Your model adds and arranges tabs, places labels and keeps a page's status true with arrange_design. get_design lists every tab, and view_design looks at one.",
+      "Fixed: after typing in the pane, a press on the board left the typing there, so Shift+C typed a C instead of showing the comments."
+    ]
+  },
   "entries": [
     {
       "version": "0.1.61",

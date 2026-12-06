@@ -9,8 +9,10 @@ export async function generateMetadata({ params }: { params: Promise<{ did: stri
   try { return { title: getDesign(store(), (await params).did).name }; } catch { return { title: "Design" }; }
 }
 
-export default async function Page({ params }: { params: Promise<{ id: string; did: string }> }) {
+export default async function Page({ params, searchParams }: { params: Promise<{ id: string; did: string }>; searchParams: Promise<{ tab?: string }> }) {
   const { id, did } = await params;
+  // The tab a link opens: by its id or name.
+  const { tab } = await searchParams;
   let design;
   try {
     // Without its code: the board asks for each frame's as it draws it.
@@ -20,5 +22,5 @@ export default async function Page({ params }: { params: Promise<{ id: string; d
     throw e;
   }
   if (design.projectId !== id || design.deletedAt) notFound();
-  return <DesignBoard projectId={id} initial={design} swatch={activeSwatch(store(), id)} />;
+  return <DesignBoard projectId={id} initial={design} swatch={activeSwatch(store(), id)} initialTab={typeof tab === "string" ? tab : undefined} />;
 }

@@ -67,13 +67,94 @@ export interface DesignSection {
   y?: number;
   /** How wide it is: its frames wrap into rows to fit. Absent, they stand in one row. */
   width?: number;
+  /** The tab it is on. Absent in a sheet kept before tabs: the first tab. */
+  tab?: string;
   frames: DesignFrame[];
 }
+
+// ── tabs and labels ───────────────────────────────────────────────────────────
+// A sheet is a workbook of tabs, each a board of its own, like Excel's sheets. Labels are words
+// placed on a tab: a Title naming an area, a Note, a Callout pointing at a frame, or a Status
+// chip (Draft, In review, Approved). Each is drawn in a label style, designed once on the sheet
+// and reused, so changing a style changes every label in it.
+
+/** The colours a label or a tab can be: fixed, readable on the board in Day and Night alike. */
+export const LABEL_COLORS = {
+  none: { name: "None", fill: "transparent", ink: null },
+  dark: { name: "Dark", fill: "#2a231c", ink: "#f6f3ef" },
+  grey: { name: "Grey", fill: "#e3ddd4", ink: "#2a231c" },
+  yellow: { name: "Yellow", fill: "#f2d675", ink: "#2a231c" },
+  orange: { name: "Orange", fill: "#a35200", ink: "#ffffff" },
+  red: { name: "Red", fill: "#c8281a", ink: "#ffffff" },
+  green: { name: "Green", fill: "#0f7a4a", ink: "#ffffff" },
+  blue: { name: "Blue", fill: "#1f5fd1", ink: "#ffffff" },
+  purple: { name: "Purple", fill: "#7a3fc4", ink: "#ffffff" },
+} as const satisfies Record<string, { name: string; fill: string; ink: string | null }>;
+export type LabelColor = keyof typeof LABEL_COLORS;
+export const LABEL_COLOR_NAMES = Object.keys(LABEL_COLORS) as LabelColor[];
+/** A tab's colour: a stripe under its name. */
+export type TabColor = Exclude<LabelColor, "none" | "dark">;
+export const TAB_COLORS = LABEL_COLOR_NAMES.filter((c): c is TabColor => c !== "none" && c !== "dark");
+
+export interface DesignTab { id: string; name: string; color?: TabColor }
+
+export type LabelKind = "title" | "note" | "callout" | "status";
+export const LABEL_KINDS: LabelKind[] = ["title", "note", "callout", "status"];
+export type LabelSize = "s" | "m" | "l" | "xl";
+export const LABEL_SIZES: Record<LabelSize, number> = { s: 32, m: 44, l: 64, xl: 120 };
+export type LabelShape = "plain" | "pill" | "card" | "sticky";
+export const LABEL_SHAPES: LabelShape[] = ["plain", "pill", "card", "sticky"];
+export const LABEL_ICONS = ["pen", "flag", "check", "alert", "star", "message", "clock", "eye"] as const;
+export type LabelIcon = (typeof LABEL_ICONS)[number];
+export interface LabelStatus { name: string; color: LabelColor }
+/** How a kind of label looks: every label made from it is drawn so. */
+export interface LabelStyle {
+  id: string; name: string; kind: LabelKind;
+  fill: LabelColor; size: LabelSize; shape: LabelShape; icon?: LabelIcon;
+  /** A status style's statuses, in order: what a click on one moves to next. */
+  statuses?: LabelStatus[];
+  /** One of the four every sheet has: it can be changed, not deleted. */
+  builtin?: boolean;
+}
+/** What a label is attached to: it moves with it, and a Callout points at it. */
+export type LabelOn = { frame: string; section?: undefined } | { section: string; frame?: undefined };
+export interface DesignLabel {
+  id: string;
+  tab: string;
+  /** Not attached: its top left on the board. Attached: from the top left of what it is on. */
+  x: number;
+  y: number;
+  /** How wide its words wrap, in the board's pixels. Absent, its style's width. */
+  width?: number;
+  text: string;
+  /** Its LabelStyle's id. */
+  style: string;
+  /** A status label's status: one of its style's. */
+  status?: string;
+  on?: LabelOn;
+  /** Who changed it last. Absent for a label the sheet started with. */
+  by?: "human" | "model";
+  updatedAt: string;
+}
+
+/** The label styles every sheet has. A sheet keeps its own copy of each, as changed there. */
+export const BUILTIN_LABEL_STYLES: LabelStyle[] = [
+  { id: "title", name: "Title", kind: "title", fill: "none", size: "xl", shape: "plain", builtin: true },
+  { id: "note", name: "Note", kind: "note", fill: "yellow", size: "m", shape: "sticky", builtin: true },
+  { id: "callout", name: "Callout", kind: "callout", fill: "dark", size: "m", shape: "card", builtin: true },
+  { id: "status", name: "Status", kind: "status", fill: "grey", size: "s", shape: "pill", builtin: true,
+    statuses: [{ name: "Draft", color: "grey" }, { name: "In review", color: "orange" }, { name: "Approved", color: "green" }] },
+];
+
 export interface Design {
   id: string;
   projectId: string;
   name: string;
+  /** At least one. A sheet kept before tabs reads as one, "Sheet 1". */
+  tabs: DesignTab[];
   sections: DesignSection[];
+  labels: DesignLabel[];
+  labelStyles: LabelStyle[];
   version: number;
   /** Whether Undo has a version to go back to. */
   canUndo: boolean;
@@ -261,13 +342,121 @@ ${withYarn(f.html)}
 </body></html>`;
 }
 
+// ── a sheet's parts, as kept ──────────────────────────────────────────────────
+/** A sheet's tabs, sections, labels and label styles: what is kept, and what changes take. */
+export interface SheetData { name: string; tabs: DesignTab[]; sections: DesignSection[]; labels: DesignLabel[]; labelStyles: LabelStyle[] }
+type SheetIn = { name: string; sections: DesignSection[]; tabs?: DesignTab[]; labels?: DesignLabel[]; labelStyles?: LabelStyle[] };
+
+/**
+ * A sheet as it is read: a sheet kept before tabs is one tab, "Sheet 1", and every section says
+ * which tab it is on; the four built-in label styles are there as the sheet last changed them.
+ */
+export function sheetOf(d: SheetIn): SheetData {
+  const tabs = d.tabs?.length ? d.tabs : [{ id: "t1", name: "Sheet 1" }];
+  const tabIds = new Set(tabs.map((t) => t.id));
+  const sections = d.sections.map((s) => (s.tab && tabIds.has(s.tab) ? s : { ...s, tab: tabs[0].id }));
+  const kept = d.labelStyles ?? [];
+  const labelStyles = [...BUILTIN_LABEL_STYLES.map((b) => kept.find((s) => s.id === b.id) ?? b), ...kept.filter((s) => !BUILTIN_LABEL_STYLES.some((b) => b.id === s.id))];
+  const labels = (d.labels ?? []).filter((l) => tabIds.has(l.tab));
+  return { name: d.name, tabs, sections, labels, labelStyles };
+}
+/** A tab's sections, in order. */
+export const sectionsOn = <S extends Pick<DesignSection, "tab">>(sections: S[], tab: string) => sections.filter((s) => s.tab === tab);
+
+/** A label's style, or the built-in one of its kind when it is not there. */
+export function styleOf(styles: LabelStyle[], id: string): LabelStyle {
+  return styles.find((s) => s.id === id) ?? styles.find((s) => s.id === "note") ?? BUILTIN_LABEL_STYLES[1];
+}
+/** The colours a label is drawn in: a status label in its status's colour. `ink` null: the board's own ink. */
+export function labelColors(style: LabelStyle, status?: string): { fill: string; ink: string | null; color: LabelColor } {
+  const st = style.kind === "status" ? style.statuses?.find((x) => x.name === status) ?? style.statuses?.[0] : undefined;
+  const color = st?.color ?? style.fill;
+  const c = LABEL_COLORS[color] ?? LABEL_COLORS.none;
+  return { fill: c.fill, ink: c.ink, color };
+}
+/** How wide a label's words wrap by default, in the board's pixels: null for one line. */
+const LABEL_WIDTH: Record<LabelKind, number | null> = { title: null, note: 520, callout: 560, status: null };
+/**
+ * How a label is drawn, in the board's pixels: the studio's board and the sheet's pictures both
+ * draw from this, so a change to its style shows the same in each.
+ */
+export function labelLook(style: LabelStyle, status?: string) {
+  const font = LABEL_SIZES[style.size] ?? LABEL_SIZES.m;
+  const { fill, ink, color } = labelColors(style, status);
+  const pad = style.shape === "plain" ? [0, 0] : style.shape === "pill" ? [0.28, 0.75] : [0.6, 0.75];
+  return {
+    kind: style.kind, shape: style.shape, icon: style.icon ?? null, color, fill, ink, font,
+    weight: style.kind === "title" ? 700 : style.kind === "status" ? 600 : 500,
+    lineHeight: style.kind === "title" ? 1.1 : 1.4,
+    padY: Math.round(pad[0] * font), padX: Math.round(pad[1] * font),
+    radius: style.shape === "pill" ? 999 : style.shape === "card" ? Math.round(font * 0.35) : style.shape === "sticky" ? Math.round(font * 0.12) : 0,
+    shadow: style.shape === "sticky" || style.shape === "card",
+    width: LABEL_WIDTH[style.kind],
+  };
+}
+/** A label's words as drawn: a status label says its status. */
+export const labelText = (l: Pick<DesignLabel, "text" | "status">, style: LabelStyle) => (style.kind === "status" ? l.status ?? style.statuses?.[0]?.name ?? "Status" : l.text);
+/** A label's size, near enough, for a board laid out before it is drawn: the board itself measures it. */
+export function labelSize(l: Pick<DesignLabel, "text" | "status" | "width">, style: LabelStyle): { w: number; h: number } {
+  const k = labelLook(style, l.status);
+  const words = labelText(l, style) || " ";
+  const charW = k.font * 0.56;
+  const longest = Math.max(...words.split("\n").map((x) => x.length)) * charW;
+  const inner = l.width ?? k.width ?? Math.min(longest, 1800);
+  const lines = words.split("\n").reduce((n, line) => n + Math.max(1, Math.ceil((line.length * charW) / Math.max(charW, inner))), 0);
+  return { w: Math.round(Math.min(inner, Math.max(longest, charW)) + 2 * k.padX + (k.icon ? k.font * 1.3 : 0)), h: Math.round(lines * k.font * k.lineHeight + 2 * k.padY) };
+}
+
+/** Where a label is drawn on its tab's laid-out board, and for a Callout what it points at. A status on a frame or a section is a chip by its name instead. */
+export interface LaidLabel { id: string; x: number; y: number; w: number; h: number; to: { x: number; y: number; w: number; h: number } | null; chip: { frame?: string; section?: string } | null }
+/** Each of a tab's labels where it goes: placed ones where they are, attached ones from what they are on. */
+export function layoutLabels(labels: DesignLabel[], styles: LabelStyle[], lay: BoardLayout, size = labelSize): LaidLabel[] {
+  const sec = new Map(lay.sections.map((s) => [s.id, s] as const));
+  const frm = new Map(lay.sections.flatMap((s) => s.frames.map((f) => [f.id, f] as const)));
+  const out: LaidLabel[] = [];
+  for (const l of labels) {
+    const st = styleOf(styles, l.style);
+    const target = l.on?.frame ? frm.get(l.on.frame) : l.on?.section ? sec.get(l.on.section) : undefined;
+    if (l.on && !target) continue;
+    if (st.kind === "status" && target) { out.push({ id: l.id, x: target.x, y: target.y, w: 0, h: 0, to: null, chip: l.on!.frame ? { frame: l.on!.frame } : { section: l.on!.section } }); continue; }
+    const { w, h } = size(l, st);
+    const box = target ? { x: target.x, y: target.y, w: target.w, h: target.h } : null;
+    out.push({ id: l.id, x: (box?.x ?? 0) + l.x, y: (box?.y ?? 0) + l.y, w, h, to: st.kind === "callout" ? box : null, chip: null });
+  }
+  return out;
+}
+/** The board's box with its labels in it too: what the fit, the map and a picture of the tab take in. */
+export function withLabels(lay: BoardLayout, laid: LaidLabel[]): BoardLayout {
+  const boxes = laid.filter((l) => !l.chip);
+  if (!boxes.length) return lay;
+  const all = [...(lay.sections.length ? [{ x: lay.x, y: lay.y, w: lay.w, h: lay.h }] : []), ...boxes];
+  const x = Math.min(...all.map((b) => b.x)), y = Math.min(...all.map((b) => b.y));
+  return { ...lay, x, y, w: Math.max(...all.map((b) => b.x + b.w)) - x, h: Math.max(...all.map((b) => b.y + b.h)) - y };
+}
+/** The point on a box's edge nearest a point outside it: where a Callout's arrow ends. */
+export function edgePoint(b: { x: number; y: number; w: number; h: number }, px: number, py: number): { x: number; y: number } {
+  const x = Math.min(Math.max(px, b.x), b.x + b.w), y = Math.min(Math.max(py, b.y), b.y + b.h);
+  if (x !== px || y !== py) return { x, y };
+  // Inside it: out to the nearest side.
+  const d = [px - b.x, b.x + b.w - px, py - b.y, b.y + b.h - py], m = Math.min(...d);
+  return m === d[0] ? { x: b.x, y: py } : m === d[1] ? { x: b.x + b.w, y: py } : m === d[2] ? { x: px, y: b.y } : { x: px, y: b.y + b.h };
+}
+
 // ── changes ───────────────────────────────────────────────────────────────────
-/** A change to a sheet. Sections and frames are named by id, or a section by its name. */
+/** A change to a sheet. Tabs, sections, frames, labels and label styles are named by id, or by name. */
 export type DesignOp =
   | { op: "rename"; name: string }
-  | { op: "addSection"; name: string; note?: string; at?: number; x?: number; y?: number; width?: number }
+  | { op: "addTab"; name: string; at?: number; color?: TabColor | null }
+  | { op: "updateTab"; tab: string; name?: string; color?: TabColor | null }
+  | { op: "moveTab"; tab: string; to: number }
+  /** A copy of a tab, with copies of its sections, frames and labels, after it. */
+  | { op: "duplicateTab"; tab: string; name?: string }
+  /** With its sections, frames and labels. The last tab stays. */
+  | { op: "removeTab"; tab: string }
+  | { op: "addSection"; name: string; note?: string; at?: number; x?: number; y?: number; width?: number; tab?: string }
   | { op: "updateSection"; section: string; name?: string; note?: string; width?: number | null }
-  | { op: "moveSection"; section: string; to: number }
+  /** `to` counts among the sections of its tab; `tab` moves it to another, at the end unless `to` says. */
+  | { op: "moveSection"; section: string; to?: number; tab?: string }
   /** To a place on the board, its top left corner at x, y; null for both puts it back in the column. */
   | { op: "placeSection"; section: string; x: number | null; y: number | null }
   | { op: "removeSection"; section: string }
@@ -275,7 +464,7 @@ export type DesignOp =
    * A section and its frames, copied: from this sheet, or from another of the project's
    * (`source`, which the store fills in from `from`). The copies get new ids.
    */
-  | { op: "copySection"; section: string; from?: string; name?: string; at?: number; x?: number | null; y?: number | null; source?: DesignSection }
+  | { op: "copySection"; section: string; from?: string; name?: string; at?: number; x?: number | null; y?: number | null; tab?: string; source?: DesignSection; sourceLabels?: DesignLabel[] }
   /** On a pattern placed on the sheet, `size` shows it at one of SIZES (null: its own). A frame changed by id stays in its section when none is given. */
   | { op: "setFrame"; section?: string; frameId?: string; name?: string; width?: number; height?: number | null; html?: string; css?: string; note?: string; at?: number; size?: string | null }
   /**
@@ -285,7 +474,21 @@ export type DesignOp =
   | { op: "addPiece"; section: string; kind: PieceKind; id: string; name?: string; width?: number; height?: number; note?: string; at?: number; size?: string }
   | { op: "moveFrame"; frameId: string; section: string; at?: number }
   | { op: "duplicateFrame"; frameId: string; name?: string }
-  | { op: "removeFrame"; frameId: string };
+  | { op: "removeFrame"; frameId: string }
+  /**
+   * A label: on a tab at x, y, or attached to a frame or a section (`on`, or `frame` or `section`
+   * for short) at x, y from its top left. A status label on a frame that has one in that style
+   * already changes that one's status.
+   */
+  | { op: "addLabel"; text?: string; style?: string; status?: string; tab?: string; x?: number; y?: number; width?: number; on?: { frame?: string; section?: string }; frame?: string; section?: string }
+  /** `on` null lets it go, where it is unless x and y say; `tab` moves a label not attached to another tab. */
+  | { op: "setLabel"; label: string; text?: string; style?: string; status?: string; x?: number; y?: number; width?: number | null; on?: { frame?: string; section?: string } | null; frame?: string; section?: string; tab?: string }
+  | { op: "removeLabel"; label: string }
+  | { op: "addLabelStyle"; name: string; kind: LabelKind; fill?: LabelColor; size?: LabelSize; shape?: LabelShape; icon?: LabelIcon | null; statuses?: LabelStatus[] }
+  /** A status given with `was` renames that status: its labels keep up. One left out moves its labels to the first. */
+  | { op: "setLabelStyle"; labelStyle: string; name?: string; fill?: LabelColor; size?: LabelSize; shape?: LabelShape; icon?: LabelIcon | null; statuses?: (LabelStatus & { was?: string })[] }
+  /** Its labels become the built-in style of their kind. */
+  | { op: "removeLabelStyle"; labelStyle: string };
 
 /** A change that cannot be made, in words for the person or the model who asked. */
 export class DesignProblem extends Error {}
@@ -297,18 +500,59 @@ const cleanName = (s: unknown, what: string) => {
   return n;
 };
 const cleanNote = (s: unknown) => { const n = String(s ?? "").trim(); if (n.length > 1000) throw new DesignProblem("Keep a note under 1,000 characters."); return n || undefined; };
-const nextId = (sections: DesignSection[], p: "s" | "f") => {
-  const ids = p === "s" ? sections.map((s) => s.id) : sections.flatMap((s) => s.frames.map((f) => f.id));
-  return `${p}${1 + Math.max(0, ...ids.map((i) => Number(i.slice(1)) || 0))}`;
-};
+/** The next id with this prefix, one past the highest: "s4", "f12", "t3", "l7", "ls2". */
+const nextId = (ids: string[], p: string) => `${p}${1 + Math.max(0, ...ids.map((i) => (i.startsWith(p) ? Number(i.slice(p.length)) || 0 : 0)))}`;
+const newSectionId = (sections: DesignSection[]) => nextId(sections.map((s) => s.id), "s");
+const newFrameId = (sections: DesignSection[]) => nextId(sections.flatMap((s) => s.frames.map((f) => f.id)), "f");
 const place = <T,>(list: T[], item: T, at?: number) => { const i = at == null ? list.length : Math.max(0, Math.min(list.length, Math.round(at))); list.splice(i, 0, item); };
+/** A section put among its tab's sections: before the `at`-th of them, or after the last. */
+function placeOnTab(sections: DesignSection[], s: DesignSection, at?: number) {
+  const same = sections.filter((x) => x.tab === s.tab);
+  const i = at == null ? same.length : Math.max(0, Math.min(same.length, Math.round(at)));
+  if (!same.length) sections.push(s);
+  else if (i < same.length) sections.splice(sections.indexOf(same[i]), 0, s);
+  else sections.splice(sections.indexOf(same[same.length - 1]) + 1, 0, s);
+}
+const norm = (s: unknown) => String(s ?? "").trim().replace(/\s+/g, " ").toLowerCase();
 
-/** The section an op names: by id, or by name when no id matches. */
-export function findSection(sections: DesignSection[], ref: string): DesignSection {
-  const s = sections.find((x) => x.id === ref) ?? sections.find((x) => x.name.toLowerCase() === String(ref ?? "").trim().toLowerCase());
-  if (!s) throw new DesignProblem(`There is no section "${ref}". The sections are ${sections.map((x) => `${x.name} (${x.id})`).join(", ") || "none yet"}.`);
+/** The section an op names: by id, or by its name when only one section has it. */
+export function findSection(sections: DesignSection[], ref: string, tabs?: DesignTab[]): DesignSection {
+  const byId = sections.find((x) => x.id === ref);
+  if (byId) return byId;
+  const named = sections.filter((x) => norm(x.name) === norm(ref));
+  const tabName = (s: DesignSection) => tabs?.find((t) => t.id === s.tab)?.name;
+  if (named.length > 1) throw new DesignProblem(`More than one section is called "${ref}": ${named.map((x) => `${x.id}${tabName(x) ? ` on the tab ${tabName(x)}` : ""}`).join(", ")}. Give its id.`);
+  if (named.length) return named[0];
+  const many = tabs && tabs.length > 1;
+  const list = many
+    ? tabs.map((t) => `on ${t.name}: ${sections.filter((x) => x.tab === t.id).map((x) => `${x.name} (${x.id})`).join(", ") || "none"}`).join("; ")
+    : sections.map((x) => `${x.name} (${x.id})`).join(", ") || "none yet";
+  throw new DesignProblem(`There is no section "${ref}". The sections are ${list}.`);
+}
+/** Whether a problem is that a section of that name is not there, so a new one can be made for it. */
+export const noSuchSection = (e: unknown) => e instanceof Error && e.message.startsWith("There is no section ");
+
+/** The tab an op names: by id, or by its name. */
+export function findTab(tabs: DesignTab[], ref: string): DesignTab {
+  const t = tabs.find((x) => x.id === ref) ?? tabs.find((x) => norm(x.name) === norm(ref));
+  if (!t) throw new DesignProblem(`There is no tab "${ref}". The tabs are ${tabs.map((x) => `${x.name} (${x.id})`).join(", ")}.`);
+  return t;
+}
+/** A label style by id or name. */
+export function findLabelStyle(styles: LabelStyle[], ref: string): LabelStyle {
+  const s = styles.find((x) => x.id === ref) ?? styles.find((x) => norm(x.name) === norm(ref));
+  if (!s) throw new DesignProblem(`There is no label style "${ref}". The styles are ${styles.map((x) => `${x.name} (${x.id}, ${x.kind})`).join(", ")}.`);
   return s;
 }
+/** A label by id, or by its words when only one label has them. */
+function findLabel(labels: DesignLabel[], ref: string): DesignLabel {
+  const l = labels.find((x) => x.id === ref);
+  if (l) return l;
+  const named = labels.filter((x) => x.text && norm(x.text) === norm(ref));
+  if (named.length === 1) return named[0];
+  throw new DesignProblem(named.length > 1 ? `More than one label says "${ref}". Give its id.` : `There is no label "${ref}" on this sheet.${labels.length ? ` Its labels: ${labels.slice(0, 20).map((x) => `${x.id}${x.text ? ` "${cut(x.text, 30)}"` : x.status ? ` (${x.status})` : ""}`).join(", ")}${labels.length > 20 ? ` and ${labels.length - 20} more` : ""}.` : " It has none yet."}`);
+}
+const LIMITS = { tabs: 50, labels: 2000, styles: 40, statuses: 12, text: 2000 };
 /** A frame by its id, or by its name when only one frame has it; not there, the answer lists the frames. */
 function findFrame(sections: DesignSection[], id: string): { section: DesignSection; frame: DesignFrame; index: number } {
   for (const section of sections) {
@@ -340,9 +584,9 @@ function cleanSize(width: unknown, height: unknown): { width?: number; height?: 
 }
 
 /** A place on the board, in whole pixels. */
-function cleanAt(v: unknown, what: string): number {
+function cleanAt(v: unknown, what: string, whose = "section's"): number {
   const n = Math.round(Number(v));
-  if (v === null || v === undefined || v === "" || !Number.isFinite(n) || Math.abs(n) > DESIGN_LIMITS.far) throw new DesignProblem(`Give the section's ${what} on the board, in pixels: a number from -${DESIGN_LIMITS.far.toLocaleString("en")} to ${DESIGN_LIMITS.far.toLocaleString("en")}.`);
+  if (v === null || v === undefined || v === "" || !Number.isFinite(n) || Math.abs(n) > DESIGN_LIMITS.far) throw new DesignProblem(`Give the ${whose} ${what} on the board, in pixels: a number from -${DESIGN_LIMITS.far.toLocaleString("en")} to ${DESIGN_LIMITS.far.toLocaleString("en")}.`);
   return n;
 }
 /** A section's width: its frames wrap into rows to fit it. */
@@ -383,58 +627,207 @@ function place2(s: DesignSection, x: unknown, y: unknown) {
 
 /** A section copied: where from, its copy, and each frame's copy by the old frame's id. */
 export interface SectionCopy { from?: string; section: string; to: string; frames: Record<string, string> }
-/** The ids a change made: sections and frames, and what each copied section became. */
-export interface DesignMade { sections: string[]; frames: string[]; copies?: SectionCopy[] }
+/** The ids a change made: tabs, sections, frames, labels and label styles, and what each copied section became. */
+export interface DesignMade { sections: string[]; frames: string[]; copies?: SectionCopy[]; tabs?: string[]; labels?: string[]; labelStyles?: string[] }
+
+const cleanText = (s: unknown) => {
+  const t = String(s ?? "").replace(/\r\n?/g, "\n").trim();
+  if (t.length > LIMITS.text) throw new DesignProblem(`Keep a label under ${LIMITS.text.toLocaleString("en")} characters.`);
+  return t;
+};
+const cleanLabelWidth = (v: unknown) => {
+  const n = Math.round(Number(v));
+  if (!(n >= 80 && n <= 4000)) throw new DesignProblem("A label is 80 to 4,000 pixels wide. Leave the width out for its style's own.");
+  return n;
+};
+const oneOf = <T extends string>(v: unknown, list: readonly T[], what: string): T => {
+  if (!list.includes(v as T)) throw new DesignProblem(`A label style's ${what} is one of ${list.join(", ")}, not "${String(v)}".`);
+  return v as T;
+};
+const cleanTabColor = (v: unknown): TabColor | undefined => {
+  if (v === null || v === undefined || v === "none") return undefined;
+  if (!TAB_COLORS.includes(v as TabColor)) throw new DesignProblem(`A tab's colour is one of ${TAB_COLORS.join(", ")}, or null for none.`);
+  return v as TabColor;
+};
+/** A status style's statuses: one to twelve, each named once. */
+function cleanStatuses(list: unknown): LabelStatus[] {
+  if (!Array.isArray(list) || !list.length) throw new DesignProblem("A status style has at least one status, like Draft.");
+  if (list.length > LIMITS.statuses) throw new DesignProblem(`A status style has at most ${LIMITS.statuses} statuses.`);
+  const out: LabelStatus[] = [];
+  for (const x of list as { name?: unknown; color?: unknown }[]) {
+    const name = cleanName(x?.name, "status");
+    if (name.length > 40) throw new DesignProblem("Keep a status's name under 40 characters.");
+    if (out.some((y) => norm(y.name) === norm(name))) throw new DesignProblem(`There are two statuses called "${name}".`);
+    out.push({ name, color: oneOf(x?.color ?? "grey", LABEL_COLOR_NAMES, "status colour") });
+  }
+  return out;
+}
+/** What a label op attaches to: `on`, or `frame` or `section` for short; null to let go. */
+const onOf = (o: { on?: { frame?: string; section?: string } | null; frame?: string; section?: string }) =>
+  o.on === null ? null : o.on ?? (o.frame ? { frame: o.frame } : o.section ? { section: o.section } : undefined);
 
 /**
  * Apply changes in order, all or none. Returns the sheet as it is after them, and the ids of
- * the sections and frames they made, so the caller can say where its work went.
+ * what they made, so the caller can say where its work went.
  */
-export function applyDesignOps(design: { name: string; sections: DesignSection[] }, ops: DesignOp[], by: "human" | "model", now = new Date().toISOString()):
-  { name: string; sections: DesignSection[]; made: DesignMade; lint: Record<string, DesignLint[]> } {
-  let name = design.name;
-  const sections: DesignSection[] = structuredClone(design.sections);
+export function applyDesignOps(design: SheetIn, ops: DesignOp[], by: "human" | "model", now = new Date().toISOString()):
+  SheetData & { made: DesignMade; lint: Record<string, DesignLint[]> } {
+  const start = sheetOf(design);
+  let name = start.name;
+  const tabs: DesignTab[] = structuredClone(start.tabs);
+  const sections: DesignSection[] = structuredClone(start.sections);
+  let labels: DesignLabel[] = structuredClone(start.labels);
+  const labelStyles: LabelStyle[] = structuredClone(start.labelStyles);
   const made: DesignMade = { sections: [], frames: [] };
   const lint: Record<string, DesignLint[]> = {};
+  const add = (k: "tabs" | "labels" | "labelStyles", id: string) => (made[k] ??= []).push(id);
+  const tabOf = (ref: string | undefined, fallback: () => string) => (ref == null ? fallback() : findTab(tabs, ref).id);
+  const lastTab = () => tabs[tabs.length - 1].id;
+  /** A section by id or name. A name two sections have means the one made in this call, when one was. */
+  const sec = (ref: string) => {
+    const fresh = sections.filter((x) => made.sections.includes(x.id) && norm(x.name) === norm(ref));
+    return fresh.length === 1 && !sections.some((x) => x.id === ref) ? fresh[0] : findSection(sections, ref, tabs);
+  };
+  /** What a label is on, checked: a frame or a section of this sheet. */
+  const target = (on: { frame?: string; section?: string }): { on: LabelOn; tab: string; w: number; frame: boolean } => {
+    if (on.frame) { const f = findFrame(sections, on.frame); return { on: { frame: f.frame.id }, tab: f.section.tab!, w: f.frame.width, frame: true }; }
+    if (on.section) {
+      const s = sec(on.section);
+      const box = layoutDesign(sectionsOn(sections, s.tab!)).sections.find((x) => x.id === s.id);
+      return { on: { section: s.id }, tab: s.tab!, w: box?.w ?? BOARD.emptyW, frame: false };
+    }
+    throw new DesignProblem("Say what the label is on: a frame (by id or name) or a section.");
+  };
+  /** Where a label attached to it goes first: a title above it, a note or a callout beside it. */
+  const besideIt = (kind: LabelKind, t: { w: number; frame: boolean }) =>
+    kind === "status" ? { x: 0, y: 0 } : kind === "title" ? { x: 0, y: t.frame ? -260 : -480 } : { x: t.w + 120, y: 0 };
+  /** Where a label on a tab and on nothing goes first: above what is on the tab, after the others there. */
+  const aboveAll = (tab: string) => {
+    const lay = layoutDesign(sectionsOn(sections, tab));
+    const free = labels.filter((l) => l.tab === tab && !l.on).length;
+    return { x: (lay.sections.length ? lay.x : 0) + free * 640, y: (lay.sections.length ? lay.y : 0) - 600 };
+  };
+  /** A section and its frames copied onto a tab, with new ids, and the labels on them. */
+  const copySection = (src: DesignSection, tab: string, o: { name?: string; at?: number; keepPlace?: boolean; labels: DesignLabel[] }) => {
+    const s: DesignSection = { ...structuredClone(src), id: newSectionId(sections), name: o.name ?? src.name, tab, frames: [] };
+    if (!o.keepPlace) { delete s.x; delete s.y; }
+    placeOnTab(sections, s, o.at);
+    const frames: Record<string, string> = {};
+    for (const f of src.frames) {
+      const copy: DesignFrame = { ...structuredClone(f), id: newFrameId(sections), by, updatedAt: now };
+      s.frames.push(copy); frames[f.id] = copy.id; made.frames.push(copy.id);
+    }
+    made.sections.push(s.id);
+    for (const l of o.labels) {
+      const on = l.on?.frame ? (frames[l.on.frame] ? { frame: frames[l.on.frame] } : null) : l.on?.section === src.id ? { section: s.id } : null;
+      if (!on) continue;
+      const copy: DesignLabel = { ...structuredClone(l), id: nextId(labels.map((x) => x.id), "l"), tab, on, by, updatedAt: now };
+      labels.push(copy); add("labels", copy.id);
+    }
+    return { s, frames };
+  };
+  /** The labels on a section or its frames. */
+  const labelsOnSection = (list: DesignLabel[], s: DesignSection) => {
+    const ids = new Set(s.frames.map((f) => f.id));
+    return list.filter((l) => l.on?.section === s.id || (l.on?.frame && ids.has(l.on.frame)));
+  };
+  /** A status for a label in this style: one of its statuses, by name, or its first. */
+  const statusIn = (st: LabelStyle, status: unknown) => {
+    if (st.kind !== "status") return undefined;
+    if (status == null || status === "") return st.statuses?.[0]?.name;
+    const s = st.statuses?.find((x) => norm(x.name) === norm(status));
+    if (!s) throw new DesignProblem(`"${String(status)}" is not one of ${st.name}'s statuses: ${st.statuses?.map((x) => x.name).join(", ")}. Add it to the style first (updateLabelStyle).`);
+    return s.name;
+  };
+
   for (const o of ops) {
     switch (o.op) {
       case "rename": name = cleanName(o.name, "design"); break;
+
+      // ── tabs ──
+      case "addTab": {
+        if (tabs.length >= LIMITS.tabs) throw new DesignProblem(`A sheet has at most ${LIMITS.tabs} tabs.`);
+        const t: DesignTab = { id: nextId(tabs.map((x) => x.id), "t"), name: cleanName(o.name, "tab") };
+        const color = cleanTabColor(o.color); if (color) t.color = color;
+        place(tabs, t, o.at); add("tabs", t.id); break;
+      }
+      case "updateTab": {
+        const t = findTab(tabs, o.tab);
+        if (o.name !== undefined) t.name = cleanName(o.name, "tab");
+        if (o.color !== undefined) { const c = cleanTabColor(o.color); if (c) t.color = c; else delete t.color; }
+        break;
+      }
+      case "moveTab": { const t = findTab(tabs, o.tab); tabs.splice(tabs.indexOf(t), 1); place(tabs, t, o.to); break; }
+      case "duplicateTab": {
+        if (tabs.length >= LIMITS.tabs) throw new DesignProblem(`A sheet has at most ${LIMITS.tabs} tabs.`);
+        const t = findTab(tabs, o.tab);
+        const copy: DesignTab = { ...t, id: nextId(tabs.map((x) => x.id), "t"), name: o.name ? cleanName(o.name, "tab") : `${t.name} copy`.slice(0, 80) };
+        tabs.splice(tabs.indexOf(t) + 1, 0, copy); add("tabs", copy.id);
+        const before = [...labels];
+        const map: Record<string, string> = {};
+        for (const src of sectionsOn(sections, t.id)) {
+          const { s, frames } = copySection(src, copy.id, { keepPlace: true, labels: labelsOnSection(before, src) });
+          map[src.id] = s.id;
+          (made.copies ??= []).push({ section: src.id, to: s.id, frames });
+        }
+        // The labels on the tab itself, where they are.
+        for (const l of before.filter((x) => x.tab === t.id && !x.on)) {
+          const c: DesignLabel = { ...structuredClone(l), id: nextId(labels.map((x) => x.id), "l"), tab: copy.id, by, updatedAt: now };
+          labels.push(c); add("labels", c.id);
+        }
+        break;
+      }
+      case "removeTab": {
+        const t = findTab(tabs, o.tab);
+        if (tabs.length === 1) throw new DesignProblem(`${t.name} is the sheet's only tab, and a sheet keeps one. Delete its sections instead.`);
+        tabs.splice(tabs.indexOf(t), 1);
+        for (let i = sections.length - 1; i >= 0; i--) if (sections[i].tab === t.id) sections.splice(i, 1);
+        labels = labels.filter((l) => l.tab !== t.id);
+        break;
+      }
+
+      // ── sections ──
       case "addSection": {
-        const s: DesignSection = { id: nextId(sections, "s"), name: cleanName(o.name, "section"), frames: [] };
+        const s: DesignSection = { id: newSectionId(sections), name: cleanName(o.name, "section"), tab: tabOf(o.tab, lastTab), frames: [] };
         const note = cleanNote(o.note); if (note) s.note = note;
         if (o.x !== undefined || o.y !== undefined) place2(s, o.x, o.y);
         if (o.width != null) s.width = cleanSectionWidth(o.width);
-        place(sections, s, o.at); made.sections.push(s.id); break;
+        placeOnTab(sections, s, o.at); made.sections.push(s.id); break;
       }
       case "updateSection": {
-        const s = findSection(sections, o.section);
+        const s = sec(o.section);
         if (o.name !== undefined) s.name = cleanName(o.name, "section");
         if (o.note !== undefined) { const note = cleanNote(o.note); if (note) s.note = note; else delete s.note; }
         if (o.width === null) delete s.width; else if (o.width !== undefined) s.width = cleanSectionWidth(o.width);
         break;
       }
-      case "moveSection": { const s = findSection(sections, o.section); sections.splice(sections.indexOf(s), 1); place(sections, s, o.to); break; }
-      case "placeSection": { place2(findSection(sections, o.section), o.x, o.y); break; }
-      case "removeSection": { const s = findSection(sections, o.section); sections.splice(sections.indexOf(s), 1); break; }
+      case "moveSection": {
+        const s = sec(o.section);
+        if (o.to == null && o.tab == null) throw new DesignProblem("Say where the section goes: to (its place among the sections of its tab, from 0), or tab.");
+        const tab = o.tab != null ? findTab(tabs, o.tab).id : s.tab!;
+        sections.splice(sections.indexOf(s), 1);
+        // On another tab it stands in that tab's column, where nothing is in its way.
+        if (tab !== s.tab) { s.tab = tab; delete s.x; delete s.y; }
+        placeOnTab(sections, s, o.to);
+        break;
+      }
+      case "placeSection": { place2(sec(o.section), o.x, o.y); break; }
+      case "removeSection": { const s = sec(o.section); sections.splice(sections.indexOf(s), 1); break; }
       case "copySection": {
-        const src = o.source ?? findSection(sections, o.section);
-        const s: DesignSection = { ...structuredClone(src), id: nextId(sections, "s"), name: o.name ? cleanName(o.name, "section") : src.name, frames: [] };
+        const src = o.source ?? sec(o.section);
+        const fromHere = !o.source;
+        const tab = tabOf(o.tab, () => (fromHere ? src.tab! : lastTab()));
+        const { s, frames } = copySection(src, tab, { name: o.name ? cleanName(o.name, "section") : undefined, at: o.at, labels: fromHere ? labelsOnSection(labels, src) : (o.sourceLabels ?? []) });
         // Copied, it stands in the column unless placed: on top of the one it came from, it would hide it.
-        delete s.x; delete s.y;
         if (o.x != null || o.y != null) place2(s, o.x, o.y);
-        place(sections, s, o.at);
-        const frames: Record<string, string> = {};
-        for (const f of src.frames) {
-          const copy: DesignFrame = { ...structuredClone(f), id: nextId(sections, "f"), by, updatedAt: now };
-          s.frames.push(copy); frames[f.id] = copy.id; made.frames.push(copy.id);
-        }
-        made.sections.push(s.id);
         (made.copies ??= []).push({ ...(o.from ? { from: o.from } : {}), section: src.id, to: s.id, frames });
         break;
       }
+
+      // ── frames ──
       case "setFrame": {
         const found = o.frameId ? findFrame(sections, o.frameId) : null;
-        const s = o.section == null && found ? found.section : findSection(sections, o.section as string);
+        const s = o.section == null && found ? found.section : sec(o.section as string);
         // A piece is the thing itself: it has no code to change, and keeps the thing's shape.
         if (found?.frame.piece) {
           const f = found.frame;
@@ -480,7 +873,7 @@ export function applyDesignOps(design: { name: string; sections: DesignSection[]
           if (problems.length) lint[f.id] = problems;
         } else {
           if (o.frameId) throw new DesignProblem(`There is no frame "${o.frameId}" in this design.`);
-          const f: DesignFrame = { id: nextId(sections, "f"), name: cleanName(o.name, "frame"), width: size.width ?? DESIGN_DEVICES.desktop.width, html, css, by, updatedAt: now };
+          const f: DesignFrame = { id: newFrameId(sections), name: cleanName(o.name, "frame"), width: size.width ?? DESIGN_DEVICES.desktop.width, html, css, by, updatedAt: now };
           if (size.height) f.height = size.height;
           const note = cleanNote(o.note); if (note) f.note = note;
           place(s.frames, f, o.at); made.frames.push(f.id);
@@ -489,29 +882,151 @@ export function applyDesignOps(design: { name: string; sections: DesignSection[]
         break;
       }
       case "addPiece": {
-        const s = findSection(sections, o.section);
+        const s = sec(o.section);
         const piece = cleanPiece(o.kind, o.id, o.size);
         const size = cleanPieceSize(o.width, o.height);
-        const f: DesignFrame = { id: nextId(sections, "f"), name: cleanName(o.name, "piece"), width: size.width, height: size.height, html: "", css: "", piece, by, updatedAt: now };
+        const f: DesignFrame = { id: newFrameId(sections), name: cleanName(o.name, "piece"), width: size.width, height: size.height, html: "", css: "", piece, by, updatedAt: now };
         const note = cleanNote(o.note); if (note) f.note = note;
         place(s.frames, f, o.at); made.frames.push(f.id);
         break;
       }
       case "moveFrame": {
         const { section, frame, index } = findFrame(sections, o.frameId);
-        const to = findSection(sections, o.section);
+        const to = sec(o.section);
         section.frames.splice(index, 1); place(to.frames, frame, o.at); break;
       }
       case "duplicateFrame": {
         const { section, frame, index } = findFrame(sections, o.frameId);
-        const copy: DesignFrame = { ...structuredClone(frame), id: nextId(sections, "f"), name: o.name ? cleanName(o.name, "frame") : `${frame.name} copy`, by, updatedAt: now };
+        const copy: DesignFrame = { ...structuredClone(frame), id: newFrameId(sections), name: o.name ? cleanName(o.name, "frame") : `${frame.name} copy`, by, updatedAt: now };
         section.frames.splice(index + 1, 0, copy); made.frames.push(copy.id); break;
       }
       case "removeFrame": { const { section, index } = findFrame(sections, o.frameId); section.frames.splice(index, 1); break; }
+
+      // ── labels ──
+      case "addLabel": {
+        if (labels.length >= LIMITS.labels) throw new DesignProblem(`A sheet has at most ${LIMITS.labels.toLocaleString("en")} labels.`);
+        const st = findLabelStyle(labelStyles, o.style ?? (o.status != null ? "status" : "note"));
+        const onRef = onOf(o);
+        const t = onRef ? target(onRef) : null;
+        const status = statusIn(st, o.status);
+        // A frame or a section has one status in a style: another sets that one's.
+        const same = t && st.kind === "status" ? labels.find((l) => l.style === st.id && JSON.stringify(l.on) === JSON.stringify(t.on)) : undefined;
+        if (same) { same.status = status; same.by = by; same.updatedAt = now; add("labels", same.id); break; }
+        const tab = t ? t.tab : tabOf(o.tab, () => tabs[0].id);
+        const at = o.x != null || o.y != null ? { x: cleanAt(o.x ?? 0, "x", "label's"), y: cleanAt(o.y ?? 0, "y", "label's") } : t ? besideIt(st.kind, t) : aboveAll(tab);
+        const text = st.kind === "status" ? "" : cleanText(o.text) || (st.kind === "title" ? "Title" : st.kind === "callout" ? "Callout" : "Note");
+        const l: DesignLabel = { id: nextId(labels.map((x) => x.id), "l"), tab, x: at.x, y: at.y, text, style: st.id, by, updatedAt: now };
+        if (status) l.status = status;
+        if (t) l.on = t.on;
+        if (o.width != null) l.width = cleanLabelWidth(o.width);
+        labels.push(l); add("labels", l.id);
+        break;
+      }
+      case "setLabel": {
+        const l = findLabel(labels, o.label);
+        if (o.style !== undefined) {
+          const st = findLabelStyle(labelStyles, o.style);
+          l.style = st.id;
+          if (st.kind === "status") { l.status = statusIn(st, o.status ?? l.status); } else delete l.status;
+        } else if (o.status !== undefined) {
+          const st = styleOf(labelStyles, l.style);
+          if (st.kind !== "status") throw new DesignProblem(`${l.id} is a ${st.kind}, not a status: give it a status style first.`);
+          l.status = statusIn(st, o.status);
+        }
+        if (o.text !== undefined) l.text = cleanText(o.text);
+        const onRef = onOf(o);
+        if (onRef === null) {
+          // Let go where it is drawn now, unless told where.
+          if (l.on) {
+            const lay = layoutDesign(sectionsOn(sections, l.tab));
+            const box = l.on.frame ? lay.sections.flatMap((x) => x.frames).find((f) => f.id === l.on!.frame) : lay.sections.find((x) => x.id === l.on!.section);
+            l.x += box?.x ?? 0; l.y += box?.y ?? 0;
+            delete l.on;
+          }
+        } else if (onRef) {
+          const t = target(onRef);
+          if (JSON.stringify(t.on) !== JSON.stringify(l.on)) {
+            const at = besideIt(styleOf(labelStyles, l.style).kind, t);
+            l.on = t.on; l.tab = t.tab; l.x = at.x; l.y = at.y;
+          }
+        }
+        if (o.tab !== undefined) {
+          const tab = findTab(tabs, o.tab).id;
+          if (l.on && tab !== l.tab) throw new DesignProblem(`${l.id} is attached, so it is on its ${l.on.frame ? "frame's" : "section's"} tab. Let it go first (on: null).`);
+          l.tab = tab;
+        }
+        if (o.x !== undefined) l.x = cleanAt(o.x, "x", "label's");
+        if (o.y !== undefined) l.y = cleanAt(o.y, "y", "label's");
+        if (o.width === null) delete l.width; else if (o.width !== undefined) l.width = cleanLabelWidth(o.width);
+        l.by = by; l.updatedAt = now;
+        break;
+      }
+      case "removeLabel": { const l = findLabel(labels, o.label); labels.splice(labels.indexOf(l), 1); break; }
+
+      // ── label styles ──
+      case "addLabelStyle": {
+        if (labelStyles.length >= LIMITS.styles) throw new DesignProblem(`A sheet has at most ${LIMITS.styles} label styles.`);
+        const kind = oneOf(o.kind, LABEL_KINDS, "kind");
+        const nm = cleanName(o.name, "label style");
+        if (labelStyles.some((x) => norm(x.name) === norm(nm))) throw new DesignProblem(`There is a label style called ${nm} already.`);
+        const base = BUILTIN_LABEL_STYLES.find((b) => b.kind === kind)!;
+        const st: LabelStyle = {
+          id: nextId(labelStyles.map((x) => x.id), "ls"), name: nm, kind,
+          fill: o.fill != null ? oneOf(o.fill, LABEL_COLOR_NAMES, "fill") : base.fill,
+          size: o.size != null ? oneOf(o.size, Object.keys(LABEL_SIZES) as LabelSize[], "size") : base.size,
+          shape: o.shape != null ? oneOf(o.shape, LABEL_SHAPES, "shape") : base.shape,
+        };
+        if (o.icon) st.icon = oneOf(o.icon, LABEL_ICONS, "icon");
+        if (kind === "status") st.statuses = o.statuses ? cleanStatuses(o.statuses) : structuredClone(base.statuses!);
+        labelStyles.push(st); add("labelStyles", st.id);
+        break;
+      }
+      case "setLabelStyle": {
+        const st = findLabelStyle(labelStyles, o.labelStyle);
+        if (o.name !== undefined) {
+          const nm = cleanName(o.name, "label style");
+          if (labelStyles.some((x) => x !== st && norm(x.name) === norm(nm))) throw new DesignProblem(`There is a label style called ${nm} already.`);
+          st.name = nm;
+        }
+        if (o.fill !== undefined) st.fill = oneOf(o.fill, LABEL_COLOR_NAMES, "fill");
+        if (o.size !== undefined) st.size = oneOf(o.size, Object.keys(LABEL_SIZES) as LabelSize[], "size");
+        if (o.shape !== undefined) st.shape = oneOf(o.shape, LABEL_SHAPES, "shape");
+        if (o.icon === null) delete st.icon; else if (o.icon !== undefined) st.icon = oneOf(o.icon, LABEL_ICONS, "icon");
+        if (o.statuses !== undefined) {
+          if (st.kind !== "status") throw new DesignProblem(`${st.name} is a ${st.kind} style: only a status style has statuses.`);
+          const next = cleanStatuses(o.statuses);
+          // A status renamed takes its labels with it; one gone sends its labels to the first.
+          const renamed = new Map(o.statuses.filter((x) => x.was).map((x) => [norm(x.was), x.name.trim().replace(/\s+/g, " ")] as const));
+          for (const l of labels) if (l.style === st.id && l.status != null) {
+            const to = renamed.get(norm(l.status)) ?? next.find((x) => norm(x.name) === norm(l.status))?.name;
+            l.status = to ?? next[0].name;
+          }
+          st.statuses = next;
+        }
+        break;
+      }
+      case "removeLabelStyle": {
+        const st = findLabelStyle(labelStyles, o.labelStyle);
+        if (st.builtin) throw new DesignProblem(`${st.name} is one of the four styles every sheet has: change it, but it stays.`);
+        const to = BUILTIN_LABEL_STYLES.find((b) => b.kind === st.kind)!;
+        const kept = labelStyles.find((x) => x.id === to.id) ?? to;
+        for (const l of labels) if (l.style === st.id) { l.style = to.id; if (to.kind === "status") l.status = statusIn(kept, l.status && kept.statuses?.some((x) => x.name === l.status) ? l.status : undefined); }
+        labelStyles.splice(labelStyles.indexOf(st), 1);
+        break;
+      }
       default: throw new DesignProblem(`"${(o as { op: string }).op}" is not a change a design takes.`);
     }
   }
-  return { name, sections, made, lint };
+  // A label goes with what it is on: to its tab, and away with it.
+  const tabOfThing = new Map<string, string>();
+  for (const s of sections) { tabOfThing.set(`s:${s.id}`, s.tab!); for (const f of s.frames) tabOfThing.set(`f:${f.id}`, s.tab!); }
+  const tabIds = new Set(tabs.map((t) => t.id));
+  labels = labels.flatMap((l) => {
+    if (!l.on) return tabIds.has(l.tab) ? [l] : [];
+    const tab = tabOfThing.get(l.on.frame ? `f:${l.on.frame}` : `s:${l.on.section}`);
+    return tab ? [tab === l.tab ? l : { ...l, tab }] : [];
+  });
+  return { name, tabs, sections, labels, labelStyles, made, lint };
 }
 
 // ── the board ─────────────────────────────────────────────────────────────────
@@ -673,7 +1188,7 @@ h1,h2,h3{font-family:var(--font-display);letter-spacing:-.02em;margin:0}
 
 /** The sections a new sheet starts with, from the brand: "brand", or nothing for "blank". */
 export function designStarter(start: "brand" | "blank", o: { brand: string; hasLogo: boolean; now: string }): DesignSection[] {
-  if (start === "blank") return [{ id: "s1", name: "Pages", frames: [] }];
+  if (start === "blank") return [{ id: "s1", name: "Pages", tab: "t1", frames: [] }];
   const b = esc(o.brand || "Your brand");
   const brand = o.hasLogo ? `<a class="brand" href="#"><img src="yarn:logo" alt="${b}"></a>` : `<a class="brand" href="#">${b}</a>`;
   const header = `<header class="top">\n  ${brand}\n  <nav aria-label="Main"><a href="#">Product</a><a href="#">Pricing</a><a href="#">About</a><a href="#">Contact</a></nav>\n  <a class="btn primary" href="#">Get started</a>\n  <span class="menu" role="img" aria-label="Menu"><i></i><i></i><i></i></span>\n</header>`;
@@ -706,7 +1221,7 @@ ${footer}`;
   const pair = (role: string, label: string) => `<div class="pair" style="background:var(--color-${role});color:var(--color-on-${role})"><b>Aa</b> Text on ${label.toLowerCase()}</div>`;
   return [
     {
-      id: "s1", name: "Foundations", note: "The brand as the site uses it. The colours and fonts follow the Swatch.",
+      id: "s1", tab: "t1", name: "Foundations", note: "The brand as the site uses it. The colours and fonts follow the Swatch.",
       frames: [
         frame("f1", "Colours", 1440,
           `<main class="sheet">\n  <p class="eyebrow">Foundations</p>\n  <h1 class="title">Colours</h1>\n  <p class="lede">Every colour in this design comes from the Swatch. Change the Swatch, and the whole design follows.</p>\n  <div class="grid">\n    ${[["primary", "Primary"], ["secondary", "Secondary"], ["accent", "Accent"], ["neutral", "Neutral"], ["background", "Background"], ["text", "Text"]].map(([r, l]) => swatchChip(r, l)).join("\n    ")}\n  </div>\n  <div class="pairs">\n    ${[["primary", "Primary"], ["secondary", "Secondary"], ["accent", "Accent"], ["neutral", "Neutral"]].map(([r, l]) => pair(r, l)).join("\n    ")}\n  </div>\n</main>`,
@@ -720,7 +1235,7 @@ ${footer}`;
       ],
     },
     {
-      id: "s2", name: "Components", note: "Pieces every page shares.",
+      id: "s2", tab: "t1", name: "Components", note: "Pieces every page shares.",
       frames: [
         frame("f4", "Header", 1440, header, SITE_CSS),
         frame("f5", "Header, mobile", 390, header, SITE_CSS),
@@ -728,11 +1243,29 @@ ${footer}`;
       ],
     },
     {
-      id: "s3", name: "Pages", note: "Whole pages, on a computer and on a phone. Replace the words with the business's own.",
+      id: "s3", tab: "t2", name: "Pages", note: "Whole pages, on a computer and on a phone. Replace the words with the business's own.",
       frames: [
         frame("f7", "Home", 1440, home, SITE_CSS),
         frame("f8", "Home, mobile", 390, home, SITE_CSS),
       ],
     },
   ];
+}
+
+/**
+ * A new sheet's tabs, sections and labels. From the brand: a Foundations tab (the foundations and
+ * the shared components) and a Pages tab, its pages marked Draft under a Title. Blank: one tab.
+ */
+export function designStartSheet(start: "brand" | "blank", o: { brand: string; hasLogo: boolean; now: string }): { tabs: DesignTab[]; sections: DesignSection[]; labels: DesignLabel[] } {
+  const sections = designStarter(start, o);
+  if (start === "blank") return { tabs: [{ id: "t1", name: "Pages" }], sections, labels: [] };
+  const draft = (id: string, frame: string): DesignLabel => ({ id, tab: "t2", x: 0, y: 0, text: "", style: "status", status: "Draft", on: { frame }, updatedAt: o.now });
+  return {
+    tabs: [{ id: "t1", name: "Foundations" }, { id: "t2", name: "Pages" }],
+    sections,
+    labels: [
+      { id: "l1", tab: "t2", x: 0, y: -480, text: `${(o.brand || "Your brand").trim()} website`, style: "title", on: { section: "s3" }, updatedAt: o.now },
+      draft("l2", "f7"), draft("l3", "f8"),
+    ],
+  };
 }

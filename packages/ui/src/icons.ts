@@ -26,3 +26,5 @@ export { Volume2, VolumeX } from "lucide-react";
 export { ArrowUp, ArrowDown } from "lucide-react";
 // Stopping what a model is writing.
 export { Square } from "lucide-react";
+// Design sheets' labels: placing one, and the icons a label style can have.
+export { StickyNote, Flag } from "lucide-react";

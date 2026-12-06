@@ -12,8 +12,8 @@ A design sheet is a whole site on one board: its colours and type, the pieces ev
 
 Choose **New design**, name it, and choose how it starts:
 
-- **From your brand** starts with three sections. **Foundations** shows your colours, type, buttons and fields. **Components** has a header and a footer. **Pages** has a home page on a computer and on a phone. It is all drawn with your Swatch, so start by making the words your own.
-- **Blank** starts with one empty section.
+- **From your brand** starts with two tabs. The **Foundations** tab has two sections: **Foundations** shows your colours, type, buttons and fields, and **Components** has a header and a footer. The **Pages** tab has a home page on a computer and on a phone, under a title, each marked **Draft**. It is all drawn with your Swatch, so start by making the words your own.
+- **Blank** starts with one tab and one empty section.
 
 Or choose **Design with your model** and say what you want, like *our whole site: home, about, pricing and contact*. Your model designs it in a chat of its own while you carry on. You can watch the board change as it saves each frame.
 
@@ -21,11 +21,35 @@ Or choose **Design with your model** and say what you want, like *our whole site
 
 - Each section has a name, and can have a note beside it. Use **Add a section** for one of your own, such as *Shop* or *Checkout*. A section's menu renames it, moves it up or down, downloads it (as a picture, as code, or everything in it with a style guide), or deletes it.
 - A frame is a page, a screen or a piece of one, at a width: **Desktop** 1440, **Tablet** 834, **Mobile** 390, or one of your own. A frame is as tall as what is in it, unless you give it a fixed height, such as one phone screen.
-- **Fit the width** shows the widest section across the window, and **Whole sheet**, in the same zoom menu, shows all of it. Zoom goes from 2% to 400%. Pinch, or hold Ctrl and scroll, to zoom about the pointer; the zoom buttons and keys glide there. The labels stay the same size at any zoom.
+- **Fit the width** shows the widest section across the window, and **Whole sheet**, in the same zoom menu, shows all of the tab you are on. Zoom goes from 2% to 400%. Pinch, or hold Ctrl and scroll, to zoom about the pointer; the zoom buttons and keys glide there. The labels stay the same size at any zoom.
 - Double-click a frame to zoom to it, whole and in the middle, or a section's name to zoom to that section. Double-click the space between frames to fit again.
 - Scroll to move about the board, or drag the space between frames. Hold Space, or turn on the **Hand** (press H), to drag over the frames too. The keys are the editor's: Shift+1 fits, Shift+2 zooms to the selected frame, and Shift+0 is 100%.
-- When the sheet is bigger than the window, a map in the bottom left corner shows its sections and the part you are looking at. Press or drag on it to go there.
+- When the tab is bigger than the window, a map in the bottom left corner shows its sections and the part you are looking at. Press or drag on it to go there.
 - The moon at the right end of the bar switches the studio to Night, and the sun back to Day, as in Settings. Your frames stay in your brand's own colours either way.
+
+## Tabs
+
+A sheet has tabs along the bottom of the board, like a workbook's. Each tab is a board of its own, for one part of the site: *Foundations*, *Pages*, *Checkout*, *Emails*. A blank sheet has one tab, and the tab bar is there anyway, so **+** is ready when you want a second.
+
+- **+** adds a tab and lets you name it straight away. Double-click a tab, or press F2 on it, to rename it.
+- Drag a tab to put it somewhere else in the row. Right-click a tab, or press the **...** beside the tabs, for **Rename**, **Duplicate**, **Move left**, **Move right**, a **Colour** and **Delete**. Duplicate copies its sections, frames and labels as a new tab after it. Delete says what goes with the tab, and **Undo** brings it all back. A sheet always keeps one tab.
+- The arrow keys go from tab to tab when one has the focus. Ctrl+Page Down goes to the next tab and Ctrl+Page Up to the one before, from anywhere on the board.
+- Each tab keeps its own place and zoom, so going back to a tab shows it as you left it. The address has the tab in it, such as `?tab=t2`, so a link opens that tab.
+- To move a section to another tab, choose **Move to tab** in its menu, and pick a tab, or **A new tab**. A frame moves to a section on another tab from the **Section** list in its pane, which groups the sections by tab.
+- A model at work on another tab shows as a dot in its colour on that tab. Following it, the board goes to the tab it is working on.
+- The comments in the pane are the ones on the tab you are on, and the pane says how many are open on the others.
+
+## Labels
+
+Labels are words on the board itself, around and on your frames: a title over an area, a sticky note, a callout pointing at a frame, or a status such as *Draft*.
+
+- Press **Label** on the board's bar, or L, and click where it goes. The bar that shows says which kind of label you are placing, and you can pick another there. Escape stops.
+- Type its words, then press Enter, or Shift+Enter for a new line. Double-click a label, or press Enter on it, to change them.
+- Click on a frame or a section to place a label on it, and it moves with it. A callout gets an arrow to the frame it points at. Drag a loose label onto a frame or a section to put it on one. To let it go, set **Points at** in its pane to **Nothing**. With a label picked, the arrow keys move it, and Shift moves it further.
+- A status on a frame is a chip beside the frame's name, and on a section, beside the section's name. Press the chip to move it on to the next status: *Draft*, then *In review*, then *Approved*.
+- Pick a label to open it in the pane: its words, its style, its status, what it **Points at**, and **Delete**. Delete or Backspace on a picked label deletes it too, and **Undo** brings it back.
+
+**Label styles**, in the pane and on the placing bar, lists the styles on the sheet and how many labels use each. Change a style's fill, size, shape or icon, and every label in it changes. A status style has its own list of statuses and their colours. **New style** makes one of your own, such as *Needs copy* in your accent colour, from one of the four kinds. Title, Note, Callout and Status can be changed but not deleted.
 
 ## Arranging the board
 
@@ -35,7 +59,7 @@ The board is a canvas on a grid of dots, like a Figma file. Sections stand in a 
 - Drag a section's right edge in to wrap its frames into rows, and out again for one row. Pressed, the edge takes the left and right arrow keys too.
 - Sections never cover one another. One that grows, by wrapping or by more frames, pushes those under it down. Put a section down over another and it stays where you put it, while the other moves under it.
 - Drag a frame to move it along its section, or into another section. A bar shows where it will go.
-- **Tidy up**, on the board's bar once a section is placed, puts every section back in one column, in their order. **Undo** puts them back where they were.
+- **Tidy up**, on the board's bar once a section is placed, puts every section on the tab back in one column, in their order. A section's menu also moves it up or down within its tab, and **Fit this section** zooms to it. **Undo** puts them back where they were.
 - **Undo** takes back the last change to the sheet, whether you made it or your model did. Press it again to go further back.
 
 Your model can place sections too, with `arrange_design`.
@@ -69,9 +93,9 @@ A sheet can hold the project's own things beside its pages, such as a campaign's
 
 **Download** has three choices:
 
-- **The sheet, as a picture**: a PNG of the whole board, with its labels. **Picture** on a frame downloads that frame at twice the size.
-- **The code**: a ZIP with a page of HTML for each frame, filed by section. It also holds `tokens.css` with your brand, your fonts and the pictures the design uses. Open its `index.html` to see every page. A developer, or a model building the real site, can start from it.
-- **Everything**: a ZIP with the sheet as a picture, each section as a picture, all of the code, the fonts and the pictures the design uses, and a style guide. A big sheet takes a moment to put together. The style guide comes as `style-guide.html` and as a picture of it, and shows what the design is drawn with:
+- **The sheet, as a picture**: a PNG of the whole board, with its labels. On a sheet with several tabs this is **This tab, as a picture**, the tab you are on. **Picture** on a frame downloads that frame at twice the size.
+- **The code**: a ZIP with a page of HTML for each frame, filed by section, and by tab first when the sheet has several. It also holds `tokens.css` with your brand, your fonts and the pictures the design uses. Open its `index.html` to see every page. A developer, or a model building the real site, can start from it.
+- **Everything**: a ZIP with the sheet as a picture (on a sheet with several tabs, each tab as a picture in `tabs`), each section as a picture, all of the code, the fonts and the pictures the design uses, and a style guide. A big sheet takes a moment to put together. The style guide comes as `style-guide.html` and as a picture of it, and shows what the design is drawn with:
   - the brand's colours, fonts and corners, each with the CSS variable the pages use, such as `var(--color-primary)`, and how often and where it is used
   - any colour written out in the code instead of through a variable, saying when it is one of the brand's, so you can see what is off-brand
   - every type size and weight, largest first, each drawn in the display font
@@ -99,7 +123,7 @@ A comment can be replied to, resolved, opened again or deleted. **Comments** on 
 
 ## Your model
 
-Your model uses `create_design`, `set_design_frame`, `arrange_design`, `get_design` and `view_design`. Each frame it designs is drawn back to it, so it checks its own work. It is also told in words what is off: classes no CSS rule styles, boxes with a colour but no size, and what is cut off or wider than the frame. A model that reads only text, such as a small one on your own computer, can fix a frame from that alone. `get_design` marks the frames whose code is still the starter's. Its frames are marked **by your model** on the board. It puts patterns, Yarn and parts on a sheet with `arrange_design` too, and changes a pattern on the sheet with its pattern tools.
+Your model uses `create_design`, `set_design_frame`, `arrange_design`, `get_design` and `view_design`. It adds, renames and moves tabs, moves sections between them, and places and changes labels with `arrange_design`, keeping a page's status true as it works. `get_design` lists every tab, and `view_design` looks at one tab at a time. Each frame it designs is drawn back to it, so it checks its own work. It is also told in words what is off: classes no CSS rule styles, boxes with a colour but no size, and what is cut off or wider than the frame. A model that reads only text, such as a small one on your own computer, can fix a frame from that alone. `get_design` marks the frames whose code is still the starter's. Its frames are marked **by your model** on the board. It puts patterns, Yarn and parts on a sheet with `arrange_design` too, and changes a pattern on the sheet with its pattern tools.
 
 On a big sheet, your model can add up to 50 frames in one go with `arrange_design`, then look at the section they are in once, instead of a picture for every frame. It can copy a section, with all its frames, from one of the project's sheets to another. Several models can work on one sheet at the same time: each change is kept whole, and each picture a model gets is of the frame it asked for.
 

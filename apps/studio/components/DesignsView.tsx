@@ -21,11 +21,12 @@ const START = [
   { value: "blank", label: "Blank", what: "One empty section, for you or your model to fill." },
 ] as const;
 
-/** "4 sections, 10 frames", and the patterns, Yarn and parts placed beside them: ", 2 pieces". */
-export const counts = (d: Pick<DesignMeta, "sections">) => {
+/** "4 sections, 10 frames", and the patterns, Yarn and parts placed beside them: ", 2 pieces". More than one tab leads: "2 tabs, ". */
+export const counts = (d: Pick<DesignMeta, "sections"> & { tabs?: unknown[] }) => {
   const all = d.sections.flatMap((s) => s.frames);
   const pieces = all.filter((f) => f.piece).length, frames = all.length - pieces;
-  return `${d.sections.length} section${d.sections.length === 1 ? "" : "s"}, ${frames} frame${frames === 1 ? "" : "s"}${pieces ? `, ${pieces} piece${pieces === 1 ? "" : "s"}` : ""}`;
+  const tabs = d.tabs && d.tabs.length > 1 ? `${d.tabs.length} tabs, ` : "";
+  return `${tabs}${d.sections.length} section${d.sections.length === 1 ? "" : "s"}, ${frames} frame${frames === 1 ? "" : "s"}${pieces ? `, ${pieces} piece${pieces === 1 ? "" : "s"}` : ""}`;
 };
 
 export function DesignsView({ projectId }: { projectId: string }) {
