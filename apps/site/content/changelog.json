@@ -1,17 +1,19 @@
 {
   "note": "Newest first. Each version's entry is added when main gives the app that version: what is under next, or else the commits that changed the app (docs/RELEASING.md).",
-  "next": {
-    "title": "Pages made of layers",
-    "items": [
-      "Your model can build a page out of layers instead of writing its code: rows, columns and grids of words, pictures, buttons, form fields, icons, lines and space, each with a name such as Hero/Headline. knitted writes the page's HTML and CSS from them, in your Swatch, with the same type sizes and spacing on every page.",
-      "A page made of layers fits any width by itself. On a phone its rows become columns, its grids one column, its type and spacing smaller, and its buttons big enough for a finger.",
-      "A new page comes with its phone version beside it, which follows the page as it changes. Add phone version puts one beside any frame wider than a phone, a frame of code too.",
-      "Select a page to see an outline of its layers by name. Turn into code gives you its HTML and CSS to change by hand.",
-      "Your model builds pages with add_page and changes a few layers at a time by name with edit_frame. Each answer tells it in words what a person would trip on: words hard to read on their colour, a picture with no description, headings out of order, type or buttons too small, more than one main button in view.",
-      "In the code download, a page made of layers is one page that fits every width, and its versions link to it."
-    ]
-  },
   "entries": [
+    {
+      "version": "0.1.63",
+      "date": "2026-12-06",
+      "title": "Pages made of layers",
+      "items": [
+        "Your model can build a page out of layers instead of writing its code: rows, columns and grids of words, pictures, buttons, form fields, icons, lines and space, each with a name such as Hero/Headline. knitted writes the page's HTML and CSS from them, in your Swatch, with the same type sizes and spacing on every page.",
+        "A page made of layers fits any width by itself. On a phone its rows become columns, its grids one column, its type and spacing smaller, and its buttons big enough for a finger.",
+        "A new page comes with its phone version beside it, which follows the page as it changes. Add phone version puts one beside any frame wider than a phone, a frame of code too.",
+        "Select a page to see an outline of its layers by name. Turn into code gives you its HTML and CSS to change by hand.",
+        "Your model builds pages with add_page and changes a few layers at a time by name with edit_frame. Each answer tells it in words what a person would trip on: words hard to read on their colour, a picture with no description, headings out of order, type or buttons too small, more than one main button in view.",
+        "In the code download, a page made of layers is one page that fits every width, and its versions link to it."
+      ]
+    },
     {
       "version": "0.1.62",
       "date": "2026-12-06",
