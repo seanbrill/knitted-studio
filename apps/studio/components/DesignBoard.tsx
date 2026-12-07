@@ -1238,7 +1238,8 @@ export function DesignBoard({ projectId, initial, swatch, initialTab }: { projec
 
   return (
     <div className="design-page">
-      <header className="editor-bar" style={{ height: "var(--topbar-h)", borderBottom: "1px solid var(--line)", background: "var(--surface)", display: "flex", alignItems: "center", gap: "var(--space-3)", padding: "0 var(--space-3)", flexShrink: 0 }}>
+      <header className="editor-bar">
+        <div className="editor-lead">
         <Tip text={`Back to the designs in ${projectName}`}><Link href={`${home}/designs`} className="icon-btn" aria-label={`Back to the designs in ${projectName}`}><ArrowLeft size={16} /></Link></Tip>
         <div className="editor-title">
           <nav aria-label="Breadcrumbs" className="editor-where body-sm">
@@ -1253,11 +1254,13 @@ export function DesignBoard({ projectId, initial, swatch, initialTab }: { projec
           </div>
         </div>
         <span className="editor-presence"><ModelPresence variant="bar" /></span>
-        <div style={{ flex: 1 }} />
+        </div>
+        <div className="editor-tools">
         <div className="editor-group roomy">
           <Button size="sm" tip="A labelled part of the board, like Foundations, Components or Pages." onClick={() => setAsking({ kind: "section" })}><Plus size={14} aria-hidden /> Add a section</Button>
           <Button size="sm" aria-pressed={!!placing} tip="Words on the board: a title for an area, a note, a callout pointing at a frame, or a status. Or press L, then click where it goes." onClick={() => setPlacing(placing ? null : placeStyle)}><StickyNote size={14} aria-hidden /> Label</Button>
-          {anyPlaced && <Button size="sm" tip="Puts every section back in one column, in their order. Undo puts them back." onClick={tidy}><LayoutGrid size={14} aria-hidden /> Tidy up</Button>}
+          {/* Always on the bar, so its coming does not move the controls to another row, and the board with them. */}
+          <Button size="sm" disabled={!anyPlaced} tip={anyPlaced ? "Puts every section back in one column, in their order. Undo puts them back." : "Puts sections back in one column, once one is moved somewhere on the board."} onClick={tidy}><LayoutGrid size={14} aria-hidden /> Tidy up</Button>
         </div>
         <div className="editor-group">
           <IconButton label="Undo" hint="Takes back the last change to the sheet, yours or your model's." disabled={!design.canUndo} onClick={undo}><Undo2 size={16} /></IconButton>
@@ -1289,6 +1292,7 @@ export function DesignBoard({ projectId, initial, swatch, initialTab }: { projec
           <IconButton label={theme === "day" ? "Switch to Night" : "Switch to Day"} hint="The studio's own colours. Your frames stay in your brand." onClick={() => setTheme(theme === "day" ? "night" : "day")}>
             {theme === "day" ? <Moon size={16} /> : <Sun size={16} />}
           </IconButton>
+        </div>
         </div>
       </header>
 

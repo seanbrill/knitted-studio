@@ -636,8 +636,14 @@ body:has(.dialog, .viewer) .toasts { top: var(--space-4); bottom: auto; }
 .model-dot > span { width: 12px; height: 12px; border-radius: 50%; }
 .model-dot > span:not(.working) { background: var(--red); }
 
-/* ── The editor's top bar, when a lot is going on: the trail and the model's words shrink, nothing overlaps ── */
-.editor-title { display: grid; min-width: 0; flex: 0 1 auto; line-height: 1.2; }
+/* ── The editor's top bar: the name and what a model is doing lead, and the controls follow on the same
+   row while they fit beside them, or on a second row when they do not, so nothing is laid over anything ── */
+.editor-bar { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--space-3); min-height: var(--topbar-h); padding: 0 var(--space-3); border-bottom: 1px solid var(--line); background: var(--surface); flex-shrink: 0; }
+/* It starts from a set width, not from its words: whether the controls fit beside it then depends on the window alone, so a
+   model starting work, or a longer name, does not move them to another row and the board with them. */
+.editor-lead { display: flex; align-items: center; gap: var(--space-3); flex: 1 1 340px; min-width: 0; min-height: var(--topbar-h); }
+.editor-tools { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; column-gap: var(--space-3); flex: 0 1 auto; min-width: 0; min-height: var(--topbar-h); margin-left: auto; }
+.editor-title { display: grid; min-width: 0; flex: 0 1 auto; line-height: 1.2; overflow: hidden; }
 .editor-where { display: flex; align-items: center; gap: 2px; min-width: 0; color: var(--ink-muted); font-size: 11px; padding-left: 6px; }
 .editor-where svg { flex: none; }
 .editor-where-link { color: inherit; text-decoration: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; max-width: 220px; }
@@ -647,7 +653,8 @@ body:has(.dialog, .viewer) .toasts { top: var(--space-4); bottom: auto; }
 .editor-name-input { background: transparent; border: 1px solid transparent; border-radius: 6px; padding: 1px 5px; color: var(--ink); font: inherit; font-weight: 600; min-width: 6ch; max-width: 320px; flex: 0 1 auto; text-overflow: ellipsis; }
 .editor-name-input:hover { border-color: var(--line); }
 .editor-name-input:focus { border-color: var(--ember); outline: none; background: var(--surface-raised); }
-.editor-saved { font-size: 11px; color: var(--ink-muted); white-space: nowrap; flex: none; }
+/* As wide as its longest words, so Saving... and Saved never move the controls to another row and back. */
+.editor-saved { font-size: 11px; color: var(--ink-muted); white-space: nowrap; flex: none; display: inline-block; min-width: 10ch; }
 .editor-saved[data-state="error"] { color: var(--danger); }
 .editor-group { display: flex; align-items: center; gap: 2px; padding-left: var(--space-3); border-left: 1px solid var(--line); flex: none; }
 .editor-group.roomy { gap: var(--space-2); }
@@ -658,9 +665,11 @@ body:has(.dialog, .viewer) .toasts { top: var(--space-4); bottom: auto; }
 .editor-swatch-dots { display: inline-flex; }
 .editor-swatch-dots span { width: 12px; height: 12px; border-radius: 50%; margin-left: -4px; box-shadow: 0 0 0 1.5px var(--surface); }
 .editor-swatch-dots span:first-child { margin-left: 0; }
-.editor-presence { display: flex; flex: 0 1 auto; min-width: 0; max-width: 320px; }
+/* What a model is doing takes a set room, so its words, as they change, never move the controls to another row. */
+.editor-presence { display: flex; width: 200px; flex: 1 1 auto; min-width: 0; max-width: 320px; }
+.editor-presence:empty { display: none; }
 .editor-presence > * { max-width: 100%; min-width: 0; }
-.editor-bar > :not(.editor-title):not(.editor-presence) { flex-shrink: 0; }
+.editor-lead > :not(.editor-title):not(.editor-presence) { flex-shrink: 0; }
 .editor-wide { display: contents; }
 @media (max-width: 1500px) { .editor-presence { max-width: 200px; } }
 @media (max-width: 1240px) { .editor-wide { display: none; } .editor-size-px { display: none; } }

@@ -36,7 +36,8 @@ export function TopBar({ projectId, timeline, onTimeline, onHistory, onShortcuts
   const back = isPart ? `${base}/parts` : base;
 
   return (
-    <header className="editor-bar" style={{ height: "var(--topbar-h)", borderBottom: "1px solid var(--line)", background: "var(--surface)", display: "flex", alignItems: "center", gap: "var(--space-3)", padding: "0 var(--space-3)", flexShrink: 0 }}>
+    <header className="editor-bar">
+      <div className="editor-lead">
       <Tip text={isPart ? `Back to the parts in ${projectName}` : `Back to the patterns in ${projectName}`}><Link href={back} className="icon-btn" aria-label={isPart ? `Back to the parts in ${projectName}` : `Back to ${projectName}`}><ArrowLeft size={16} /></Link></Tip>
       <div className="editor-title">
         <nav aria-label="Breadcrumbs" className="editor-where body-sm">
@@ -54,8 +55,9 @@ export function TopBar({ projectId, timeline, onTimeline, onHistory, onShortcuts
       </div>
       {/* What a model is doing gives way first when the bar is full: its words are cut short, never laid over the name. */}
       <span className="editor-presence"><ModelPresence variant="bar" patternId={pattern.id} /></span>
+      </div>
 
-      <div style={{ flex: 1 }} />
+      <div className="editor-tools">
       <div className="editor-group roomy">
         {!isPart && <Tip text="Pattern lays out the design. Fill only changes the words and pictures in its open slots, as a batch or your model does.">
           <div><SegmentedControl<EditMode> label="Mode" value={mode} onChange={st.setMode} options={[{ value: "pattern", label: "Pattern" }, { value: "fill", label: "Fill" }]} /></div>
@@ -90,6 +92,7 @@ export function TopBar({ projectId, timeline, onTimeline, onHistory, onShortcuts
       {isPart
         ? <Tip text="Every change is already saved to the part. Back to Parts."><Link href={back} className="btn btn-primary">Done</Link></Tip>
         : <Button variant="primary" tip="Makes the finished files from this pattern, as pictures or a video." onClick={onKnit} disabled={knitting}>{knitting ? "Knitting..." : "Knit"}</Button>}
+      </div>
 
       <CustomSizeDialog open={custom} onOpenChange={setCustom} current={pattern.size} what={pattern.name} onApply={(sz) => st.dispatch({ type: "setSize", size: sz }, { label: "Resize" })} />
     </header>

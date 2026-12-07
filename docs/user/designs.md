@@ -59,7 +59,7 @@ The board is a canvas on a grid of dots, like a Figma file. Sections stand in a 
 - Drag a section's right edge in to wrap its frames into rows, and out again for one row. Pressed, the edge takes the left and right arrow keys too.
 - Sections never cover one another. One that grows, by wrapping or by more frames, pushes those under it down. Put a section down over another and it stays where you put it, while the other moves under it.
 - Drag a frame to move it along its section, or into another section. A bar shows where it will go.
-- **Tidy up**, on the board's bar once a section is placed, puts every section on the tab back in one column, in their order. A section's menu also moves it up or down within its tab, and **Fit this section** zooms to it. **Undo** puts them back where they were.
+- **Tidy up**, on the board's bar (ready once a section is placed), puts every section on the tab back in one column, in their order. A section's menu also moves it up or down within its tab, and **Fit this section** zooms to it. **Undo** puts them back where they were.
 - **Undo** takes back the last change to the sheet, whether you made it or your model did. Press it again to go further back.
 
 Your model can place sections too, with `arrange_design`.

@@ -654,6 +654,8 @@ test("sections go anywhere on the grid, by a drag or the keys; a section wraps i
   const onScreen = (name) => page.locator("section.design-section", { has: page.getByRole("heading", { name, exact: true }) });
   const still = async (loc) => { let a = await loc.boundingBox(); for (let i = 0; i < 40; i++) { await page.waitForTimeout(60); const b = await loc.boundingBox(); if (Math.abs(a.x - b.x) < 0.5 && Math.abs(a.y - b.y) < 0.5 && Math.abs(a.width - b.width) < 0.5) return b; a = b; } return a; };
 
+  // Tall enough that the board's map, in its corner, is not over a section's name.
+  await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto(`${studio.url}/projects/${projectId}/designs/${sheet.id}`);
   await page.getByRole("heading", { name: "Gamma", exact: true }).waitFor();
   await serverHas(studio, `/api/designs/${sheet.id}/board`, (d) => d.sections.every((x) => x.frames.every((f) => f.measured > 0)));
@@ -756,9 +758,11 @@ test("sections go anywhere on the grid, by a drag or the keys; a section wraps i
   // Tidy up puts every section back in one column; Undo puts them back where they were.
   await page.getByRole("button", { name: "Tidy up" }).click();
   await serverHas(studio, `/api/designs/${sheet.id}/board`, (d) => d.sections.every((x) => x.x == null));
-  await page.getByRole("button", { name: "Tidy up" }).waitFor({ state: "detached" });
+  // Nothing left to tidy: it stays on the bar, so the bar keeps its rows, and waits for a section moved.
+  await page.waitForFunction(() => [...document.querySelectorAll("button")].some((b) => b.textContent.trim() === "Tidy up" && b.disabled));
   await page.getByText("Put the sections back in a column").waitFor();
   await page.locator(".toast-action", { hasText: "Undo" }).click();
   await serverHas(studio, `/api/designs/${sheet.id}/board`, (d) => d.sections.every((x) => x.x != null));
-  await page.getByRole("button", { name: "Tidy up" }).waitFor();
+  await page.waitForFunction(() => [...document.querySelectorAll("button")].some((b) => b.textContent.trim() === "Tidy up" && !b.disabled));
+  await page.setViewportSize({ width: 1440, height: 900 });
 });
