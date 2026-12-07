@@ -2,6 +2,14 @@
   "note": "Newest first. Each version's entry is added when main gives the app that version: what is under next, or else the commits that changed the app (docs/RELEASING.md).",
   "entries": [
     {
+      "version": "0.1.71",
+      "date": "2026-12-07",
+      "title": "Fixes and improvements",
+      "items": [
+        "Callouts beside their section, never over a frame or each other"
+      ]
+    },
+    {
       "version": "0.1.70",
       "date": "2026-12-07",
       "title": "A tidier bar on design sheets, and Review one at a time",
