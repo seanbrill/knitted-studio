@@ -12,8 +12,13 @@
 // Electron is passed in, so test/update.test.mjs can load this file in plain Node.
 //
 // Checking is the person's choice. The privacy page promises that nothing leaves the
-// computer unless they send it, so the app asks once whether to check by itself, the menu
-// can change the answer, and Check for Updates always works.
+// computer unless they send it, so the app asks once whether to look by itself (a card at
+// the foot of the sidebar), the menu and Settings, About can change the answer, and Check
+// for Updates always works.
+//
+// It reports a state the window shows (Updates.tsx, through preload.cjs): the version by
+// the logo gets a dot when a newer one is out, and the card at the foot of the sidebar
+// says what it has, downloads it, and restarts into it once no knit is running.
 //
 //   macOS    the .zip, unzipped in userData, its signature and bundle id checked, then
 //            swapped for the knitted.app that is running.
@@ -32,8 +37,12 @@ import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 
 export const SITE = "https://knitted.filefreak.page";
-const DOWNLOAD_PAGE = `${SITE}/download/`;
-const DAY = 24 * 60 * 60 * 1000;
+export const DOWNLOAD_PAGE = `${SITE}/download/`;
+/** Looking by itself, it looks every 30 minutes, so a new version shows within the half hour. */
+export const EVERY = 30 * 60 * 1000;
+/** And when the computer wakes or the window comes to the front, if it last looked this long ago. */
+export const AGAIN = 10 * 60 * 1000;
+const NOTES_MAX = 64 * 1024;
 /** Where FileFreak answers for public files, and the release folder, one v<version> folder in it per release. */
 export const FILES = "https://filefreak.link";
 export const RELEASES = "5bb0d646-3b13-46ea-9e6f-d9963887d32c";
@@ -82,7 +91,7 @@ export function offered(releases, current) {
 export function pickUpdate(releases, current, platform, arch) {
   for (const r of offered(releases, current)) {
     const file = fileFor(r, platform, arch);
-    if (file) return { version: String(r.version), file };
+    if (file) return { version: String(r.version), file, notes: typeof r.notes === "string" ? r.notes.slice(0, NOTES_MAX) : null };
   }
   return null;
 }
@@ -126,7 +135,8 @@ export async function versionsIn(fetch, folder = RELEASES) {
 /**
  * A version's installers, as the site's list has them, each with the SHA-256 its folder's
  * SHA256SUMS.txt records. publish-release.mjs sends that file last, so until it is there
- * the version is still going up (finished: false).
+ * the version is still going up (finished: false). Its notes are NOTES.md, the version's
+ * entry in the changelog, when the release has them (0.1.67 on).
  */
 export async function releaseIn(fetch, { version, id }) {
   const files = (await listing(fetch, id)).filter((i) => i.kind === "file");
@@ -136,11 +146,20 @@ export async function releaseIn(fetch, { version, id }) {
     const m = /^([0-9a-f]{64}) [ *](.+)$/i.exec(line.trim());
     if (m) hashes.set(m[2], m[1].toLowerCase());
   }
+  const notesFile = files.find((i) => i.name === "NOTES.md");
+  const notes = notesFile ? await ask(fetch, raw(notesFile.id), "text").then((t) => t.slice(0, NOTES_MAX), () => null) : null;
   return {
     version,
     finished: !!sums,
-    files: files.filter((i) => systemOf(i.name)).map((i) => ({ system: systemOf(i.name), arch: archOf(i.name), name: i.name, url: raw(i.id), sha256: hashes.get(i.name) ?? "not recorded" })),
+    notes,
+    files: files.filter((i) => systemOf(i.name)).map((i) => ({ system: systemOf(i.name), arch: archOf(i.name), name: i.name, url: raw(i.id), sha256: hashes.get(i.name) ?? "not recorded", size: Number(i.sizeBytes) || null })),
   };
+}
+
+/** A version's notes from the release folder, or null: for "Updated to" after an update. */
+export async function notesOf(fetch, version, folder = RELEASES) {
+  const v = (await versionsIn(fetch, folder)).find((x) => x.version === String(version).replace(/^v/, ""));
+  return v ? (await releaseIn(fetch, v)).notes : null;
 }
 
 /** pickUpdate, from the release folder itself. Only the versions it may offer are opened, newest first. */
@@ -171,40 +190,62 @@ export function untranslocated(bundle, mounts) {
   return line ? line.slice(0, line.indexOf(on)) : null;
 }
 
+
 /**
  * @param electron { app, dialog, net, shell, BrowserWindow, Menu }
- * @param quit closes the server and exits, as main.mjs does
+ * @param o.onChange  (state) => void, whenever the state changes: main.mjs sends it to the window
+ * @param o.quit      closes the server and exits, as main.mjs does
+ * @param o.busy      async () => how many knits are running or waiting (a restart stops them)
+ * @param o.show      opens the window, for the menu's Check for Updates when it is closed
+ *
+ * state: { phase: "idle"|"checking"|"current"|"available"|"downloading"|"ready"|"failed"|"manual"|"updated",
+ *          current, auto, ask, version?, notes?, size?, got?, total?, startedAt?, message?, mismatch?, page?, waiting?, from? }
+ *
+ * auto is whether it looks by itself: null until the person answers, and ask is true while
+ * an installed copy has that one question to put (the card asks it). notes is the release's NOTES.md, for the card and What's new. "updated" is the first start
+ * of a new version: the card says so once, with its notes. Dismissing an offer hides it until
+ * a newer version (prefs.skipped); Check for Updates still shows it. Looking by itself, it
+ * looks every 30 minutes, and when the computer wakes or the window comes to the front
+ * (nudge), quietly: see check().
+ *
+ * platform and arch are this computer's; a test names them, so it means the same on any host.
  */
-export function createUpdater({ app, dialog, net, shell, BrowserWindow, Menu }, { quit, feed = process.env.KNITTED_UPDATE_URL }) {
+export function createUpdater({ app, dialog, net, shell, BrowserWindow, Menu }, { version, onChange, quit, busy = async () => 0, show, feed = process.env.KNITTED_UPDATE_URL, platform = process.platform, arch = process.arch, now = Date.now }) {
   const dir = join(app.getPath("userData"), "update");
   const prefsFile = join(app.getPath("userData"), "updates.json");
-  const current = app.getVersion();
-  const mac = process.platform === "darwin";
-  const menuName = mac ? "the knitted menu" : "the Help menu";
-  let busy = false;       // a check or a download is under way
-  let ready = null;       // { version, install(relaunch) }, once a download is in place
-  let postponed = null;   // the version the person said Not Now to, this launch
-  let first = null, timer = null;
+  const current = version ?? app.getVersion();
+  const mac = platform === "darwin";
+  let state = { phase: "idle", current, auto: null, ask: false };
+  let found = null;        // { version, file, notes } of what is on offer
+  let install = null;      // (relaunch) => void, once the download is in place
+  let stop = null;         // aborts the download
+  let afterKnits = null;   // the timer waiting for knits to finish before a restart
+  let timer = null;
+  let looking = false;     // a check is under way
+  let lastLook = 0;        // when it last looked, asked or not
 
   const prefs = () => { try { return JSON.parse(readFileSync(prefsFile, "utf8")); } catch { return {}; } };
+  const keep = (patch) => { try { writeFileSync(prefsFile, JSON.stringify({ ...prefs(), ...patch })); } catch { /* not kept: asked again, or a note is lost */ } };
+  const autoNow = () => { const a = prefs().auto; return a === true || a === false ? a : null; };
+  const set = (patch) => { const auto = autoNow(); state = { ...patch, current, auto, ask: auto === null && !!app.isPackaged }; onChange?.(state); };
+  const offer = () => ({ version: found.version, notes: found.notes ?? null, size: found.file.size ?? null });
   const window = () => BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
   const ask = async (o) => { const w = window(); return (await (w ? dialog.showMessageBox(w, { noLink: true, ...o }) : dialog.showMessageBox({ noLink: true, ...o }))).response; };
   const offerPage = async (message, detail) => {
     if (await ask({ type: "info", message, detail, buttons: ["Open Download Page", "Close"], defaultId: 0, cancelId: 1 }) === 0) shell.openExternal(DOWNLOAD_PAGE);
   };
-  const failed = (message, e) => offerPage(message, `${String(e?.message ?? e)}\n\nYou can download the newest version from the Download page instead.`);
 
   const fetch = (url, init) => net.fetch(url, init);
   /** A list as the website publishes it: its own, or a stand-in's (KNITTED_UPDATE_URL, to try an update by hand). */
   const fromList = async (url) => {
     const res = await fetch(url, { signal: AbortSignal.timeout(20_000) });
     if (!res.ok) throw new Error(`The website answered ${res.status}.`);
-    return pickUpdate((await res.json()).releases, current, process.platform, process.arch);
+    return pickUpdate((await res.json()).releases, current, platform, arch);
   };
   async function find() {
     if (feed) return fromList(feed);
     try {
-      return await latest(fetch, current, process.platform, process.arch);
+      return await latest(fetch, current, platform, arch);
     } catch (e) {
       console.error("[update] release folder:", e?.message ?? e);
       return fromList(`${SITE}/releases.json`);
@@ -225,8 +266,8 @@ export function createUpdater({ app, dialog, net, shell, BrowserWindow, Menu }, 
       }
       return { kind: "mac", bundle, exe: join(bundle, "Contents/MacOS", basename(app.getPath("exe"))) };
     }
-    if (process.platform === "win32") return { kind: "win" };
-    if (process.platform === "linux") {
+    if (platform === "win32") return { kind: "win" };
+    if (platform === "linux") {
       const image = process.env.APPIMAGE;
       if (!image) return { why: "This copy was not installed as an AppImage, so it cannot replace itself." };
       if (!writable(dirname(image)) || !writable(image)) return { why: "knitted is in a folder it cannot write to." };
@@ -237,30 +278,33 @@ export function createUpdater({ app, dialog, net, shell, BrowserWindow, Menu }, 
 
   async function download(file, to) {
     const w = window();
-    const stop = new AbortController();
+    const ctl = new AbortController();
+    stop = () => ctl.abort(new Error("Cancelled. Nothing changed."));
     let idle;
-    const wait = () => { clearTimeout(idle); idle = setTimeout(() => stop.abort(new Error("The download stopped answering.")), 60_000); };
+    const wait = () => { clearTimeout(idle); idle = setTimeout(() => ctl.abort(new Error("The download stopped answering.")), 60_000); };
     wait();
     try {
-      const res = await net.fetch(file.url, { signal: stop.signal });
+      const res = await net.fetch(file.url, { signal: ctl.signal });
       if (!res.ok || !res.body) throw new Error(`The download answered ${res.status}.`);
       const total = Number(res.headers.get("content-length")) || 0;
       const hash = createHash("sha256");
       let got = 0, shown = -1;
+      const startedAt = now();
       const count = new Transform({
         transform(chunk, _enc, done) {
           wait();
           hash.update(chunk);
           got += chunk.length;
           const pct = total ? Math.floor((got * 100) / total) : -1;
-          if (pct !== shown) { shown = pct; w?.setProgressBar(pct / 100); }
+          if (pct !== shown) { shown = pct; w?.setProgressBar(pct / 100); set({ phase: "downloading", ...offer(), got, total, startedAt }); }
           done(null, chunk);
         },
       });
       await pipeline(Readable.fromWeb(res.body), count, createWriteStream(to));
-      if (hash.digest("hex") !== String(file.sha256).toLowerCase()) throw new Error("The download is not the file the release lists: its SHA-256 is different.");
+      if (hash.digest("hex") !== String(file.sha256).toLowerCase()) throw Object.assign(new Error("The download is not the file the release lists: its SHA-256 is different, so it was deleted and nothing changed. This can be a bad connection."), { mismatch: true });
     } finally {
       clearTimeout(idle);
+      stop = null;
       w?.setProgressBar(-1);
     }
   }
@@ -311,103 +355,164 @@ export function createUpdater({ app, dialog, net, shell, BrowserWindow, Menu }, 
     rmSync(old, { recursive: true, force: true });
   }
 
-  async function offerRestart() {
-    const r = await ask({ type: "info", message: "Restart knitted to finish updating?", detail: `knitted ${ready.version} is ready. A knit that is still running will stop.`, buttons: ["Restart Now", "When I Quit"], defaultId: 0, cancelId: 1 });
-    if (r !== 0 || !ready) return;
-    const { install } = ready;
-    ready = null;
-    try { install(true); } catch (e) { await failed("knitted could not install the update.", e); return; }
+  /**
+   * Looks for a newer version. Returns the state it ends in. Asked (manual: Check for Updates,
+   * in the menu or Settings), it says it is checking, says so if it could not, and shows a
+   * dismissed version again. On its own it is quiet: what the card shows stays while it looks,
+   * a look that fails (asleep, offline, the website down) changes nothing and the next one
+   * tries again, and a version the person dismissed stays hidden. The "updated" note stays
+   * up while it looks, either way.
+   */
+  async function check({ manual = false } = {}) {
+    if (looking || ["downloading", "ready"].includes(state.phase)) return state;
+    const note = state.phase === "updated" ? state : null;
+    const loud = manual && !note;
+    looking = true;
+    lastLook = now();
+    if (loud) set({ phase: "checking" });
+    try {
+      found = await find();
+    } catch (e) {
+      if (loud) set({ phase: "failed", message: `knitted could not check for updates. ${e?.message ?? e}`, page: DOWNLOAD_PAGE });
+      else console.error("[update] check:", e?.message ?? e);
+      return state;
+    } finally { looking = false; }
+    if (!found || (!manual && prefs().skipped === found.version)) {
+      if (!note) set({ phase: "current" });
+      return state;
+    }
+    const where = await here();
+    if (where.why) set({ phase: "manual", ...offer(), message: where.why, page: DOWNLOAD_PAGE });
+    else if (!checkable(found.file)) set({ phase: "manual", ...offer(), message: "The release does not list this file's SHA-256, so knitted cannot check the download and will not install it by itself.", page: DOWNLOAD_PAGE });
+    else set({ phase: "available", ...offer() });
+    return state;
+  }
+
+  /** Downloads what check() found; then (restart) restarts into it once no knit is running. */
+  async function get({ restart: then = false } = {}) {
+    if (!found || !["available", "failed"].includes(state.phase)) return;
+    const where = await here();
+    if (where.why) return set({ phase: "manual", ...offer(), message: where.why, page: DOWNLOAD_PAGE });
+    set({ phase: "downloading", ...offer(), got: 0, total: found.file.size ?? 0, startedAt: now() });
+    try {
+      install = await prepare(where, found.version, found.file);
+      set({ phase: "ready", ...offer() });
+    } catch (e) {
+      // Nothing half-downloaded or refused is kept.
+      await rm(dir, { recursive: true, force: true }).catch(() => {});
+      if (where.staged) await rm(where.staged, { force: true }).catch(() => {});
+      set({ phase: "failed", ...offer(), message: String(e?.message ?? e), mismatch: !!e?.mismatch, page: DOWNLOAD_PAGE });
+      return;
+    }
+    if (then) await later({ whenIdle: true });
+  }
+
+  function restart() {
+    const go = install;
+    if (!go) return;
+    install = null;
+    clearInterval(afterKnits);
+    afterKnits = null;
+    // The new version's first start says it was updated, with these notes (welcome()).
+    keep({ updated: { from: current, to: found?.version, notes: found?.notes ?? null } });
+    try { go(true); } catch (e) { keep({ updated: null }); set({ phase: "failed", ...(found ? offer() : {}), message: `knitted could not install the update. ${e?.message ?? e}`, page: DOWNLOAD_PAGE }); return; }
     quit(0);
   }
 
-  /** manual: the person asked, so every outcome gets an answer. Otherwise only news does. */
-  async function check({ manual }) {
-    if (ready) return manual ? offerRestart() : undefined;
-    if (busy) {
-      if (manual) await ask({ type: "info", message: "knitted is already getting an update.", detail: "It asks to restart when the update is in place.", buttons: ["OK"] });
-      return;
-    }
-    busy = true;
-    try {
-      let found;
-      try {
-        found = await find();
-      } catch (e) {
-        if (manual) await failed("knitted could not check for updates.", e);
-        else console.error("[update] check:", e?.message ?? e);
-        return;
-      }
-      if (!found) {
-        if (manual) await ask({ type: "info", message: "knitted is up to date.", detail: `You have ${current}, the newest version.`, buttons: ["OK"] });
-        return;
-      }
-      // Each version is news once a launch, unless the person asks.
-      if (!manual) { if (postponed === found.version) return; postponed = found.version; }
-      const where = await here();
-      if (where.why) return offerPage(`knitted ${found.version} is out.`, `You have ${current}. ${where.why}`);
-      if (!checkable(found.file)) return offerPage(`knitted ${found.version} is out.`, `You have ${current}. The release does not list this file's SHA-256, so knitted cannot check the download, and will not install it by itself.`);
-      const r = await ask({ type: "info", message: `knitted ${found.version} is out.`, detail: `You have ${current}. knitted downloads it while you work, then asks to restart.`, buttons: ["Update", "Not Now"], defaultId: 0, cancelId: 1 });
-      if (r !== 0) { postponed = found.version; return; }
-      try {
-        ready = { version: found.version, install: await prepare(where, found.version, found.file) };
-      } catch (e) {
-        // Nothing half-downloaded or refused is kept.
-        await rm(dir, { recursive: true, force: true }).catch(() => {});
-        if (where.staged) await rm(where.staged, { force: true }).catch(() => {});
-        await failed("knitted could not get the update.", e);
-        return;
-      }
-    } finally {
-      busy = false;
-    }
-    await offerRestart();
+  const knits = () => busy().then((n) => Number(n) || 0, () => 0);
+  /** Restart into the new version now, or once no knit is running (whenIdle). */
+  async function later({ whenIdle = false } = {}) {
+    if (state.phase !== "ready") return;
+    if (!whenIdle || await knits() === 0) return restart();
+    set({ ...state, waiting: true });
+    clearInterval(afterKnits);
+    afterKnits = setInterval(() => { void knits().then((n) => { if (n === 0 && state.phase === "ready") restart(); }); }, 3000);
+    afterKnits.unref?.();
   }
 
+  /**
+   * The first start of a new version, by this updater or by hand from the Download page:
+   * "Updated to 0.1.67", once, with its notes (kept from the update, or read from the release).
+   */
+  function welcome() {
+    const p = prefs();
+    const was = p.lastVersion ?? (p.auto !== undefined ? "an earlier version" : null);
+    keep({ lastVersion: current, updated: null });
+    if (!was || was === current || (p.lastVersion && !newer(p.lastVersion, current))) return;
+    const notes = p.updated?.to === current ? p.updated.notes ?? null : null;
+    set({ phase: "updated", version: current, from: p.lastVersion ?? null, notes });
+    if (notes || feed) return;
+    notesOf(fetch, current).then((n) => { if (n && state.phase === "updated") set({ ...state, notes: n }); }).catch(() => {});
+  }
+
+  /** Look by itself, or not: the person's answer, kept. */
   function setAuto(on) {
-    try { writeFileSync(prefsFile, JSON.stringify({ ...prefs(), auto: on })); } catch { /* asked again next launch */ }
-    const item = Menu.getApplicationMenu()?.getMenuItemById("update-auto");
+    keep({ auto: on });
+    const item = Menu?.getApplicationMenu()?.getMenuItemById("update-auto");
     if (item) item.checked = on;
-    clearTimeout(first);
     clearInterval(timer);
-    if (on) {
-      first = setTimeout(() => check({ manual: false }), 10_000);
-      timer = setInterval(() => check({ manual: false }), DAY);
+    timer = null;
+    // unref: Electron keeps the app up; plain Node (the tests) may end.
+    if (on && app.isPackaged) {
+      (timer = setInterval(() => void check(), EVERY)).unref?.();
+      setTimeout(() => void check(), 10_000).unref?.();
     }
+    set({ ...state });
+  }
+
+  /** The menu's Check for Updates: what the card shows stays there; anything else gets an answer. */
+  async function checkNow() {
+    const w = BrowserWindow.getAllWindows()[0];
+    const front = () => { if (show) void show(); else { w?.show(); w?.focus(); } };
+    if (w && ["available", "downloading", "ready"].includes(state.phase)) return front();
+    const s = await check({ manual: true });
+    if (s.phase === "current") return void await ask({ type: "info", message: "knitted is up to date.", detail: `You have ${current}, the newest version.`, buttons: ["OK"] });
+    if (s.phase === "failed") return offerPage("knitted could not check for updates.", `${String(s.message ?? "").replace(/^knitted could not check for updates\. /, "")}\n\nYou can download the newest version from the Download page instead.`);
+    if (w && s.phase === "available") return front();
+    if (s.phase === "manual") return offerPage(`knitted ${s.version} is out.`, `You have ${current}. ${s.message}`);
+    if (s.phase === "available" && await ask({ type: "info", message: `knitted ${s.version} is out.`, detail: `You have ${current}. Open knitted to update it.`, buttons: ["Open knitted", "Close"], defaultId: 0, cancelId: 1 }) === 0) front();
   }
 
   return {
+    get state() { return state; },
+    check,
     /** The menu items, for the knitted menu on a Mac and the Help menu elsewhere. */
     menu: () => [
-      { label: "Check for Updates…", click: () => check({ manual: true }) },
+      { label: "Check for Updates…", click: () => checkNow() },
       { id: "update-auto", label: "Check for Updates Automatically", type: "checkbox", checked: prefs().auto === true, click: (item) => setAuto(item.checked) },
     ],
-
-    /** After the window opens: tidy what an earlier update left, then check, or ask once whether to. */
+    /** Download what check() found; with { restart: true } (Update), restart into it after. */
+    download: (o) => get(o),
+    cancel: () => stop?.(),
+    /** Restart into the new version now, or once no knit is running (whenIdle). */
+    restart: later,
+    /** Hide the card. An offer stays hidden until a newer version (or Check for Updates). */
+    dismiss() {
+      if (["available", "manual"].includes(state.phase) && state.version) keep({ skipped: state.version });
+      if (["available", "failed", "manual", "current", "updated"].includes(state.phase)) set({ phase: "idle" });
+    },
+    setAuto,
+    /** The computer woke, or the window came to the front: look, if it last looked a while ago. */
+    nudge() {
+      if (prefs().auto !== true || !app.isPackaged || now() - lastLook < AGAIN) return;
+      void check();
+    },
+    /** After the window opens: tidy what an earlier update left, then look now and every 30 minutes, or ask once whether to. */
     start() {
+      if (app.isPackaged) welcome();
       rm(dir, { recursive: true, force: true }).catch(() => {});
       here().then((where) => {
         if (where.kind === "mac") return rm(`${where.bundle}.old`, { recursive: true, force: true });
         if (where.kind === "linux") return rm(where.staged, { force: true });
       }).catch(() => {});
-      const auto = prefs().auto;
-      if (auto === true) setAuto(true);
-      else if (auto === undefined && app.isPackaged) {
-        setTimeout(async () => {
-          const r = await ask({
-            type: "question", message: "Check for updates automatically?",
-            detail: `knitted can look once a day for a newer version. It reads the list of releases on FileFreak, where its installers are kept, the way a browser opens a page, and sends nothing about your work. You can change this in ${menuName}.`,
-            buttons: ["Check Automatically", "Don't Check"], defaultId: 0, cancelId: 1,
-          });
-          setAuto(r === 0);
-        }, 3000);
-      }
+      if (prefs().auto === true) setAuto(true);
+      else set({ ...state });
     },
-
-    /** On quit: an update the person said to install when they quit goes in now, without a restart. */
+    /** On quit: a downloaded update goes in now, without a restart. */
     finish() {
-      const r = ready;
-      ready = null;
-      if (r) try { r.install(false); } catch (e) { console.error("[update] install on quit:", e?.message ?? e); }
+      const go = install;
+      install = null;
+      if (go) try { go(false); } catch (e) { console.error("[update] install on quit:", e?.message ?? e); }
     },
   };
 }

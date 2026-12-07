@@ -20,6 +20,7 @@ import { SocialSettings, GUIDE } from "./SocialSettings";
 import { StockSettings } from "./StockSettings";
 import { GenerateSettings } from "./GenerateSettings";
 import { SetCard, SetRow, useSettingsChanged } from "./SettingsParts";
+import { UpdateSettings } from "./Updates";
 
 const { ExternalLink } = icons;
 
@@ -140,6 +141,7 @@ function About() {
         <SetRow label={`Version ${process.env.KNITTED_VERSION}`} hint="knitted.studio is open source under the MIT licence.">
           <a className="btn btn-secondary btn-sm" href="https://knitted.filefreak.page/changelog/" target="_blank" rel="noreferrer">What changed <ExternalLink size={12} aria-hidden /></a>
         </SetRow>
+        <UpdateSettings />
       </SetCard>
       <div className="set-card set-card-pad"><RendererCard /></div>
     </>

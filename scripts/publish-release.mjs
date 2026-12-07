@@ -8,6 +8,9 @@
 //
 // The files go in v<version> at the top of what the key can reach (the release folder),
 // beside a SHA256SUMS.txt, and replace same-named files, so running a version again is safe.
+// NOTES.md goes with them, the version's entry in the changelog, for the app to say what is
+// new (release-notes.mjs). SHA256SUMS.txt goes last: until it is there, the apps take the
+// version for one still going up.
 //
 // Only WRITE calls are made. A folder is made with ifExists "use", which hands back
 // the folder already there, and each file is uploaded into that folder's id. So a CI
@@ -20,6 +23,7 @@ import { readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { FileFreak, FileFreakError } from "@filefreak.io/sdk";
 import { fromPath } from "@filefreak.io/sdk/node";
+import { notesOf } from "./release-notes.mjs";
 
 const INSTALLER = /\.(dmg|zip|exe|msi|appimage|deb|rpm)$/i;
 const args = process.argv.slice(2);
@@ -52,12 +56,15 @@ const hashes = new Map();
 for (const f of installers) hashes.set(f, await sha256(join(dir, f)));
 await writeFile(join(dir, "SHA256SUMS.txt"), [...hashes].map(([f, h]) => `${h}  ${f}`).join("\n") + "\n");
 hashes.set("SHA256SUMS.txt", await sha256(join(dir, "SHA256SUMS.txt")));
+const notes = await notesOf(version).catch(() => null);
+if (notes) { await writeFile(join(dir, "NOTES.md"), notes); hashes.set("NOTES.md", await sha256(join(dir, "NOTES.md"))); }
+else console.warn(`publish: the changelog has no entry for ${version}, so it goes up without notes.`);
 
 const parentId = (await versionFolder()).id;
 console.log(`publish: v${version} in the release folder`);
 
 let hidden = 0;
-for (const f of [...installers, "SHA256SUMS.txt"]) {
+for (const f of [...installers, ...(notes ? ["NOTES.md"] : []), "SHA256SUMS.txt"]) {
   const path = join(dir, f);
   const total = (await stat(path)).size;
   let shown = 0;

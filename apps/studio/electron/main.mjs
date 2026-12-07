@@ -1,6 +1,7 @@
 // The desktop shell. A walking skeleton: it proves the hard parts work on all
 // three operating systems before anything is built on them. Packaging, signing
-// and the first-run flow are Phase 12. Updates are update.mjs.
+// and the first-run flow are Phase 12. Updates are update.mjs; the window asks for them
+// through preload.cjs, the one thing the page may ask of the app.
 //
 //   electron electron/main.mjs                 dev: runs `next dev` and opens it
 //   electron electron/main.mjs --prod          runs the built dist/app server
@@ -15,7 +16,7 @@
 // Any port works, so there is no fixed :4100 assumption anywhere in the code
 // (desktop-readiness rule 4), and a crash in it cannot take the window down.
 
-import { app, BrowserWindow, dialog, Menu, nativeImage, net, Notification, session, shell, Tray } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, net, Notification, powerMonitor, session, shell, Tray } from "electron";
 import { randomBytes } from "node:crypto";
 import { spawn } from "node:child_process";
 import { createWriteStream, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
@@ -154,13 +155,40 @@ i::after{content:"";display:block;width:40%;height:100%;border-radius:2px;backgr
 </style></head><body><b>knitted</b><i></i><p>Starting</p></body></html>`)}`;
 
 let server, background, openWindow;
+let serverOrigin = "";   // http://127.0.0.1:<port>, once the server answers
 const quit = (code = 0) => {
   background?.stop();
   server?.kill("SIGKILL");
   updater.finish();
   app.exit(code);
 };
-const updater = createUpdater({ app, dialog, net, shell, BrowserWindow, Menu }, { quit });
+const updater = createUpdater({ app, dialog, net, shell, BrowserWindow, Menu }, {
+  quit,
+  show: () => openWindow?.(),
+  // A restart stops the knits that are running or waiting: Update waits for them, and the card says so.
+  busy: async () => {
+    if (!serverOrigin) return 0;
+    const res = await fetch(`${serverOrigin}/api/jobs?active=1`, { headers: { "x-knitted-token": token }, signal: AbortSignal.timeout(5000) });
+    const jobs = res.ok ? await res.json() : [];
+    return Array.isArray(jobs) ? jobs.length : 0;
+  },
+  onChange: (s) => { for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send("knitted:update", s); },
+});
+
+/** Only knitted's own page, from the server this app started, may ask: not the starting page, not a page elsewhere. */
+const trusted = (e) => { const u = e.senderFrame?.url ?? ""; return !!serverOrigin && (u === serverOrigin || u.startsWith(`${serverOrigin}/`)); };
+ipcMain.handle("knitted:update", async (e, verb) => {
+  if (!trusted(e)) return null;
+  if (verb === "check") return updater.check({ manual: true });
+  // Update: one press downloads, checks and restarts once no knit is running.
+  if (verb === "update") void updater.download({ restart: true });
+  if (verb === "cancel") updater.cancel();
+  if (verb === "restart") void updater.restart();
+  if (verb === "restart-idle") void updater.restart({ whenIdle: true });
+  if (verb === "dismiss") updater.dismiss();
+  if (verb === "auto-on" || verb === "auto-off") updater.setAuto(verb === "auto-on");
+  return updater.state;
+});
 
 /** The menu bar's icon on a Mac (black, which macOS tints), the app's own elsewhere. */
 const trayIcon = () => {
@@ -191,6 +219,7 @@ app.whenReady().then(async () => {
           contextIsolation: true,
           nodeIntegration: false,
           sandbox: true,
+          preload: join(here, "preload.cjs"),
         },
       });
       // No second windows, and nothing navigates away from our own origin: links
@@ -220,6 +249,7 @@ app.whenReady().then(async () => {
     if (!smoke) void win.loadURL(STARTING);
     server = startServer(port);
     await waitFor(`${origin}/api/health`, server);
+    serverOrigin = origin;
     log("The server answered.");
 
     // The window gets the token as a cookie nothing else on the machine has.
@@ -240,14 +270,22 @@ app.whenReady().then(async () => {
     background = createBackground({ app, Tray, Menu, nativeImage, Notification, dialog, BrowserWindow }, { origin, token, openWindow, quit, icon: trayIcon });
     if (!smoke) background.start();
 
-    if (!smoke) updater.start();
+    if (!smoke) {
+      updater.start();
+      // Looking by itself, it also looks when the computer wakes (once the network is back)
+      // and when knitted comes to the front, if it last looked a while ago.
+      powerMonitor.on("resume", () => setTimeout(() => updater.nudge(), 30_000));
+      app.on("browser-window-focus", () => updater.nudge());
+    }
 
     if (smoke) {
       // Ask FROM the page, so this exercises window -> server -> SQLite.
       const health = await win.webContents.executeJavaScript("fetch('/api/health').then(r => r.json())");
       const title = await win.webContents.executeJavaScript("document.title");
-      console.log(JSON.stringify({ smoke: "ok", title, health }));
-      quit(health.ok && health.electron ? 0 : 1);
+      // The page reaches the app through preload.cjs: left out of the app, updates go quiet.
+      const bridge = await win.webContents.executeJavaScript("window.knittedDesktop ? window.knittedDesktop.update.state().then((s) => s && s.current) : null");
+      console.log(JSON.stringify({ smoke: "ok", title, health, bridge }));
+      quit(health.ok && health.electron && bridge === app.getVersion() ? 0 : 1);
     }
   } catch (e) {
     console.error(String(e?.stack ?? e));

@@ -20,6 +20,7 @@ afterPack: ../../scripts/after-pack.mjs
 files:
   - electron/main.mjs
   - electron/update.mjs
+  - electron/preload.cjs
   - electron/background.mjs
   - electron/tray/*.png
   - package.json

@@ -1388,3 +1388,55 @@ body:has(.sheet-tabs) { --floor: 40px; }
 .layer-device-row { display: grid; grid-template-columns: 88px minmax(0, 1fr) 28px; align-items: center; gap: var(--space-2); }
 .layer-device-row[data-set] > .body-sm { color: var(--ember-ink); font-weight: 600; }
 .layer-device-note { margin: 0; color: var(--ink-muted); }
+
+/* Updates (Updates.tsx): the version by the logo, with a dot when a newer one is out, and the
+   card at the foot of the sidebar. On the rail, so in the rail's own ink in Day and Night. */
+.rail-head { display: flex; align-items: center; gap: var(--space-2); margin-bottom: var(--space-4); min-width: 0; }
+.version-pill { position: relative; flex: none; margin-left: auto; padding: 1px 7px; border-radius: var(--radius-pill); border: 1px solid rgba(246, 243, 239, 0.18); background: transparent; color: var(--on-rail-muted); font: 500 10.5px/16px var(--font-mono); white-space: nowrap; }
+button.version-pill { cursor: pointer; color: var(--on-rail); border-color: color-mix(in srgb, var(--rail-active-ink) 60%, transparent); }
+button.version-pill:hover { background: rgba(246, 243, 239, 0.08); }
+button.version-pill:focus-visible, .update-rail:focus-visible, .update-link:focus-visible { outline: 2px solid var(--rail-active-ink); outline-offset: 2px; }
+.update-dot { position: absolute; top: -3px; right: -3px; width: 8px; height: 8px; border-radius: 50%; background: var(--rail-active-ink); box-shadow: 0 0 0 2px var(--rail), 0 0 8px var(--rail-active-ink); }
+.update-dot[data-failed] { background: var(--danger); box-shadow: 0 0 0 2px var(--rail); }
+.update-card { display: grid; gap: 6px; margin-bottom: var(--space-2); padding: 12px; border-radius: var(--radius-md); border: 1px solid rgba(246, 243, 239, 0.14); background: rgba(246, 243, 239, 0.05); color: var(--on-rail); font-size: 13px; line-height: 1.35; }
+.update-card[data-tone="new"] { border-color: color-mix(in srgb, var(--rail-active-ink) 55%, transparent); background: radial-gradient(120% 90% at 100% 0%, color-mix(in srgb, var(--ember) 24%, transparent), transparent 60%), rgba(246, 243, 239, 0.05); }
+.update-card[data-tone="ok"] { border-color: color-mix(in srgb, var(--rail-active-ink) 40%, transparent); }
+.update-card[data-tone="failed"] { border-color: color-mix(in srgb, var(--danger) 60%, transparent); }
+.update-card b { font-weight: 600; }
+.update-card-title { font-size: 15px; }
+.update-card .mono-num { font-family: var(--font-mono); }
+.update-card .mono { margin-top: -4px; font-family: var(--font-mono); font-size: 11.5px; color: var(--on-rail-muted); }
+.update-card-words .mono { margin-top: 0; }
+.update-card .muted { margin: 0; color: var(--on-rail-muted); font-size: 12px; line-height: 1.4; }
+.update-card-lead { margin: 2px 0 0; font-size: 12.5px; font-weight: 600; color: var(--on-rail); }
+.update-card ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; }
+.update-card li { position: relative; padding-left: 12px; font-size: 12px; line-height: 1.4; color: var(--on-rail-muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.update-card li::before { content: ""; position: absolute; left: 1px; top: 6px; width: 5px; height: 5px; border-radius: 50%; background: var(--rail-active-ink); }
+.update-card-head, .update-card-row { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.update-card-row { align-items: flex-start; }
+.update-card-words { display: grid; gap: 2px; min-width: 0; flex: 1; }
+.update-card-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 2px; }
+.update-card-warn { margin: 0; font-size: 12px; line-height: 1.4; color: var(--rail-active-ink); }
+.update-card .btn-ghost { color: var(--on-rail); }
+.update-card .btn-ghost:hover { background: rgba(246, 243, 239, 0.1); color: var(--on-rail); }
+.update-card .btn svg { margin-right: 4px; }
+.update-close.icon-btn { margin-left: auto; width: 24px; height: 24px; flex: none; color: var(--on-rail-muted); }
+.update-close.icon-btn:hover { color: var(--on-rail); background: rgba(246, 243, 239, 0.1); }
+.update-badge { display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 8px; border-radius: var(--radius-pill); background: var(--rail-active); color: var(--rail-active-ink); font-size: 11px; font-weight: 600; }
+.update-tile { display: grid; place-items: center; flex: none; width: 30px; height: 30px; border-radius: 9px; background: var(--rail-active); color: var(--rail-active-ink); }
+.update-tile[data-tone="failed"] { background: color-mix(in srgb, var(--danger) 22%, transparent); color: var(--danger); }
+.update-link { all: unset; justify-self: start; cursor: pointer; font-size: 12px; font-weight: 600; color: var(--rail-active-ink); }
+.update-link:hover { text-decoration: underline; }
+.update-ring { flex: none; transform: rotate(-90deg); }
+.update-ring[data-spin] { animation: update-spin 1s linear infinite; }
+.update-ring-track { stroke: rgba(246, 243, 239, 0.16); }
+.update-ring-fill { stroke: var(--rail-active-ink); transition: stroke-dashoffset 300ms var(--ease); }
+@keyframes update-spin { from { transform: rotate(-90deg); } to { transform: rotate(270deg); } }
+@media (prefers-reduced-motion: reduce) { .update-ring[data-spin] { animation: none; } }
+.update-rail { position: relative; display: grid; place-items: center; width: 40px; height: 40px; margin: 0 auto var(--space-2); border-radius: 10px; border: 1px solid rgba(246, 243, 239, 0.14); background: rgba(246, 243, 239, 0.05); color: var(--rail-active-ink); cursor: pointer; }
+.update-rail:hover { background: rgba(246, 243, 239, 0.1); }
+.update-rail .update-dot { top: 6px; right: 6px; }
+.whats-new-lead { margin: 0 0 var(--space-3); font-weight: 600; font-size: 15px; color: var(--ink); }
+.whats-new ul { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--space-2); }
+.whats-new li { position: relative; padding-left: 14px; font-size: 13.5px; line-height: 1.5; color: var(--ink-muted); }
+.whats-new li::before { content: ""; position: absolute; left: 0; top: 8px; width: 5px; height: 5px; border-radius: 50%; background: var(--ember); }

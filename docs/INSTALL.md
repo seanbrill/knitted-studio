@@ -16,7 +16,7 @@ Apple silicon or Intel: the Apple menu, **About This Mac**, says. A **Chip** lin
 
 ## Updating
 
-knitted can update itself. The first time it opens, it asks whether to check for updates by itself, once a day. **Check for Updates…**, in the knitted menu on a Mac and the Help menu on Windows and Linux, checks whenever you like. When there is a new version, knitted downloads it while you work, checks it against the SHA-256 published with it (the one the Download page shows), and asks to restart. On a Mac, keep knitted in Applications: a copy opened from the disk image cannot replace itself. Version 0.1.0 does not update itself, so install 0.1.1 from the Download page once.
+knitted can update itself. The first time it opens, a card at the foot of the sidebar asks whether to look for new versions by itself: every half hour, and when you come back to knitted. **Check for Updates…**, in the knitted menu on a Mac and the Help menu on Windows and Linux, and **Check for updates** in Settings, About, look whenever you like, and Settings, About changes the answer. When there is a new version, the version number by the logo gets a dot and the card says what it has, with **What's new**. **Update** downloads it, checks it against the SHA-256 published with it (the one the Download page shows), and restarts into it, waiting for a knit that is still running unless you say **Restart now**. After the restart the card says it worked, once. On a Mac, keep knitted in Applications: a copy opened from the disk image cannot replace itself. Version 0.1.0 does not update itself, so install 0.1.1 from the Download page once.
 
 ## Making videos and exporting pictures
 

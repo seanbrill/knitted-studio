@@ -7,6 +7,7 @@ import { CommandPalette, IconButton, LogoMark, Wordmark, icons, useTheme, type C
 import { ModelAtWork } from "./ModelAtWork";
 import { ModelPresence } from "./ModelPresence";
 import { ShortcutsHost } from "./Shortcuts";
+import { UpdateCard, VersionPill } from "./Updates";
 
 const { LayoutGrid, Settings, Moon, Sun, Plus, Command, Sparkles, ChartNoAxesColumn, Library, Images } = icons;
 
@@ -68,10 +69,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           flexShrink: 0,
         }}
       >
-        <Link href="/" aria-label="knitted.studio home" style={{ display: "flex", alignItems: "center", gap: 10, padding: "var(--space-2)", marginBottom: "var(--space-4)" }}>
-          <LogoMark size={28} />
-          {!collapsed && <Wordmark size={19} color="var(--on-rail)" muted="var(--on-rail-muted)" />}
-        </Link>
+        <div className="rail-head">
+          <Link href="/" aria-label="knitted.studio home" style={{ display: "flex", alignItems: "center", gap: 10, padding: "var(--space-2)", minWidth: 0 }}>
+            <LogoMark size={28} />
+            {!collapsed && <Wordmark size={19} color="var(--on-rail)" muted="var(--on-rail-muted)" />}
+          </Link>
+          {!collapsed && <VersionPill />}
+        </div>
         {NAV.map(({ href, label, Icon, match }) => {
           const on = match(pathname);
           return (
@@ -93,6 +97,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           );
         })}
         <div style={{ flex: 1 }} />
+        <UpdateCard collapsed={collapsed} />
         <ModelPresence variant={collapsed ? "rail-collapsed" : "rail"} />
         <button
           onClick={() => setTheme(theme === "day" ? "night" : "day")}
