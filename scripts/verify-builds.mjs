@@ -1,6 +1,8 @@
 // Prove the two build outputs actually work.
 //
 //   node scripts/verify-builds.mjs              verify dist/site and dist/app
+//   node scripts/verify-builds.mjs --app        only dist/app (no browser needed): the release build
+//   node scripts/verify-builds.mjs --site       only dist/site
 //   node scripts/verify-builds.mjs --self-test  prove the checks FAIL on bad output
 //
 // A check that cannot fail is decoration (the brief: "prove a check fails on
@@ -181,9 +183,10 @@ require("node:http").createServer((q, r) => r.end("<h1>knitted</h1>")).listen(Nu
 }
 
 const warnings = [];
+const only = process.argv.includes("--app") ? "app" : process.argv.includes("--site") ? "site" : null;
 const results = [
-  report("dist/site", await checkSite(join(root, "dist/site"), { expectH1: "Make it knitted.", warnings })),
-  report("dist/app", await checkApp(join(root, "dist/app"))),
+  ...(only !== "app" ? [report("dist/site", await checkSite(join(root, "dist/site"), { expectH1: "Make it knitted.", warnings }))] : []),
+  ...(only !== "site" ? [report("dist/app", await checkApp(join(root, "dist/app")))] : []),
 ];
 warnings.forEach((w) => console.warn(`warn ${w}`));
 process.exit(results.every(Boolean) ? 0 : 1);

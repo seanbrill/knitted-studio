@@ -1,11 +1,14 @@
 name: version
 
-# Every push to main that changes the app gets the next version, so installed apps are
-# offered it. This commits the version and its changelog entry to main
-# (scripts/version-bump.mjs), and the pipeline in EZPIPELINE, which builds whatever version
-# its release folder does not have yet, publishes it from that commit (docs/RELEASING.md).
-# A push that changes nothing the app is made from, or sets the version itself, is left as
-# it is. Its own commit starts no workflow: GitHub runs none for a push made with its token.
+# The fallback for the version. Every push to main that changes the app gets the next
+# version, so installed apps are offered it. The pipeline in EZPIPELINE gives it first, as
+# the first thing its run for the push does, where git can push (on the Mac:
+# ci/ezpipeline/knitted-release.yaml). In the container git has only a read-only key, so
+# five minutes after the push this gives it instead (scripts/version-bump.mjs), and the run
+# that commit starts publishes it. By then the pipeline has usually given it, and this
+# finds nothing to do. A push that changes nothing the app is made from, or sets the
+# version itself, is left as it is. Its own commit starts no workflow: GitHub runs none for
+# a push made with its token.
 
 on:
   push:
@@ -23,6 +26,13 @@ jobs:
   bump:
     runs-on: ubuntu-latest
     steps:
+      # The pipeline's run looks at main every 30 seconds and versions the push within about
+      # a minute of starting. One still busy with an earlier push takes longer, and then this
+      # versions it instead: whichever pushes second starts again from main and finds the
+      # version given, so a push never gets two.
+      - name: Give the pipeline the first go
+        run: sleep 300
+
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0 # the commit that set the version, and every one since

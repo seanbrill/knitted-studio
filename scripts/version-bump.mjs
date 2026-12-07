@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // The next version, once the app has changed since the last one. Run on every push to main
-// by .github/workflows/version.yml, which pushes the commit this makes. The pipeline in
-// EZPIPELINE then publishes that version, as its release folder does not have it yet, and
-// installed apps are offered it (docs/RELEASING.md).
+// by the pipeline in EZPIPELINE ("Give the app its next version"), which pushes the commit
+// this makes and then publishes that version, or, where it cannot push, by
+// .github/workflows/version.yml five minutes later. Installed apps are offered it
+// (docs/RELEASING.md).
 //
 //   node scripts/version-bump.mjs            says what it would do
 //   node scripts/version-bump.mjs --commit   does it: the version, its changelog entry, a commit

@@ -1,8 +1,9 @@
 name: windows-installed
 
 # The Windows installer people download, installed and started on Windows as a person would.
-# CI's own smoke test runs a build made on Windows; the installers are built by the pipeline
-# on Linux, and only this runs one of those. 0.1.43's started on CI and on no one's PC: its
+# The one thing GitHub does for knitted's releases (with the version, as a fallback): it has a
+# Windows computer. The installers are built by the pipeline in EZPIPELINE, on a Mac or in
+# its Linux container, and only this runs one on Windows. 0.1.43's passed every check and opened on no one's PC: its
 # server read a path from the computer that built it, which on Windows is not a path.
 #
 #   gh workflow run windows-installed                    the newest version on the site

@@ -18,13 +18,17 @@
 // it. electron-builder signs Mac apps only on a Mac, so off one after-pack.mjs signs them as
 // a Mac would (mac-sign.mjs).
 //
+// Before it uploads, it checks what it built: the app's server as it will run on another
+// computer (verify-builds.mjs --app), and on a Mac the packed app itself, opened with --smoke.
+//
 // A version already in the folder is left as it is, whoever put it there. npm run release
 // uploads before it pushes, so the run its push starts finds the version up and goes on
 // to build the site: one of the two uploads a version, never both.
 
 import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
-import { readdir, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import builder from "electron-builder";
@@ -44,7 +48,7 @@ const inFolder = () => published(version).catch((e) => fail(`the release folder 
 
 if (upload) {
   if ((await inFolder())?.finished) {
-    say(`v${version} is in the release folder already, so there is nothing to build. A push that changes the app gets the next version (.github/workflows/version.yml), and the run for that builds it.`);
+    say(`v${version} is in the release folder already, so there is nothing to build. A push that changes the app gets the next version (the pipeline's "Give the app its next version", or GitHub's version workflow as a fallback), and the run for that builds it.`);
     // Said on every run, not first at the next version: whether its installers can go up.
     if (!process.env.FILEFREAK_KEY) say("FILEFREAK_KEY is not set, so the next version's installers cannot go up from here. Set it in EZPIPELINE to the release folder's write key.");
     else if (spawnSync("node", ["scripts/publish-release.mjs", "--check"], { cwd: root, stdio: "inherit" }).status !== 0) say("FILEFREAK_KEY cannot write to the release folder (above), so the next version's installers cannot go up from here.");
@@ -56,6 +60,9 @@ if (upload) {
 
 await rm(join(root, "dist/desktop"), { recursive: true, force: true });  // so only this build's installers go up
 run("npm", ["run", "build:app"]);
+// The server as it will run on someone else's computer: it answers, serves its scripts, styles
+// and fonts, and reads no path from this one (0.1.43 did, and never opened on Windows).
+run("node", ["scripts/verify-builds.mjs", "--app"]);
 run("node", ["scripts/app-icons.mjs"]);
 // electron-builder makes the Windows uninstaller by running the installer it has just made:
 // with Wine anywhere but Windows, except on a Mac, where it reads the uninstaller out of the
@@ -76,6 +83,19 @@ if (missing.length) fail(`the build has no file for ${missing.join(", ")}: it ma
 // On a Mac, a disk image for each kind of Mac, which the Download page offers.
 for (const arch of onMac ? ["arm64", "x64"] : []) if (!built.includes(`knitted-${version}-mac-${arch}.dmg`)) fail(`the build has no .dmg for a Mac (${arch}): it made ${built.join(", ")}.`);
 say(`built ${built.join(", ")}`);
+// On a Mac, the packed app for this Mac opens: its window loads, asks its server, and reaches
+// the app through its preload, in a library and settings of its own.
+if (onMac) {
+  const packed = join(root, "dist/desktop", process.arch === "arm64" ? "mac-arm64" : "mac", "knitted.app/Contents/MacOS/knitted");
+  const scratch = await mkdtemp(join(tmpdir(), "knitted-smoke-"));
+  const env = { ...process.env, KNITTED_HOME: join(scratch, "library") };
+  delete env.ELECTRON_RUN_AS_NODE; // set by editors that run on Electron; the app would start as plain Node
+  const r = spawnSync(packed, ["--smoke", `--user-data-dir=${join(scratch, "data")}`], { env, encoding: "utf8", timeout: 180_000 });
+  const line = (r.stdout ?? "").split("\n").find((l) => l.includes('"smoke"'));
+  if (r.status !== 0 || !line) fail(`the packed Mac app did not pass its smoke test (exit ${r.status ?? r.signal}): ${(line ?? r.stderr ?? "").slice(-600)}`);
+  say(`the packed Mac app opens: ${line}`);
+  await rm(scratch, { recursive: true, force: true });
+}
 if (!upload) process.exit(0);
 
 // npm run release may have put this version up while this built. Then its files stay.
