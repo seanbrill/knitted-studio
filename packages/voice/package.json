@@ -8,6 +8,7 @@
     "./download": "./src/download.mjs"
   },
   "dependencies": {
-    "@knitted/core": "*"
+    "@knitted/core": "*",
+    "@knitted/local": "*"
   }
 }

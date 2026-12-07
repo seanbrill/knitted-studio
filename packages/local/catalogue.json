@@ -1,0 +1,383 @@
+{
+  "publishedAt": "2026-12-07T05:00:08.921Z",
+  "runtime": {
+    "llama": {
+      "tag": "b13043",
+      "files": [
+        {
+          "file": "llama-b13043-bin-macos-arm64.tar.gz",
+          "bytes": 17196954,
+          "sha256": "59f83eb1d6ca44da1df84a7d7cd4f36f7cb42a3769ac3bdc5dc737be133303d8",
+          "sources": [
+            "https://github.com/ggml-org/llama.cpp/releases/download/b13043/llama-b13043-bin-macos-arm64.tar.gz"
+          ],
+          "os": "darwin",
+          "arch": "arm64",
+          "compute": "metal",
+          "with": []
+        },
+        {
+          "file": "llama-b13043-bin-win-cuda-12.4-x64.zip",
+          "bytes": 376353870,
+          "sha256": "a43b0335fbd77dcd1849db01d797c85069dd355114be7fc679371eab8f955cd3",
+          "sources": [
+            "https://github.com/ggml-org/llama.cpp/releases/download/b13043/llama-b13043-bin-win-cuda-12.4-x64.zip"
+          ],
+          "os": "win32",
+          "arch": "x64",
+          "compute": "cuda",
+          "with": [
+            {
+              "file": "cudart-llama-bin-win-cuda-12.4-x64.zip",
+              "bytes": 391443627,
+              "sha256": "8c79a9b226de4b3cacfd1f83d24f962d0773be79f1e7b75c6af4ded7e32ae1d6",
+              "sources": [
+                "https://github.com/ggml-org/llama.cpp/releases/download/b13043/cudart-llama-bin-win-cuda-12.4-x64.zip"
+              ]
+            }
+          ]
+        },
+        {
+          "file": "llama-b13043-bin-win-vulkan-x64.zip",
+          "bytes": 38686035,
+          "sha256": "d5a066fc096a97da4e26a37050bdcdaa18404f596dc59d147a771db0be13fc87",
+          "sources": [
+            "https://github.com/ggml-org/llama.cpp/releases/download/b13043/llama-b13043-bin-win-vulkan-x64.zip"
+          ],
+          "os": "win32",
+          "arch": "x64",
+          "compute": "vulkan",
+          "with": []
+        },
+        {
+          "file": "llama-b13043-bin-win-cpu-x64.zip",
+          "bytes": 25633911,
+          "sha256": "cda6bd83045242f4d1490bc7ff7bf44720db61e71175d23a67c7a86cc5d57886",
+          "sources": [
+            "https://github.com/ggml-org/llama.cpp/releases/download/b13043/llama-b13043-bin-win-cpu-x64.zip"
+          ],
+          "os": "win32",
+          "arch": "x64",
+          "compute": "cpu",
+          "with": []
+        },
+        {
+          "file": "llama-b13043-bin-ubuntu-vulkan-x64.tar.gz",
+          "bytes": 36598361,
+          "sha256": "4345cc6eb7cfb0876c3270a38610a909e25d4ad70f1f1080a384516212a0d182",
+          "sources": [
+            "https://github.com/ggml-org/llama.cpp/releases/download/b13043/llama-b13043-bin-ubuntu-vulkan-x64.tar.gz"
+          ],
+          "os": "linux",
+          "arch": "x64",
+          "compute": "vulkan",
+          "with": []
+        },
+        {
+          "file": "llama-b13043-bin-ubuntu-x64.tar.gz",
+          "bytes": 23819006,
+          "sha256": "97afa2b9ca26cbec258f5dccd9f1dc05a0d3ec2b498fef13df67a8ab12a16831",
+          "sources": [
+            "https://github.com/ggml-org/llama.cpp/releases/download/b13043/llama-b13043-bin-ubuntu-x64.tar.gz"
+          ],
+          "os": "linux",
+          "arch": "x64",
+          "compute": "cpu",
+          "with": []
+        }
+      ]
+    }
+  },
+  "models": [
+    {
+      "id": "qwen3.5-0.8b",
+      "kind": "chat",
+      "name": "Qwen3.5 0.8B",
+      "description": "The smallest: quick on any computer, for captions and short edits.",
+      "model": {
+        "repo": "unsloth/Qwen3.5-0.8B-GGUF",
+        "revision": "6ab461498e2023f6e3c1baea90a8f0fe38ab64d0",
+        "parameters": "0.8B",
+        "quantization": "Q4_K_M"
+      },
+      "licence": {
+        "name": "Apache-2.0",
+        "url": "https://huggingface.co/Qwen/Qwen3.5-0.8B/blob/main/LICENSE",
+        "commercial": "Apache-2.0 allows use in paid work, keeping its licence and notices with any copy passed on."
+      },
+      "tools": true,
+      "sees": false,
+      "needs": [
+        {
+          "context": 4096,
+          "bytes": 1395000000
+        },
+        {
+          "context": 8192,
+          "bytes": 1445000000
+        },
+        {
+          "context": 16384,
+          "bytes": 1545000000
+        },
+        {
+          "context": 32768,
+          "bytes": 1745000000
+        },
+        {
+          "context": 65536,
+          "bytes": 2145000000
+        },
+        {
+          "context": 131072,
+          "bytes": 2955000000
+        },
+        {
+          "context": 262144,
+          "bytes": 4565000000
+        }
+      ],
+      "weights": {
+        "file": "Qwen3.5-0.8B-Q4_K_M.gguf",
+        "bytes": 532517120,
+        "sha256": "bd258782e35f7f458f8aced1adc053e6e92e89bc735ba3be89d38a06121dc517",
+        "sources": [
+          "https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF/resolve/6ab461498e2023f6e3c1baea90a8f0fe38ab64d0/Qwen3.5-0.8B-Q4_K_M.gguf"
+        ]
+      },
+      "extra": []
+    },
+    {
+      "id": "qwen3.5-2b",
+      "kind": "chat",
+      "name": "Qwen3.5 2B",
+      "description": "Small and quick: captions, post text and keeping the Brief up to date.",
+      "model": {
+        "repo": "unsloth/Qwen3.5-2B-GGUF",
+        "revision": "f6d5376be1edb4d416d56da11e5397a961aca8ae",
+        "parameters": "2B",
+        "quantization": "Q4_K_M"
+      },
+      "licence": {
+        "name": "Apache-2.0",
+        "url": "https://huggingface.co/Qwen/Qwen3.5-2B/blob/main/LICENSE",
+        "commercial": "Apache-2.0 allows use in paid work, keeping its licence and notices with any copy passed on."
+      },
+      "tools": true,
+      "sees": false,
+      "needs": [
+        {
+          "context": 4096,
+          "bytes": 2235000000
+        },
+        {
+          "context": 8192,
+          "bytes": 2285000000
+        },
+        {
+          "context": 16384,
+          "bytes": 2395000000
+        },
+        {
+          "context": 32768,
+          "bytes": 2595000000
+        },
+        {
+          "context": 65536,
+          "bytes": 2995000000
+        },
+        {
+          "context": 131072,
+          "bytes": 3795000000
+        },
+        {
+          "context": 262144,
+          "bytes": 5415000000
+        }
+      ],
+      "weights": {
+        "file": "Qwen3.5-2B-Q4_K_M.gguf",
+        "bytes": 1280835840,
+        "sha256": "aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223",
+        "sources": [
+          "https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/f6d5376be1edb4d416d56da11e5397a961aca8ae/Qwen3.5-2B-Q4_K_M.gguf"
+        ]
+      },
+      "extra": []
+    },
+    {
+      "id": "qwen3.5-4b",
+      "kind": "chat",
+      "name": "Qwen3.5 4B",
+      "description": "A good all-rounder for a laptop: post text, the Brief and filling patterns.",
+      "model": {
+        "repo": "unsloth/Qwen3.5-4B-GGUF",
+        "revision": "e87f176479d0855a907a41277aca2f8ee7a09523",
+        "parameters": "4B",
+        "quantization": "Q4_K_M"
+      },
+      "licence": {
+        "name": "Apache-2.0",
+        "url": "https://huggingface.co/Qwen/Qwen3.5-4B/blob/main/LICENSE",
+        "commercial": "Apache-2.0 allows use in paid work, keeping its licence and notices with any copy passed on."
+      },
+      "tools": true,
+      "sees": false,
+      "needs": [
+        {
+          "context": 4096,
+          "bytes": 3995000000
+        },
+        {
+          "context": 8192,
+          "bytes": 4135000000
+        },
+        {
+          "context": 16384,
+          "bytes": 4395000000
+        },
+        {
+          "context": 32768,
+          "bytes": 4935000000
+        },
+        {
+          "context": 65536,
+          "bytes": 6005000000
+        },
+        {
+          "context": 131072,
+          "bytes": 8155000000
+        },
+        {
+          "context": 262144,
+          "bytes": 12455000000
+        }
+      ],
+      "weights": {
+        "file": "Qwen3.5-4B-Q4_K_M.gguf",
+        "bytes": 2740937888,
+        "sha256": "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4",
+        "sources": [
+          "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/e87f176479d0855a907a41277aca2f8ee7a09523/Qwen3.5-4B-Q4_K_M.gguf"
+        ]
+      },
+      "extra": []
+    },
+    {
+      "id": "qwen3.5-9b",
+      "kind": "chat",
+      "name": "Qwen3.5 9B",
+      "description": "The strongest that fits most computers with 16 GB or more: pages from blocks too.",
+      "model": {
+        "repo": "unsloth/Qwen3.5-9B-GGUF",
+        "revision": "3885219b6810b007914f3a7950a8d1b469d598a5",
+        "parameters": "9B",
+        "quantization": "Q4_K_M"
+      },
+      "licence": {
+        "name": "Apache-2.0",
+        "url": "https://huggingface.co/Qwen/Qwen3.5-9B/blob/main/LICENSE",
+        "commercial": "Apache-2.0 allows use in paid work, keeping its licence and notices with any copy passed on."
+      },
+      "tools": true,
+      "sees": false,
+      "needs": [
+        {
+          "context": 4096,
+          "bytes": 7085000000
+        },
+        {
+          "context": 8192,
+          "bytes": 7225000000
+        },
+        {
+          "context": 16384,
+          "bytes": 7485000000
+        },
+        {
+          "context": 32768,
+          "bytes": 8025000000
+        },
+        {
+          "context": 65536,
+          "bytes": 9095000000
+        },
+        {
+          "context": 131072,
+          "bytes": 11245000000
+        },
+        {
+          "context": 262144,
+          "bytes": 15545000000
+        }
+      ],
+      "weights": {
+        "file": "Qwen3.5-9B-Q4_K_M.gguf",
+        "bytes": 5680522464,
+        "sha256": "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8",
+        "sources": [
+          "https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/resolve/3885219b6810b007914f3a7950a8d1b469d598a5/Qwen3.5-9B-Q4_K_M.gguf"
+        ]
+      },
+      "extra": []
+    },
+    {
+      "id": "gemma-4-12b",
+      "kind": "chat",
+      "name": "Gemma 4 12B",
+      "description": "Larger, for a computer with room to spare.",
+      "model": {
+        "repo": "unsloth/gemma-4-12b-it-GGUF",
+        "revision": "fc034cfff751157913579611efad8462ac1be606",
+        "parameters": "12B",
+        "quantization": "Q4_K_M"
+      },
+      "licence": {
+        "name": "Apache-2.0",
+        "url": "https://ai.google.dev/gemma/docs/gemma_4_license",
+        "commercial": "Apache-2.0 allows use in paid work, keeping its licence and notices with any copy passed on."
+      },
+      "tools": true,
+      "sees": false,
+      "needs": [
+        {
+          "context": 4096,
+          "bytes": 10685000000
+        },
+        {
+          "context": 8192,
+          "bytes": 10755000000
+        },
+        {
+          "context": 16384,
+          "bytes": 10885000000
+        },
+        {
+          "context": 32768,
+          "bytes": 11155000000
+        },
+        {
+          "context": 65536,
+          "bytes": 11695000000
+        },
+        {
+          "context": 131072,
+          "bytes": 12765000000
+        },
+        {
+          "context": 262144,
+          "bytes": 14915000000
+        }
+      ],
+      "weights": {
+        "file": "gemma-4-12b-it-Q4_K_M.gguf",
+        "bytes": 7121861440,
+        "sha256": "0a270ec9fe6b34f4a0d33992b6135117b484ebc4766ab76b51d4ae8c457e4c42",
+        "sources": [
+          "https://huggingface.co/unsloth/gemma-4-12b-it-GGUF/resolve/fc034cfff751157913579611efad8462ac1be606/gemma-4-12b-it-Q4_K_M.gguf"
+        ]
+      },
+      "extra": []
+    }
+  ]
+}
