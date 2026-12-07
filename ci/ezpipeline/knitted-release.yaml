@@ -1,28 +1,35 @@
 # knitted.studio: check the code, publish a new version's installers, build the landing
-# site, deploy it.
+# site, deploy it, and check the new Windows installer on Windows.
+#
+# EZPIPELINE keeps this pipeline, its variables and its history in its container, and runs
+# its steps on the Mac: its Where it runs (Pipeline settings) is that Mac, which needs the
+# EZPIPELINE app open with Run pipelines on this Mac turned on. The steps get the run's
+# variables, not the container's programs: git, Node 22 or newer, filefreak and a signed-in
+# gh come from the Mac's login shell. While the Mac is off or asleep a run waits for it.
 #
 # A version that is not in the FileFreak release folder yet gets its installers built
-# here and uploaded (scripts/pipeline-release.mjs): the macOS .zip, the Windows installer
-# and the Linux AppImages. Not the macOS .dmg: only macOS makes a disk image, and this
-# host is Linux. A Mac makes it with `npm run release` (scripts/release.mjs), which builds
-# and uploads every file itself, and uploads before it pushes, so the run that push
-# starts finds the version up and leaves it alone. One of the two uploads a version,
-# never both: this pipeline once uploaded its Linux build on every run, which replaced
-# the Mac's Linux file and cut SHA256SUMS.txt down to one line.
+# here and uploaded (scripts/pipeline-release.mjs): on the Mac every one of them, the
+# macOS .dmg and .zip, the Windows installer and the Linux AppImages. Run in the
+# container instead, on Linux, it builds all but the .dmg, which only macOS makes, and
+# `npm run release` on a Mac adds it (scripts/release.mjs). That uploads before it
+# pushes, so the run its push starts finds the version up and leaves it alone. One of the
+# two uploads a version, never both: this pipeline once uploaded its Linux build on every
+# run, which replaced the Mac's Linux file and cut SHA256SUMS.txt down to one line.
 #
 # The site's Download page is built from the release folder, so it lists whatever has
 # been published when the site is built. Run this by hand when a push had nothing to
 # send (npm run release says when).
 #
 # Variables live in EZPIPELINE, not here: see ci/ezpipeline/knitted-release.env.example.
+# Changed here, it is installed with docker cp over the pipeline.yaml in EZPIPELINE's data.
 
 id: "3b2eb956-3f9f-4901-bd45-cd0bb78b0f32"
-appName: "knitted release"
+appName: Knitted Release
 version: 1.0.0
 description: >
-  Check knitted, publish a new version's installers (all but the macOS .dmg) to the
-  FileFreak release folder, build the landing site from it and deploy it. A Mac adds
-  the .dmg with npm run release.
+  Check knitted, publish a new version's installers to the FileFreak release folder
+  (every one on the Mac, all but the macOS .dmg in the container), build the landing site
+  from it, deploy it, and have GitHub install the new Windows installer and open it.
 group: "Knitted"
 
 steps:
@@ -38,8 +45,8 @@ steps:
         [ -n "$(printenv "$v" || true)" ] || { echo "MISSING variable: $v"; missing=1; }
       done
       [ "$missing" = 0 ] || exit 1
-      # Provided by EZPIPELINE's "FileFreak CLI" plugin (Settings, Plugins, Install).
-      command -v filefreak >/dev/null || { echo "MISSING program: filefreak. Install the FileFreak CLI plugin in EZPIPELINE: Settings, Plugins."; exit 1; }
+      # On the Mac, the Mac's own (~/.local/bin); in the container, EZPIPELINE's "FileFreak CLI" plugin.
+      command -v filefreak >/dev/null || { echo "MISSING program: filefreak. On the Mac, install the FileFreak CLI so the login shell finds it; in the container, install the FileFreak CLI plugin in EZPIPELINE: Settings, Plugins."; exit 1; }
       filefreak --version
 
       # Can the site key deploy? Asked now, not after the build. FileFreak lets only an
@@ -71,9 +78,9 @@ steps:
 
   - name: Publish the installers
     description: >
-      Only for a version the release folder does not have yet: builds the macOS .zip,
-      the Windows installer and the Linux AppImages, signs the Mac app ad-hoc as a Mac
-      does, and uploads them with FILEFREAK_KEY. Any other run builds nothing: it says
+      Only for a version the release folder does not have yet: builds the macOS .dmg (on
+      the Mac only) and .zip, the Windows installer and the Linux AppImages, signs the Mac
+      app ad-hoc, and uploads them with FILEFREAK_KEY. Any other run builds nothing: it says
       whether that key can write, so a bad key shows before the next version, and goes on.
     shell: /bin/bash
     # The app's Next.js build, like the site's, fails in development mode (see below).
@@ -108,3 +115,42 @@ steps:
     run: |
       set -euo pipefail
       FILEFREAK_KEY="$FILEFREAK_SITE_KEY" filefreak sites deploy dist/site --site "$KNITTED_SITE_NAME"
+
+  - name: Check the Windows installer
+    description: >
+      Only after a run that published a new version, and where gh is signed in (the Mac):
+      a GitHub Windows machine installs the site's new Windows installer, opens it and
+      checks its window comes up (.github/workflows/windows-installed.yml). Anywhere else
+      it says how to run that by hand.
+    shell: /bin/bash
+    cwd: ./knitted
+    run: |
+      set -euo pipefail
+      # dist/desktop is made only when this run built and published a version.
+      [ -f dist/desktop/SHA256SUMS.txt ] || { echo "No new version was published in this run, so there is nothing to check."; exit 0; }
+      v=$(node -p 'require("./apps/studio/package.json").version')
+      if ! command -v gh >/dev/null || ! gh auth status >/dev/null 2>&1; then
+        echo "gh is not signed in here, so Windows is not checked. Check it by hand: gh workflow run windows-installed -f version=$v"
+        exit 0
+      fi
+      since=$(node -e 'console.log(new Date(Date.now() - 60000).toISOString())')
+      gh workflow run windows-installed -f version="$v"
+      id=""
+      for i in $(seq 1 30); do
+        id=$(gh run list --workflow windows-installed --limit 5 --json databaseId,createdAt -q "map(select(.createdAt >= \"$since\")) | sort_by(.createdAt) | last | .databaseId // empty")
+        [ -n "$id" ] && break
+        sleep 4
+      done
+      [ -n "$id" ] || { echo "The Windows check did not start. Run it by hand: gh workflow run windows-installed -f version=$v"; exit 1; }
+      echo "Checking v$v on Windows: $(gh run view "$id" --json url -q .url)"
+      # A line every 30 seconds, so EZPIPELINE knows the step is alive while Windows works.
+      for i in $(seq 1 60); do
+        state=$(gh run view "$id" --json status,conclusion -q '.status + " " + .conclusion')
+        echo "windows-installed: $state"
+        case "$state" in
+          "completed success") echo "v$v installs and opens on Windows."; exit 0 ;;
+          completed*) echo "v$v did not install or open on Windows. Its screen and log are on the run's page."; exit 1 ;;
+        esac
+        sleep 30
+      done
+      echo "The Windows check was still going after 30 minutes."; exit 1

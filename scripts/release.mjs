@@ -11,8 +11,9 @@
 // Windows and Linux apps as well, each carrying its own system's ffmpeg, ffprobe and sharp
 // (scripts/desktop-binaries.mjs). The version is apps/studio/package.json's. The files go
 // up as scripts/publish-release.mjs says, replacing that version's files if it ran before.
-// The pipeline publishes a version pushed without this, all but the .dmg
-// (scripts/pipeline-release.mjs); this run on that version replaces its files and adds the .dmg.
+// The pipeline publishes each version pushed (scripts/pipeline-release.mjs), the .dmg too
+// when EZPIPELINE runs it on the Mac, so this is a fallback: run on a version published
+// without a .dmg (by the pipeline in its container), it replaces its files and adds the .dmg.
 //
 // Installed apps read the release folder themselves (apps/studio/electron/update.mjs), so
 // they are offered the version once it is up, and so does the Download page in a visitor's

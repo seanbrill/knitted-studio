@@ -1,7 +1,9 @@
 #!/usr/bin/env node
-// The pipeline's release (ci/ezpipeline/knitted-release.yaml), on Linux: when this version
-// is not in the FileFreak release folder yet, build every installer that can be built off a
-// Mac and publish them, as npm run release does on a Mac.
+// The pipeline's release (ci/ezpipeline/knitted-release.yaml): when this version is not in
+// the FileFreak release folder yet, build every installer and publish them. EZPIPELINE runs
+// the pipeline on the Mac (its Where it runs is that computer), where this builds all of
+// them, the Mac's .dmg too, as npm run release does. Run anywhere else, in EZPIPELINE's
+// container on Linux, it builds every installer but the .dmg.
 //
 //   node scripts/pipeline-release.mjs               on every run: publishes a new version
 //   node scripts/pipeline-release.mjs --no-upload   builds into dist/desktop and stops,
@@ -9,11 +11,11 @@
 //
 //   FILEFREAK_KEY   the release folder's write key (files:write), for a new version
 //
-// macOS gets its .zip and no .dmg: a disk image is made with hdiutil, which only macOS
-// has. Installed Mac apps update from the .zip, and the Download page offers the newest
-// .dmg there is beside it (apps/site/lib/downloads.ts). npm run release on a Mac makes
-// the .dmg: run on a version this published, it replaces the files with a Mac's and adds
-// it. electron-builder signs Mac apps only on a Mac, so after-pack.mjs signs them here as
+// Off a Mac, macOS gets its .zip and no .dmg: a disk image is made with hdiutil, which only
+// macOS has. Installed Mac apps update from the .zip, and the Download page offers the newest
+// .dmg there is beside it (apps/site/lib/downloads.ts). npm run release on a Mac makes the
+// .dmg: run on a version published without one, it replaces the files with a Mac's and adds
+// it. electron-builder signs Mac apps only on a Mac, so off one after-pack.mjs signs them as
 // a Mac would (mac-sign.mjs).
 //
 // A version already in the folder is left as it is, whoever put it there. npm run release
@@ -36,6 +38,7 @@ const run = (cmd, args) => {
   if (r.status !== 0) fail(`${cmd} ${args.join(" ")} did not succeed.`);
 };
 const upload = !process.argv.includes("--no-upload");
+const onMac = process.platform === "darwin";
 const { version } = JSON.parse(await readFile(join(root, "apps/studio/package.json"), "utf8"));
 const inFolder = () => published(version).catch((e) => fail(`the release folder could not be read the way the apps read it: ${e.message}`));
 
@@ -60,15 +63,18 @@ run("node", ["scripts/app-icons.mjs"]);
 // The check is used for nothing else (app-builder-lib/out/targets/nsis/NsisTarget.js).
 const macosVersion = createRequire(import.meta.url)(join(root, "node_modules/app-builder-lib/out/util/macosVersion.js"));
 if (process.platform === "linux") macosVersion.isMacOsCatalina = () => true;
-// Each system's targets from electron-builder.yml, except the Mac's .dmg. It reads the
-// hook's path there from the folder it runs in, which npm run desktop:dist makes apps/studio.
+// Each system's targets from electron-builder.yml (an empty list is all of them), and off a
+// Mac all but its .dmg. It reads the hook's path there from the folder it runs in, which npm
+// run desktop:dist makes apps/studio.
 process.chdir(join(root, "apps/studio"));
-await builder.build({ projectDir: ".", mac: ["zip:arm64", "zip:x64"], win: [], linux: [], publish: "never" })
+await builder.build({ projectDir: ".", mac: onMac ? [] : ["zip:arm64", "zip:x64"], win: [], linux: [], publish: "never" })
   .catch((e) => fail(`electron-builder did not finish: ${e.message}`));
 
-const built = (await readdir(join(root, "dist/desktop"))).filter((f) => /\.(zip|exe|appimage)$/i.test(f)).sort();
+const built = (await readdir(join(root, "dist/desktop"))).filter((f) => /\.(zip|exe|appimage|dmg)$/i.test(f)).sort();
 const missing = unserved(built);
 if (missing.length) fail(`the build has no file for ${missing.join(", ")}: it made ${built.join(", ") || "nothing"}.`);
+// On a Mac, a disk image for each kind of Mac, which the Download page offers.
+for (const arch of onMac ? ["arm64", "x64"] : []) if (!built.includes(`knitted-${version}-mac-${arch}.dmg`)) fail(`the build has no .dmg for a Mac (${arch}): it made ${built.join(", ")}.`);
 say(`built ${built.join(", ")}`);
 if (!upload) process.exit(0);
 
@@ -80,4 +86,4 @@ if ((await inFolder())?.finished) {
 run("node", ["scripts/publish-release.mjs", "dist/desktop"]);
 const wrong = await problem(version, await readFile(join(root, "dist/desktop/SHA256SUMS.txt"), "utf8"));
 if (wrong) fail(wrong);
-say(`v${version} is published, without a .dmg. Installed apps (0.1.2 and later) are offered it the next time they check, and the site built next lists it.`);
+say(`v${version} is published${onMac ? ", with its .dmg" : ", without a .dmg"}. Installed apps (0.1.2 and later) are offered it the next time they check, and the site built next lists it.`);
