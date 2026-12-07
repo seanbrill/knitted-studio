@@ -7,7 +7,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { after } from "node:test";
-import { applyDesignOps, asksForReview, designStartOps, designStartSheet, labelLook, labelSize, layoutDesign, layoutLabels, nextStatus, reviewStops, sheetOf, withLabels, BUILTIN_LABEL_STYLES, DesignProblem } from "../src/index.ts";
+import { applyDesignOps, asksForReview, calloutLine, designStartOps, designStartSheet, labelLook, labelSize, layoutDesign, layoutLabels, nextStatus, reviewStops, sheetOf, withLabels, BUILTIN_LABEL_STYLES, DesignProblem, RAIL } from "../src/index.ts";
 import { changeDesign, createDesign, getDesign, getDesignMeta, openStore, undoDesign } from "../src/node.ts";
 
 const NOW = "2026-12-06T12:00:00.000Z";
@@ -213,8 +213,8 @@ test("labels are laid out with the board: an attached one moves with its frame, 
   const base = applyDesignOps(sheet(), [{ op: "addLabel", text: "Look here", style: "callout", frame: "f1" }, { op: "addLabel", style: "status", frame: "f1" }, { op: "addLabel", text: "Far away", style: "note", x: -5000, y: -5000 }], "human", NOW);
   const lay = layoutDesign(base.sections);
   const laid = layoutLabels(base.labels, base.labelStyles, lay);
-  const f1 = lay.sections[0].frames[0];
-  assert.deepEqual([laid[0].x, laid[0].y], [f1.x + 1560, f1.y]);
+  const f1 = lay.sections[0].frames[0], s1 = lay.sections[0];
+  assert.deepEqual([laid[0].x, laid[0].y], [s1.x + s1.w + RAIL.gap, f1.y], "a callout on a frame stands in its section's margin, level with it");
   assert.deepEqual(laid[0].to, { x: f1.x, y: f1.y, w: f1.w, h: f1.h }, "a callout points at its frame");
   assert.deepEqual(laid[1].chip, { frame: "f1" });
   const moved = layoutLabels(base.labels, base.labelStyles, layoutDesign(applyDesignOps(base, [{ op: "placeSection", section: "s1", x: 4000, y: 4000 }], "human").sections));
@@ -222,6 +222,78 @@ test("labels are laid out with the board: an attached one moves with its frame, 
   const box = withLabels(lay, laid);
   assert.equal(box.x, -5000);
   assert.ok(box.x + box.w >= laid[0].x + laid[0].w);
+});
+
+test("callouts stand in their section's margins: never over a frame, a section or each other, and the sections make room", () => {
+  const fr = (id, width) => ({ id, name: id, width, height: 900, html: "<p>x</p>", css: "", updatedAt: NOW });
+  const d = sheetOf({ name: "Site", sections: [
+    { id: "s1", name: "Phase 5", x: 0, y: 0, frames: [fr("f1", 400), fr("f2", 400), fr("f3", 400)] },
+    { id: "s2", name: "Beside", x: 1680, y: 0, frames: [fr("f4", 400)] },
+    { id: "s3", name: "Under", x: 0, y: 1300, frames: [fr("f5", 400)] },
+  ] });
+  const words = "A callout that says what to look at in the frame, over a few lines of words.";
+  const ops = [
+    ...["f1", "f1", "f2", "f2", "f3", "f3", "f3", "f3"].map((frame, i) => ({ op: "addLabel", style: "callout", frame, text: `${i + 1}. ${words}` })),
+    { op: "addLabel", style: "callout", section: "s1", text: "The section" },
+    { op: "addLabel", style: "callout", frame: "f4", text: "Next door", point: { x: 200, y: 450 } },
+    { op: "addLabel", style: "note", text: "Loose", x: -3000, y: 0 },
+  ];
+  const r = applyDesignOps(d, ops, "human", NOW);
+  const callouts = { labels: r.labels, styles: r.labelStyles };
+  const lay = layoutDesign(r.sections, undefined, { callouts });
+  const laid = layoutLabels(r.labels, r.labelStyles, lay);
+  const sec = Object.fromEntries(lay.sections.map((x) => [x.id, x]));
+  const frames = lay.sections.flatMap((x) => x.frames);
+  const over = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+  const outs = laid.filter((L) => L.side);
+  assert.equal(outs.length, 10, "every attached callout is in a margin");
+  for (const L of outs) {
+    for (const s of lay.sections) assert.ok(!over(L, s), `${L.id} is not over the section ${s.id}`);
+    for (const f of frames) assert.ok(!over(L, f), `${L.id} is not over the frame ${f.id}`);
+    for (const M of outs) if (M !== L) assert.ok(!over(L, M), `${L.id} is not over ${M.id}`);
+  }
+  const of = (frame) => outs.filter((L) => r.labels.find((l) => l.id === L.id).on.frame === frame);
+  assert.ok(of("f1").every((L) => L.side === "left" && L.x + L.w <= sec.s1.x - RAIL.gap + 1), "the first frame's go on the left");
+  assert.ok(of("f3").every((L) => L.side === "right" && L.x >= sec.s1.x + sec.s1.w + RAIL.gap - 1), "the last frame's on the right");
+  const right = outs.filter((L) => L.side === "right" && L.x < sec.s2.x).sort((a, b) => a.y - b.y);
+  assert.ok(right.length >= 5 && right.every((L, i) => i === 0 || L.y >= right[i - 1].y + right[i - 1].h + RAIL.between), "a margin's callouts stack down it");
+  // The section beside moved along for the margins between them, and the one under went under them.
+  assert.ok(sec.s2.x - sec.s2.rails.left >= sec.s1.x + sec.s1.w + sec.s1.rails.right, "the section beside makes room");
+  assert.ok(sec.s1.rails.h > sec.s1.h, "the margin here is taller than its section");
+  assert.ok(sec.s3.y >= sec.s1.y + sec.s1.rails.h, "the section under stands under the callouts");
+  assert.ok(lay.x <= Math.min(...outs.map((L) => L.x)) && lay.x + lay.w >= Math.max(...outs.map((L) => L.x + L.w)), "the board takes the margins in");
+  // Lines: across the margin to the frame's side, or to the spot, with a dot.
+  const f3 = frames.find((f) => f.id === "f3"), a = of("f3")[0];
+  const line = calloutLine(a);
+  assert.equal(line.from.x, a.x);
+  assert.equal(line.to.x, f3.x + f3.w);
+  assert.ok(line.to.y >= f3.y && line.to.y <= f3.y + f3.h && !line.dot);
+  const f4 = frames.find((f) => f.id === "f4"), p = outs.find((L) => L.point);
+  assert.deepEqual(p.point, { x: f4.x + 200, y: f4.y + 450 });
+  assert.deepEqual(calloutLine(p).to, p.point);
+  assert.equal(calloutLine(p).dot, true);
+  assert.ok(Math.abs(p.y + Math.min(p.h / 2, 36) - p.point.y) <= 1, "a callout pointing at a spot stands level with it");
+  // Loose labels are where they were put.
+  assert.deepEqual([laid.at(-1).x, laid.at(-1).y], [-3000, 0]);
+  // Without the margins asked for, the sections stand where they were put.
+  assert.equal(layoutDesign(r.sections).sections.find((x) => x.id === "s2").x, 1680);
+});
+
+test("a callout points at a spot in its frame: only a callout on a frame, and a new frame drops it", () => {
+  const r = applyDesignOps(sheet(), [{ op: "addLabel", style: "callout", frame: "f1", text: "Here", point: { x: 10, y: 20 } }], "human", NOW);
+  assert.deepEqual(r.labels[0].point, { x: 10, y: 20 });
+  assert.throws(() => applyDesignOps(sheet(), [{ op: "addLabel", style: "note", frame: "f1", point: { x: 1, y: 1 } }], "human", NOW), /Only a Callout on a frame points at a spot/);
+  assert.throws(() => applyDesignOps(sheet(), [{ op: "addLabel", style: "callout", section: "s1", point: { x: 1, y: 1 } }], "human", NOW), /Only a Callout on a frame/);
+  assert.throws(() => applyDesignOps(r, [{ op: "setLabel", label: "l1", point: { x: -1, y: 2 } }], "human", NOW), /0 or more each/);
+  assert.deepEqual(applyDesignOps(r, [{ op: "setLabel", label: "l1", point: { x: 5, y: 6 } }], "human", NOW).labels[0].point, { x: 5, y: 6 });
+  assert.equal(applyDesignOps(r, [{ op: "setLabel", label: "l1", point: null }], "human", NOW).labels[0].point, undefined);
+  assert.equal(applyDesignOps(r, [{ op: "setLabel", label: "l1", section: "s1" }], "human", NOW).labels[0].point, undefined, "on the section now: no spot");
+  assert.equal(applyDesignOps(r, [{ op: "setLabel", label: "l1", style: "note" }], "human", NOW).labels[0].point, undefined, "a note points at nothing");
+  // Let go, it stays where it was drawn: in the margin.
+  const lay = layoutDesign(r.sections, undefined, { callouts: { labels: r.labels, styles: r.labelStyles } });
+  const was = layoutLabels(r.labels, r.labelStyles, lay)[0];
+  const free = applyDesignOps(r, [{ op: "setLabel", label: "l1", on: null }], "human", NOW).labels[0];
+  assert.deepEqual([free.x, free.y, free.on, free.point], [was.x, was.y, undefined, undefined]);
 });
 
 const dir = mkdtempSync(join(tmpdir(), "knitted-tabs-"));

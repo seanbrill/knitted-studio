@@ -169,6 +169,8 @@ export interface DesignLabel {
   /** A status label's status: one of its style's. */
   status?: string;
   on?: LabelOn;
+  /** A Callout on a frame: the spot in the frame it points at, in the frame's pixels. Absent, it points at the frame's side. */
+  point?: { x: number; y: number };
   /** Who changed it last. Absent for a label the sheet started with. */
   by?: "human" | "model";
   updatedAt: string;
@@ -563,19 +565,43 @@ export function labelSize(l: Pick<DesignLabel, "text" | "status" | "width">, sty
 }
 
 /** Where a label is drawn on its tab's laid-out board, and for a Callout what it points at. A status on a frame or a section is a chip by its name instead. */
-export interface LaidLabel { id: string; x: number; y: number; w: number; h: number; to: { x: number; y: number; w: number; h: number } | null; chip: { frame?: string; section?: string } | null }
-/** Each of a tab's labels where it goes: placed ones where they are, attached ones from what they are on. */
-export function layoutLabels(labels: DesignLabel[], styles: LabelStyle[], lay: BoardLayout, size = labelSize): LaidLabel[] {
+export interface LaidLabel {
+  id: string; x: number; y: number; w: number; h: number;
+  /** A Callout's: the box of what it is on. */
+  to: { x: number; y: number; w: number; h: number } | null;
+  /** A Callout's that points at a spot: the spot, on the board. */
+  point?: { x: number; y: number };
+  /** An attached Callout's: the margin it is in. */
+  side?: "left" | "right";
+  chip: { frame?: string; section?: string } | null;
+}
+/**
+ * Each of a tab's labels where it goes: placed ones where they are, attached ones from what they
+ * are on, and an attached Callout in its section's margin, clear of the frames and of the others.
+ */
+export function layoutLabels(labels: DesignLabel[], styles: LabelStyle[], lay: BoardLayout, size: (l: DesignLabel, st: LabelStyle) => { w: number; h: number } = labelSize): LaidLabel[] {
   const sec = new Map(lay.sections.map((s) => [s.id, s] as const));
+  const secOf = new Map(lay.sections.flatMap((s) => s.frames.map((f) => [f.id, s] as const)));
   const frm = new Map(lay.sections.flatMap((s) => s.frames.map((f) => [f.id, f] as const)));
+  const railed = new Map<string, InRail>();
+  for (const s of lay.sections) {
+    const frames = s.frames.map((f) => ({ ...f, x: f.x - s.x, y: f.y - s.y }));
+    for (const [id, r] of stackRails({ id: s.id, w: s.w, frames }, { labels, styles, size }).at) railed.set(id, r);
+  }
   const out: LaidLabel[] = [];
   for (const l of labels) {
     const st = styleOf(styles, l.style);
     const target = l.on?.frame ? frm.get(l.on.frame) : l.on?.section ? sec.get(l.on.section) : undefined;
     if (l.on && !target) continue;
     if (st.kind === "status" && target) { out.push({ id: l.id, x: target.x, y: target.y, w: 0, h: 0, to: null, chip: l.on!.frame ? { frame: l.on!.frame } : { section: l.on!.section } }); continue; }
-    const { w, h } = size(l, st);
     const box = target ? { x: target.x, y: target.y, w: target.w, h: target.h } : null;
+    const r = railed.get(l.id), s = l.on?.frame ? secOf.get(l.on.frame) : l.on?.section ? sec.get(l.on.section) : undefined;
+    if (r && s && box) {
+      const point = l.on?.frame && l.point ? { x: box.x + Math.min(Math.max(l.point.x, 0), box.w), y: box.y + Math.min(Math.max(l.point.y, 0), box.h) } : undefined;
+      out.push({ id: l.id, x: r.side === "right" ? s.x + s.w + RAIL.gap : s.x - RAIL.gap - r.w, y: s.y + r.y, w: r.w, h: r.h, to: box, ...(point ? { point } : {}), side: r.side, chip: null });
+      continue;
+    }
+    const { w, h } = size(l, st);
     out.push({ id: l.id, x: (box?.x ?? 0) + l.x, y: (box?.y ?? 0) + l.y, w, h, to: st.kind === "callout" ? box : null, chip: null });
   }
   return out;
@@ -666,9 +692,9 @@ export type DesignOp =
    * for short) at x, y from its top left. A status label on a frame that has one in that style
    * already changes that one's status.
    */
-  | { op: "addLabel"; text?: string; style?: string; status?: string; tab?: string; x?: number; y?: number; width?: number; on?: { frame?: string; section?: string }; frame?: string; section?: string }
+  | { op: "addLabel"; text?: string; style?: string; status?: string; tab?: string; x?: number; y?: number; width?: number; on?: { frame?: string; section?: string }; frame?: string; section?: string; point?: { x: number; y: number } }
   /** `on` null lets it go, where it is unless x and y say; `tab` moves a label not attached to another tab. */
-  | { op: "setLabel"; label: string; text?: string; style?: string; status?: string; x?: number; y?: number; width?: number | null; on?: { frame?: string; section?: string } | null; frame?: string; section?: string; tab?: string }
+  | { op: "setLabel"; label: string; text?: string; style?: string; status?: string; x?: number; y?: number; width?: number | null; on?: { frame?: string; section?: string } | null; frame?: string; section?: string; tab?: string; point?: { x: number; y: number } | null }
   | { op: "removeLabel"; label: string }
   | { op: "addLabelStyle"; name: string; kind: LabelKind; fill?: LabelColor; size?: LabelSize; shape?: LabelShape; icon?: LabelIcon | null; statuses?: LabelStatus[] }
   /** A status given with `was` renames that status: its labels keep up. One left out moves its labels to the first. */
@@ -774,6 +800,13 @@ function cleanAt(v: unknown, what: string, whose = "section's"): number {
   const n = Math.round(Number(v));
   if (v === null || v === undefined || v === "" || !Number.isFinite(n) || Math.abs(n) > DESIGN_LIMITS.far) throw new DesignProblem(`Give the ${whose} ${what} on the board, in pixels: a number from -${DESIGN_LIMITS.far.toLocaleString("en")} to ${DESIGN_LIMITS.far.toLocaleString("en")}.`);
   return n;
+}
+/** The spot in a frame a Callout points at, in the frame's pixels. */
+function cleanPoint(v: unknown): { x: number; y: number } {
+  const p = v as { x?: unknown; y?: unknown } | null;
+  const x = Math.round(Number(p?.x)), y = Math.round(Number(p?.y));
+  if (!p || typeof p !== "object" || p.x == null || p.y == null || !(x >= 0 && x <= 100_000) || !(y >= 0 && y <= 100_000)) throw new DesignProblem("Give the spot a Callout points at as { x, y }, in its frame's pixels from the frame's top left: 0 or more each.");
+  return { x, y };
 }
 /** A section's width: its frames wrap into rows to fit it. */
 function cleanSectionWidth(v: unknown): number {
@@ -1452,6 +1485,10 @@ export function applyDesignOps(design: SheetIn, ops: DesignOp[], by: "human" | "
         if (status) l.status = status;
         if (t) l.on = t.on;
         if (o.width != null) l.width = cleanLabelWidth(o.width);
+        if (o.point != null) {
+          if (st.kind !== "callout" || !l.on?.frame) throw new DesignProblem("Only a Callout on a frame points at a spot in it: give it a frame, and the Callout style.");
+          l.point = cleanPoint(o.point);
+        }
         labels.push(l); add("labels", l.id);
         break;
       }
@@ -1471,17 +1508,25 @@ export function applyDesignOps(design: SheetIn, ops: DesignOp[], by: "human" | "
         if (onRef === null) {
           // Let go where it is drawn now, unless told where.
           if (l.on) {
-            const lay = layoutDesign(sectionsOn(sections, l.tab));
-            const box = l.on.frame ? lay.sections.flatMap((x) => x.frames).find((f) => f.id === l.on!.frame) : lay.sections.find((x) => x.id === l.on!.section);
-            l.x += box?.x ?? 0; l.y += box?.y ?? 0;
-            delete l.on;
+            const onTab = labels.filter((x) => x.tab === l.tab);
+            const lay = layoutDesign(sectionsOn(sections, l.tab), guessHeight, { callouts: { labels: onTab, styles: labelStyles } });
+            const drawn = layoutLabels(onTab, labelStyles, lay).find((x) => x.id === l.id);
+            if (drawn) { l.x = drawn.x; l.y = drawn.y; }
+            delete l.on; delete l.point;
           }
         } else if (onRef) {
           const t = target(onRef);
           if (JSON.stringify(t.on) !== JSON.stringify(l.on)) {
             const at = besideIt(styleOf(labelStyles, l.style).kind, t, l.id);
             l.on = t.on; l.tab = t.tab; l.x = at.x; l.y = at.y;
+            delete l.point;
           }
+        }
+        if (styleOf(labelStyles, l.style).kind !== "callout") delete l.point;
+        if (o.point === null) delete l.point;
+        else if (o.point !== undefined) {
+          if (styleOf(labelStyles, l.style).kind !== "callout" || !l.on?.frame) throw new DesignProblem(`${l.id} is not a Callout on a frame: only one of those points at a spot in it.`);
+          l.point = cleanPoint(o.point);
         }
         if (o.tab !== undefined) {
           const tab = findTab(tabs, o.tab).id;
@@ -1633,7 +1678,9 @@ function settleComponents(components: DesignComponent[], frames: Map<string, Des
 export const BOARD = { grid: 40, pad: 80, gap: 80, rowGap: 120, stack: 320, emptyW: 560, emptyH: 320 } as const;
 
 export interface LaidFrame { id: string; x: number; y: number; w: number; h: number }
-export interface LaidSection { id: string; x: number; y: number; w: number; h: number; placed: boolean; frames: LaidFrame[] }
+/** A section's margins for its Callouts, left and right of it, in the board's pixels: 0 where it has none. */
+export interface Rails { left: number; right: number; /** How far down from the section's top its Callouts reach. */ h: number }
+export interface LaidSection { id: string; x: number; y: number; w: number; h: number; placed: boolean; frames: LaidFrame[]; rails: Rails }
 export interface BoardLayout { sections: LaidSection[]; x: number; y: number; w: number; h: number }
 type LayoutSection = Pick<DesignSection, "id" | "x" | "y" | "width"> & { frames: Pick<DesignFrame, "id" | "width" | "height">[] };
 
@@ -1667,35 +1714,117 @@ function laySection(s: LayoutSection, heightOf: (f: Pick<DesignFrame, "id" | "wi
  * by wrapping or by more frames, pushes those below it down rather than covering them. One being
  * dragged (`float`) is drawn where it is, over the others, and moves none of them until it is put down.
  */
-export function layoutDesign(sections: LayoutSection[], heightOf: (f: Pick<DesignFrame, "id" | "width" | "height">) => number = guessHeight, { first, float }: { first?: string; float?: string } = {}): BoardLayout {
-  const laid = sections.map((s) => ({ s, ...laySection(s, heightOf) }));
+export function layoutDesign(sections: LayoutSection[], heightOf: (f: Pick<DesignFrame, "id" | "width" | "height">) => number = guessHeight, { first, float, callouts }: { first?: string; float?: string; callouts?: CalloutsIn } = {}): BoardLayout {
+  const laid = sections.map((s) => { const L = laySection(s, heightOf); return { s, ...L, rails: stackRails({ id: s.id, ...L }, callouts).rails }; });
+  // What a section takes up downwards: its card, or its Callouts where they reach further.
+  const tall = (l: (typeof laid)[number]) => Math.max(l.h, l.rails.h);
   const isPlaced = (l: (typeof laid)[number]) => l.s.x != null && l.s.y != null;
+  // Margins push what is beside them along, so a section's Callouts never cover the next one:
+  // left to right, a section starts no nearer the one before it, on the same rows, than their
+  // margins need, or than the gap there was between them.
+  const cardX = new Map<string, number>();
+  const placedByX = laid.filter((l) => isPlaced(l) && l.s.id !== float).sort((a, b) => a.s.x! - b.s.x!);
+  for (const S of placedByX) {
+    let x = S.s.x!;
+    for (const T of placedByX) {
+      if (T === S || !cardX.has(T.s.id) || T.s.x! + T.w > S.s.x!) continue;
+      if (!(T.s.y! < S.s.y! + tall(S) && S.s.y! < T.s.y! + tall(T))) continue;
+      x = Math.max(x, cardX.get(T.s.id)! + T.w + Math.max(S.s.x! - (T.s.x! + T.w), T.rails.right + S.rails.left));
+    }
+    cardX.set(S.s.id, x);
+  }
   const order = laid.filter((l) => isPlaced(l) && l.s.id !== float).sort((a, b) => (a.s.id === first ? -1 : b.s.id === first ? 1 : a.s.y! - b.s.y! || a.s.x! - b.s.x!));
   const put = new Map<string, { x: number; y: number }>();
+  // Each section's room on the board: its card and its margins.
   const boxes: { x: number; y: number; w: number; h: number }[] = [];
   for (const l of order) {
-    const x = l.s.x!;
+    const x = cardX.get(l.s.id) ?? l.s.x!;
+    const fx = x - l.rails.left, fw = l.rails.left + l.w + l.rails.right, fh = tall(l);
     let y = l.s.y!;
     for (let hit = true; hit;) {
       hit = false;
-      for (const b of boxes) if (x < b.x + b.w && b.x < x + l.w && y < b.y + b.h && b.y < y + l.h) { y = b.y + b.h + BOARD.stack; hit = true; }
+      for (const b of boxes) if (fx < b.x + b.w && b.x < fx + fw && y < b.y + b.h && b.y < y + fh) { y = b.y + b.h + BOARD.stack; hit = true; }
     }
     put.set(l.s.id, { x, y });
-    boxes.push({ x, y, w: l.w, h: l.h });
+    boxes.push({ x: fx, y, w: fw, h: fh });
   }
   const floating = laid.find((l) => l.s.id === float && isPlaced(l));
   if (floating) put.set(floating.s.id, { x: floating.s.x!, y: floating.s.y! });
   let y = boxes.length ? Math.max(...boxes.map((b) => b.y + b.h)) + BOARD.stack : 0;
   const out: LaidSection[] = laid.map((l) => {
     const p = put.get(l.s.id);
-    const at = p ? { ...p, placed: true } : { x: 0, y, placed: false };
-    if (!at.placed) y += l.h + BOARD.stack;
-    return { id: l.s.id, x: at.x, y: at.y, w: l.w, h: l.h, placed: at.placed, frames: l.frames.map((f) => ({ ...f, x: f.x + at.x, y: f.y + at.y })) };
+    const at = p ? { ...p, placed: true } : { x: l.rails.left, y, placed: false };
+    if (!at.placed) y += tall(l) + BOARD.stack;
+    return { id: l.s.id, x: at.x, y: at.y, w: l.w, h: l.h, placed: at.placed, rails: l.rails, frames: l.frames.map((f) => ({ ...f, x: f.x + at.x, y: f.y + at.y })) };
   });
   if (!out.length) return { sections: [], x: 0, y: 0, w: 0, h: 0 };
-  const x0 = Math.min(...out.map((s) => s.x)), y0 = Math.min(...out.map((s) => s.y));
-  const x1 = Math.max(...out.map((s) => s.x + s.w)), y1 = Math.max(...out.map((s) => s.y + s.h));
+  const x0 = Math.min(...out.map((s) => s.x - s.rails.left)), y0 = Math.min(...out.map((s) => s.y));
+  const x1 = Math.max(...out.map((s) => s.x + s.w + s.rails.right)), y1 = Math.max(...out.map((s) => s.y + Math.max(s.h, s.rails.h)));
   return { sections: out, x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+}
+
+// ── Callouts, in their section's margins ─────────────────────────────────────
+
+/** A Callout's margin: the gap on each side of it, and between two Callouts in one margin. */
+export const RAIL = { gap: 120, between: 40 } as const;
+/** What a layout needs to give each section room for its Callouts. */
+export interface CalloutsIn { labels: DesignLabel[]; styles: LabelStyle[]; size?: (l: DesignLabel, st: LabelStyle) => { w: number; h: number } }
+/** Which side of its section a frame's Callouts go: the side its middle is nearer, the right when it is in the middle. */
+const sideOf = (secW: number, f: { x: number; w: number }): "left" | "right" => (f.x + f.w / 2 < secW / 2 - 1 ? "left" : "right");
+/** Where a Callout is in its section's margin, from the section's top left. */
+interface InRail { side: "left" | "right"; y: number; w: number; h: number }
+/**
+ * A section's Callouts in its margins: a frame's on the side it is nearer, the section's own on
+ * the right, each as near the height it was put at (or of the spot it points at) as it can be,
+ * and none over another.
+ */
+function stackRails(sec: { id: string; w: number; frames: LaidFrame[] }, c: CalloutsIn | undefined): { at: Map<string, InRail>; rails: Rails } {
+  const rails: Rails = { left: 0, right: 0, h: 0 };
+  const at = new Map<string, InRail>();
+  if (!c) return { at, rails };
+  const size = c.size ?? labelSize;
+  const want: { id: string; side: "left" | "right"; want: number; w: number; h: number; i: number }[] = [];
+  c.labels.forEach((l, i) => {
+    if (!l.on) return;
+    const f = l.on.frame ? sec.frames.find((x) => x.id === l.on!.frame) : undefined;
+    if (l.on.frame ? !f : l.on.section !== sec.id) return;
+    const st = styleOf(c.styles, l.style);
+    if (st.kind !== "callout") return;
+    const { w, h } = size(l, st);
+    const box = f ?? { x: 0, y: 0, w: sec.w, h: 0 };
+    const y = f && l.point ? box.y + Math.min(Math.max(l.point.y, 0), box.h) - Math.min(h / 2, 36) : box.y + l.y;
+    want.push({ id: l.id, side: f ? sideOf(sec.w, f) : "right", want: Math.max(0, y), w, h, i });
+  });
+  for (const side of ["left", "right"] as const) {
+    let bottom = -Infinity;
+    for (const x of want.filter((x) => x.side === side).sort((a, b) => a.want - b.want || a.i - b.i)) {
+      const y = Math.round(Math.max(x.want, bottom + RAIL.between));
+      at.set(x.id, { side, y, w: x.w, h: x.h });
+      bottom = y + x.h;
+      rails[side] = Math.max(rails[side], x.w + 2 * RAIL.gap);
+      rails.h = Math.max(rails.h, bottom);
+    }
+  }
+  return { at, rails };
+}
+
+/** A Callout's line: from its edge to the spot it points at, or across to the side of what it is on. */
+export function calloutLine(L: Pick<LaidLabel, "x" | "y" | "w" | "h" | "to" | "point">): { from: { x: number; y: number }; to: { x: number; y: number }; dot: boolean } | null {
+  const b = L.to;
+  if (!b) return null;
+  const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), Math.max(lo, hi));
+  const right = L.x >= b.x + b.w, left = L.x + L.w <= b.x;
+  if (L.point) {
+    const fx = right ? L.x : left ? L.x + L.w : clamp(L.point.x, L.x, L.x + L.w);
+    return { from: { x: fx, y: clamp(L.point.y, L.y + 18, L.y + L.h - 18) }, to: L.point, dot: true };
+  }
+  if (right || left) {
+    const fy = L.y + Math.min(L.h / 2, 36);
+    return { from: { x: right ? L.x : L.x + L.w, y: fy }, to: { x: right ? b.x + b.w : b.x, y: clamp(fy, b.y + 12, b.y + b.h - 12) }, dot: false };
+  }
+  const near = (r: { x: number; y: number; w: number; h: number }, px: number, py: number) => ({ x: clamp(px, r.x, r.x + r.w), y: clamp(py, r.y, r.y + r.h) });
+  const to = near(b, L.x + L.w / 2, L.y + L.h / 2);
+  return { from: near(L, to.x, to.y), to, dot: false };
 }
 
 /** The nearest point on the grid. */

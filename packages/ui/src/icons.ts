@@ -29,7 +29,7 @@ export { Rows3, Columns3, RectangleHorizontal, TextCursorInput, Minus, MoveVerti
 // Stopping what a model is writing.
 export { Square } from "lucide-react";
 // Design sheets' labels: placing one, and the icons a label style can have.
-export { StickyNote, Flag } from "lucide-react";
+export { StickyNote, StickyNoteOff, Flag } from "lucide-react";
 // Design sheets: going through what waits for review, one at a time.
 export { ListChecks } from "lucide-react";
 // Updates: a download whose SHA-256 matched the release's.

@@ -8,7 +8,7 @@
 
 import { memo, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import {
-  LABEL_COLORS, LABEL_COLOR_NAMES, LABEL_ICONS, LABEL_KINDS, LABEL_SHAPES, LABEL_SIZES, labelLook, labelText, sectionsOn, styleOf,
+  LABEL_COLORS, LABEL_COLOR_NAMES, LABEL_ICONS, LABEL_KINDS, LABEL_SHAPES, LABEL_SIZES, calloutLine, labelLook, labelText, sectionsOn, styleOf,
   type DesignLabel, type DesignMeta, type DesignOp, type LabelColor, type LabelIcon, type LabelKind, type LabelShape, type LabelSize, type LabelStatus, type LabelStyle, type LaidLabel,
 } from "@knitted/core";
 import { Button, Field, IconButton, Input, SegmentedControl, Select, Textarea, icons } from "@knitted/ui";
@@ -101,29 +101,34 @@ function LabelWords({ text, onDone }: { text: string; onDone: (t: string | null)
 }
 
 /**
- * Each Callout's arrow, from its edge to the nearest point of what it is on, in the label's colour:
- * as the sheet's pictures draw it. At least a pixel and a half wide on screen, however far out.
+ * Each Callout's line, from its edge across its margin to the side of what it is on, or to the
+ * spot it points at: thin, with a small head or dot, the same size on screen however far out, so
+ * it never covers what it is about. The one picked is drawn bolder, with what it is on outlined.
  */
-export function LabelArrows({ laid, labels, styles, ox, oy, z }: { laid: LaidLabel[]; labels: Map<string, DesignLabel>; styles: LabelStyle[]; ox: number; oy: number; z: number }) {
-  const near = (b: { x: number; y: number; w: number; h: number }, px: number, py: number) => ({ x: Math.min(Math.max(px, b.x), b.x + b.w), y: Math.min(Math.max(py, b.y), b.y + b.h) });
-  const paths = laid.flatMap((L) => {
+export function LabelArrows({ laid, labels, styles, ox, oy, z, picked }: { laid: LaidLabel[]; labels: Map<string, DesignLabel>; styles: LabelStyle[]; ox: number; oy: number; z: number; picked?: string | null }) {
+  const out = laid.flatMap((L) => {
     const l = labels.get(L.id);
-    if (!L.to || !l) return [];
-    const to = near(L.to, L.x + L.w / 2, L.y + L.h / 2);
-    const from = near(L, to.x, to.y);
+    const line = l ? calloutLine(L) : null;
+    if (!l || !line) return [];
+    const { from, to, dot } = line;
     const len = Math.hypot(to.x - from.x, to.y - from.y);
-    if (len < 8) return [];
+    if (len < 4 && !dot) return [];
     const k = labelLook(styleOf(styles, l.style), l.status);
     const color = k.fill === "transparent" ? "var(--ink)" : k.fill;
-    const s = Math.max(14, L.h * 0.18, 10 / z), ux = (to.x - from.x) / len, uy = (to.y - from.y) / len;
+    const on = L.id === picked;
+    const px = 1 / z, s = (on ? 11 : 9) * px, ux = len ? (to.x - from.x) / len : 0, uy = len ? (to.y - from.y) / len : 0;
     const p = (x: number, y: number) => `${x - ox} ${y - oy}`;
+    const end = dot ? to : { x: to.x - ux * s, y: to.y - uy * s };
     return [
-      <path key={`${L.id}-l`} d={`M${p(from.x, from.y)}L${p(to.x - ux * s, to.y - uy * s)}`} stroke={color} strokeWidth={Math.max(3, s / 4, 1.5 / z)} fill="none" />,
-      <path key={`${L.id}-h`} d={`M${p(to.x, to.y)}L${p(to.x - ux * s - uy * s * 0.6, to.y - uy * s + ux * s * 0.6)}L${p(to.x - ux * s + uy * s * 0.6, to.y - uy * s - ux * s * 0.6)}z`} fill={color} />,
-    ];
+      on && L.to ? <rect key={`${L.id}-t`} className="design-arrow-target" x={L.to.x - ox} y={L.to.y - oy} width={L.to.w} height={L.to.h} stroke={color} strokeWidth={2 * px} fill="none" /> : null,
+      <path key={`${L.id}-l`} d={`M${p(from.x, from.y)}L${p(end.x, end.y)}`} stroke={color} strokeWidth={(on ? 2.5 : 1.5) * px} strokeLinecap="round" fill="none" />,
+      dot
+        ? <circle key={`${L.id}-d`} cx={to.x - ox} cy={to.y - oy} r={(on ? 6 : 5) * px} fill={color} stroke="var(--surface, #fff)" strokeWidth={1.5 * px} />
+        : <path key={`${L.id}-h`} d={`M${p(to.x, to.y)}L${p(to.x - ux * s - uy * s * 0.55, to.y - uy * s + ux * s * 0.55)}L${p(to.x - ux * s + uy * s * 0.55, to.y - uy * s - ux * s * 0.55)}z`} fill={color} />,
+    ].filter(Boolean);
   });
-  if (!paths.length) return null;
-  return <svg className="design-arrows" aria-hidden width={1} height={1}>{paths}</svg>;
+  if (!out.length) return null;
+  return <svg className="design-arrows" aria-hidden width={1} height={1}>{out}</svg>;
 }
 
 /** A status by a frame's or a section's name. */
@@ -207,10 +212,18 @@ function LabelEditor({ design, label, change, onSelect, onStyle }: { design: Des
           </Field>
         )}
       </div>
-      <Field label="Points at" htmlFor="label-on" hint={style.kind === "status" ? "On a frame or a section, a status is a chip by its name." : "Attached, it moves with what it is on. A Callout draws its arrow to it."}>
+      <Field label="Points at" htmlFor="label-on" hint={style.kind === "status" ? "On a frame or a section, a status is a chip by its name."
+        : style.kind === "callout" ? "Attached, it sits beside its section, clear of the frames, and draws a line to what it is on." : "Attached, it moves with what it is on."}>
         <Select id="label-on" value={onValue(label)} options={points}
           onValueChange={(v) => set(v === "none" ? { on: null } : v.startsWith("f:") ? { frame: v.slice(2) } : { section: v.slice(2) })} />
       </Field>
+      {style.kind === "callout" && label.on?.frame && (
+        <p className="body-sm" style={{ margin: 0, color: "var(--ink-muted)" }}>
+          {label.point
+            ? <>Points at a spot in it, {label.point.x}, {label.point.y} from its top left. <button type="button" className="link" onClick={() => set({ point: null })}>Point at its side</button></>
+            : "Points at the frame's side. To point at a spot in it, drag the dot at the line's end there."}
+        </p>
+      )}
       <div style={{ display: "flex", gap: "var(--space-2)", flexWrap: "wrap" }}>
         <Button size="sm" variant="ghost" onClick={async () => { onSelect(null); await change([{ op: "removeLabel", label: label.id }], `Deleted the ${style.name} label`); }}><Trash2 size={14} aria-hidden /> Delete</Button>
       </div>

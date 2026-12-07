@@ -7,7 +7,7 @@ import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { extname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import sharp from "sharp";
-import { BOARD, EMPTY_HIDE, findSection, findTab, fontFor, framePage, frameRev, frameSize, guessHeight, labelLook, labelText, layoutDesign, layoutLabels, sectionsOn, stillMs, styleOf, tokensCss, withLabels, yarnIn } from "@knitted/core";
+import { BOARD, EMPTY_HIDE, calloutLine, findSection, findTab, fontFor, framePage, frameRev, frameSize, guessHeight, labelLook, labelSize, labelText, layoutDesign, layoutLabels, sectionsOn, stillMs, styleOf, tokensCss, withLabels, yarnIn } from "@knitted/core";
 import { activeSwatch, codeHash, getDesign as getDesignRaw, getDesignMeta, getPart, listYarn, setFrameHeights, withPieces } from "@knitted/core/node";
 import { bundledFont, fontFaceCss, fontPath } from "@knitted/fonts";
 import { pageFor } from "@knitted/render";
@@ -166,10 +166,11 @@ export function boardPage(design, sections, { ctx, captions = true, pieces = new
 </style></head><body>${body}</body></html>` };
 }
 
-/** Where a picture's sections and labels go, and the box round them all. */
-function boardBox(design, sections, labels, heightOf) {
-  const lay = layoutDesign(sections, heightOf);
-  const laid = layoutLabels(labels, design.labelStyles ?? [], lay);
+/** Where a picture's sections and labels go, each Callout in its section's margin, and the box round them all. `size`: each label's, once measured. */
+function boardBox(design, sections, labels, heightOf, size = labelSize) {
+  const styles = design.labelStyles ?? [];
+  const lay = layoutDesign(sections, heightOf, { callouts: { labels, styles, size } });
+  const laid = layoutLabels(labels, styles, lay, size);
   return { lay, laid, box: withLabels(lay, laid) };
 }
 /** Simple marks for a label's icon, drawn in its ink. */
@@ -195,39 +196,41 @@ function labelHtml(l, styles, at) {
   const k = labelLook(st, l.status);
   const width = l.width ?? k.width;
   const look = `left:${at.x}px;top:${at.y}px;${width ? `width:${width + 2 * k.padX}px;` : "white-space:pre;"}font:${k.weight} ${k.font}px/${k.lineHeight} "Geist",system-ui,sans-serif;${k.kind === "title" ? "letter-spacing:-.02em;" : ""}padding:${k.padY}px ${k.padX}px;border-radius:${k.radius}px;background:${k.fill};color:${k.ink ?? "#17110b"};${k.shadow ? "box-shadow:0 2px 6px rgba(0,0,0,.08),0 16px 32px -16px rgba(0,0,0,.35);" : ""}`;
-  return `<p class="label" data-l="${esc(l.id)}"${at.to ? ` data-to="${[at.to.x, at.to.y, at.to.w, at.to.h].join(",")}"` : ""} style="${look}">${iconSvg(k.icon)}<span>${esc(labelText(l, st))}</span></p>`;
+  return `<p class="label" data-l="${esc(l.id)}" style="${look}">${iconSvg(k.icon)}<span>${esc(labelText(l, st))}</span></p>`;
 }
 /**
- * Each Callout's arrow, from the label's edge to the nearest point of what it points at. Runs in
- * the picture's page, once the labels are where they go and their sizes are known.
+ * Each Callout's line, as the studio's board draws it (calloutLine): from its edge across its
+ * margin to the side of what it is on, with a small head, or to the spot it points at, with a dot.
  */
-function drawArrows() {
-  const svg = document.querySelector(".arrows");
-  if (!svg) return;
-  const near = (b, px, py) => {
-    const x = Math.min(Math.max(px, b.x), b.x + b.w), y = Math.min(Math.max(py, b.y), b.y + b.h);
-    return { x, y };
-  };
-  svg.innerHTML = [...document.querySelectorAll(".label[data-to]")].map((el) => {
-    const [x, y, w, h] = el.dataset.to.split(",").map(Number);
-    const L = { x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight };
-    const to = near({ x, y, w, h }, L.x + L.w / 2, L.y + L.h / 2);
-    const from = near(L, to.x, to.y);
+function arrowsSvg(laid, labels, styles, ox, oy) {
+  const byId = new Map(labels.map((l) => [l.id, l]));
+  return laid.map((L) => {
+    const l = byId.get(L.id), line = l && !L.chip ? calloutLine(L) : null;
+    if (!line) return "";
+    const { from, to, dot } = line;
     const len = Math.hypot(to.x - from.x, to.y - from.y);
-    if (len < 8) return "";
-    const ux = (to.x - from.x) / len, uy = (to.y - from.y) / len, s = Math.max(14, L.h * 0.18);
-    const color = getComputedStyle(el).backgroundColor === "rgba(0, 0, 0, 0)" ? "#17110b" : getComputedStyle(el).backgroundColor;
-    return `<path d="M${from.x} ${from.y}L${to.x - ux * s} ${to.y - uy * s}" stroke="${color}" stroke-width="${Math.max(3, s / 4)}" fill="none"/><path d="M${to.x} ${to.y}L${to.x - ux * s - uy * s * 0.6} ${to.y - uy * s + ux * s * 0.6}L${to.x - ux * s + uy * s * 0.6} ${to.y - uy * s - ux * s * 0.6}z" fill="${color}"/>`;
+    if (len < 4 && !dot) return "";
+    const k = labelLook(styleOf(styles, l.style), l.status);
+    const color = k.fill === "transparent" ? "#17110b" : k.fill;
+    const s = 18, ux = len ? (to.x - from.x) / len : 0, uy = len ? (to.y - from.y) / len : 0;
+    const end = dot ? to : { x: to.x - ux * s, y: to.y - uy * s };
+    const p = (x, y) => `${Math.round((x + ox) * 10) / 10} ${Math.round((y + oy) * 10) / 10}`;
+    return `<path d="M${p(from.x, from.y)}L${p(end.x, end.y)}" stroke="${color}" stroke-width="4" stroke-linecap="round" fill="none"/>${dot
+      ? `<circle cx="${to.x + ox}" cy="${to.y + oy}" r="9" fill="${color}" stroke="#fff" stroke-width="3"/>`
+      : `<path d="M${p(to.x, to.y)}L${p(to.x - ux * s - uy * s * 0.55, to.y - uy * s + ux * s * 0.55)}L${p(to.x - ux * s + uy * s * 0.55, to.y - uy * s - ux * s * 0.55)}z" fill="${color}"/>`}`;
   }).join("");
 }
 
 /** The board's sections, frames and labels where they go now that every frame's height is known, and the Callouts' arrows. Returns the board's size. */
 async function placeBoard(page, design, sections, labels, heights) {
-  const { lay, laid, box } = boardBox(design, sections, labels, (f) => heights[f.id] ?? f.height ?? Math.round(f.width * 0.625));
+  // Each label as the browser drew it, so the margins fit them.
+  const sizes = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll(".label[data-l]")].map((el) => [el.dataset.l, { w: el.offsetWidth, h: el.offsetHeight }])));
+  const { lay, laid, box } = boardBox(design, sections, labels, (f) => heights[f.id] ?? f.height ?? Math.round(f.width * 0.625), (l, st) => sizes[l.id] ?? labelSize(l, st));
   const ox = MARGIN - box.x, oy = MARGIN - box.y;
   const at = {
     sections: lay.sections.map((b) => ({ id: b.id, x: b.x + ox, y: b.y + oy, w: b.w, h: b.h, frames: b.frames.map((f) => ({ id: f.id, x: f.x - b.x, y: f.y - b.y })) })),
-    labels: laid.filter((l) => !l.chip).map((l) => ({ id: l.id, x: l.x + ox, y: l.y + oy, to: l.to ? [l.to.x + ox, l.to.y + oy, l.to.w, l.to.h].join(",") : null })),
+    labels: laid.filter((l) => !l.chip).map((l) => ({ id: l.id, x: l.x + ox, y: l.y + oy })),
+    arrows: arrowsSvg(laid, labels, design.labelStyles ?? [], ox, oy),
     w: box.w + 2 * MARGIN, h: box.h + 2 * MARGIN,
   };
   await page.evaluate((a) => {
@@ -244,12 +247,10 @@ async function placeBoard(page, design, sections, labels, heights) {
       const el = board.querySelector(`[data-l="${CSS.escape(l.id)}"]`);
       if (!el) continue;
       Object.assign(el.style, { left: `${l.x}px`, top: `${l.y}px` });
-      if (l.to) el.dataset.to = l.to;
     }
     const svg = board.querySelector(".arrows");
-    if (svg) { svg.setAttribute("width", String(a.w)); svg.setAttribute("height", String(a.h)); }
+    if (svg) { svg.setAttribute("width", String(a.w)); svg.setAttribute("height", String(a.h)); svg.innerHTML = a.arrows; }
   }, at);
-  await page.evaluate(drawArrows);
   return { width: at.w, height: at.h };
 }
 
@@ -457,7 +458,8 @@ async function drawPictures(store, design, sections, labels, { swatch, files, ct
   const frames = sections.flatMap((s) => s.frames);
   const pics = new Map(await Promise.all(frames.map(async (f) => [f.id, await frameThumb(store, design, f, { swatch, files }).catch(() => null)])));
   const heights = Object.fromEntries(frames.filter((f) => pics.get(f.id)).map((f) => [f.id, f.height ?? pics.get(f.id).height]));
-  const lay = layoutDesign(sections, (f) => heights[f.id] ?? guessHeight(f));
+  // The board with its labels and their margins: what the picture takes in.
+  const lay = boardBox(design, sections, labels, (f) => heights[f.id] ?? guessHeight(f)).box;
   const side = Math.max(lay.w, lay.h) + 2 * MARGIN;
   // Twice the pixels the model is shown, so the names read, and never so many that it takes tiles.
   const s = Math.min(1, 2 * modelScale(lay.w + 2 * MARGIN, lay.h + 2 * MARGIN), (TILE - 1) / side);

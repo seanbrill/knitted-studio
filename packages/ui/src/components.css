@@ -1290,6 +1290,12 @@ body:has(.sheet-tabs) { --floor: 40px; }
 .design-view[data-moving="label"], .design-view[data-moving="label"] * { cursor: grabbing !important; }
 .design-view[data-placing], .design-view[data-placing] * { cursor: crosshair !important; }
 .design-arrows { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; z-index: 1; }
+.design-arrow-target { rx: calc(4px / var(--z)); }
+/* A picked Callout's end: a dot to drag onto the spot it is about. The same size on screen at any zoom. */
+.design-aim { all: unset; position: absolute; z-index: 3; width: calc(18px / var(--z)); height: calc(18px / var(--z)); margin: calc(-9px / var(--z)) 0 0 calc(-9px / var(--z)); border-radius: 50%; cursor: crosshair; touch-action: none;
+  background: var(--surface, #fff); box-shadow: 0 0 0 calc(2px / var(--z)) var(--ember), 0 calc(1px / var(--z)) calc(4px / var(--z)) rgb(0 0 0 / 0.25); }
+.design-aim:hover { box-shadow: 0 0 0 calc(3px / var(--z)) var(--ember), 0 calc(1px / var(--z)) calc(4px / var(--z)) rgb(0 0 0 / 0.25); }
+.design-aim:focus-visible { box-shadow: 0 0 0 calc(2px / var(--z)) var(--ember), 0 0 0 calc(5px / var(--z)) var(--focus, var(--ember)); }
 .design-drop-on { position: absolute; z-index: 1; pointer-events: none; border-radius: calc(4px / var(--z)); box-shadow: 0 0 0 calc(2px / var(--z)) var(--ember); background: color-mix(in srgb, var(--ember) 8%, transparent); }
 .design-chip { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; gap: 0.35em; height: 1.6em; padding: 0 0.7em; margin-left: 0.6em; border-radius: 999px; font-size: 0.85em; font-weight: 600; white-space: nowrap; cursor: pointer; vertical-align: middle; }
 .design-chip svg { width: 1em; height: 1em; flex: none; }

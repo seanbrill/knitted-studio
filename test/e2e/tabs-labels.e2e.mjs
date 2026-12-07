@@ -206,6 +206,32 @@ test("labels: L places one, its words are written on the board, one on a frame m
   const now = await at();
   assert.ok(Math.abs(now.dx - was.dx) < 2 && Math.abs(now.dy - was.dy) < 2, `the same place on its frame: ${JSON.stringify([was, now])}`);
 
+  // It stands beside its section, clear of the frame, whatever spot on the frame it was put on.
+  const clear = async () => { const a = await label.boundingBox(), b = await page.locator('[data-frame-box="f6"]').boundingBox(); return a.x >= b.x + b.width || a.x + a.width <= b.x; };
+  assert.ok(await clear(), "the callout is not over its frame");
+  // Picked, the dot at its line's end dragged onto the frame points it at that spot.
+  await label.click();
+  const aim = page.getByRole("button", { name: /^Where the callout points/ });
+  const d = await aim.boundingBox(), f6 = await page.locator('[data-frame-box="f6"]').boundingBox();
+  await page.mouse.move(d.x + d.width / 2, d.y + d.height / 2);
+  await page.mouse.down();
+  for (let i = 1; i <= 10; i++) await page.mouse.move(d.x + d.width / 2 + (f6.x + f6.width / 2 - d.x - d.width / 2) * (i / 10), d.y + d.height / 2 + (f6.y + 120 - d.y - d.height / 2) * (i / 10));
+  await page.mouse.up();
+  const pointed = (await serverHas(studio, `/api/designs/${designId}`, (x) => x.labels.find((l) => l.id === callout.id)?.point)).labels.find((l) => l.id === callout.id);
+  assert.ok(pointed.point.x > 0 && pointed.point.y > 0, JSON.stringify(pointed.point));
+  await page.locator(".design-arrows circle").first().waitFor({ state: "attached" });
+  assert.ok(await clear(), "pointing, it still stands clear of the frame");
+  await page.getByRole("complementary", { name: "Label" }).getByRole("button", { name: "Point at its side" }).click();
+  await serverHas(studio, `/api/designs/${designId}`, (x) => !x.labels.find((l) => l.id === callout.id)?.point);
+
+  // Notes and callouts hidden, to see the frames on their own, and shown again.
+  await label.focus();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Hide notes and callouts on the board" }).click();
+  await label.waitFor({ state: "detached" });
+  await page.getByRole("button", { name: "Show notes and callouts on the board" }).click();
+  await label.waitFor();
+
   // The note dropped on a frame attaches to it.
   const n = await note.boundingBox(), f7 = await page.locator('[data-frame-box="f7"]').boundingBox();
   await page.mouse.move(n.x + 10, n.y + 10);

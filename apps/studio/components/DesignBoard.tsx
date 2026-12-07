@@ -15,7 +15,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import { api, ApiError, subscribeChanges, yarnFileUrl, yarnPictureUrl, yarnThumbUrl } from "@knitted/core/client";
-import { DESIGN_DEVICES, BOARD, PIECE_NAMES, SIZES, addPlace, findLayer, layerById, deviceOf, dropIndex, frameRev, frameSize, guessHeight, labelColors, labelSize, layoutDesign, layoutLabels, lintDesignCode, nextStatus, reviewStops, sectionsOn, snapToGrid, stillMs, styleOf, withLabels, asksForReview, type BoardLayout, type DesignLabel, type ReviewStop, type TabColor, type DesignDevice, type DesignFrame, type DesignMeta, type DesignOp, type FrameCode, type FrameMeta, type LaidFrame, type LaidSection, type Part, type Pattern, type PieceKind, type PieceNow, type SectionMeta, type Swatch, type Yarn, type LayerDevice } from "@knitted/core";
+import { DESIGN_DEVICES, BOARD, PIECE_NAMES, SIZES, addPlace, findLayer, layerById, deviceOf, dropIndex, frameRev, frameSize, guessHeight, labelColors, calloutLine, labelSize, layoutDesign, layoutLabels, lintDesignCode, nextStatus, reviewStops, sectionsOn, snapToGrid, stillMs, styleOf, withLabels, asksForReview, type BoardLayout, type DesignLabel, type LabelStyle, type ReviewStop, type TabColor, type DesignDevice, type DesignFrame, type DesignMeta, type DesignOp, type FrameCode, type FrameMeta, type LaidFrame, type LaidSection, type Part, type Pattern, type PieceKind, type PieceNow, type SectionMeta, type Swatch, type Yarn, type LayerDevice } from "@knitted/core";
 import { pageFor } from "@knitted/render/pure";
 import { Button, ConfirmDialog, Dialog, Field, IconButton, Input, Menu, SegmentedControl, Select, TabPanel, Tabs, Textarea, Tip, icons, useTheme, useToast, type MenuItems } from "@knitted/ui";
 import { useLive } from "@/lib/hooks";
@@ -38,7 +38,7 @@ import { SheetTabs, type TabFacts, type TabModel } from "./SheetTabs";
 import { Chips, KIND_NAMES, LabelArrows, LabelPane, LabelView, chipsOf, type Chip, type LabelAct } from "./DesignLabels";
 import { LAYER_WORDS, LayerMarks, LayerPane, LayersPanel, NEW_LAYER, TypeInPlace, addItems, addWords, digFrom, layerBox, layerPath, layersAt, pathBox, pickFrom, useLayersPanel, type Edit, type LayerMark } from "./DesignLayers";
 
-const { ArrowLeft, ArrowUp, ArrowDown, Check, ChevronLeft, ChevronRight, ListChecks, Copy, Download, ExternalLink, Eye, EyeOff, FileCode, FolderInput, Image, Layers, LayoutGrid, Maximize2, MessageSquare, Moon, MoreHorizontal, Package, Pencil, Plus, Rows3, Shapes, Sparkles, StickyNote, Sun, Trash2, Undo2, X, AlertTriangle } = icons;
+const { ArrowLeft, ArrowUp, ArrowDown, Check, ChevronLeft, ChevronRight, ListChecks, Copy, Download, ExternalLink, Eye, EyeOff, FileCode, FolderInput, Image, Layers, LayoutGrid, Maximize2, MessageSquare, Moon, MoreHorizontal, Package, Pencil, Plus, Rows3, Shapes, Sparkles, StickyNote, StickyNoteOff, Sun, Trash2, Undo2, X, AlertTriangle } = icons;
 const ZOOM_MIN = 0.02;
 const ZOOM_MAX = 4;
 // Round a frame zoomed to: room to see it is the whole frame, and its label.
@@ -232,28 +232,32 @@ const PIECE_ADD: Record<PieceKind, { title: string; empty: string }> = {
   part: { title: "Add a part", empty: "There are no parts yet." },
 };
 
-// ── whether comments show on the board ──
+// ── whether comments and labels show on the board ──
 // The person's own choice, kept on this computer for every sheet, and followed by the studio's
 // other windows. Drawn shown on the server and until the page knows, so it hydrates the same.
-const PINS_KEY = "knitted.design.pins";
-let pinsHere: boolean | null = null;
-const pinsWatchers = new Set<() => void>();
-const pinsStored = () => { try { return localStorage.getItem(PINS_KEY) !== "hidden"; } catch { return true; } };
-const watchPins = (f: () => void) => {
-  const fromAnother = (e: StorageEvent) => { if (e.key === PINS_KEY) { pinsHere = null; f(); } };
-  pinsWatchers.add(f); window.addEventListener("storage", fromAnother);
-  return () => { pinsWatchers.delete(f); window.removeEventListener("storage", fromAnother); };
-};
-/** Whether the board shows its comments' pins, and a way to change it. */
-function usePinsShown() {
-  const shown = useSyncExternalStore(watchPins, () => pinsHere ?? pinsStored(), () => true);
-  const set = useCallback((v: boolean) => {
-    pinsHere = v;
-    try { localStorage.setItem(PINS_KEY, v ? "shown" : "hidden"); } catch { /* kept for this window only */ }
-    for (const f of pinsWatchers) f();
-  }, []);
-  return [shown, set] as const;
+function shownChoice(key: string) {
+  let here: boolean | null = null;
+  const watchers = new Set<() => void>();
+  const stored = () => { try { return localStorage.getItem(key) !== "hidden"; } catch { return true; } };
+  const watch = (f: () => void) => {
+    const fromAnother = (e: StorageEvent) => { if (e.key === key) { here = null; f(); } };
+    watchers.add(f); window.addEventListener("storage", fromAnother);
+    return () => { watchers.delete(f); window.removeEventListener("storage", fromAnother); };
+  };
+  return function useShown() {
+    const shown = useSyncExternalStore(watch, () => here ?? stored(), () => true);
+    const set = useCallback((v: boolean) => {
+      here = v;
+      try { localStorage.setItem(key, v ? "shown" : "hidden"); } catch { /* kept for this window only */ }
+      for (const f of watchers) f();
+    }, []);
+    return [shown, set] as const;
+  };
 }
+/** Whether the board shows its comments' pins, and a way to change it. */
+const usePinsShown = shownChoice("knitted.design.pins");
+/** Whether the board shows its notes and Callouts, and a way to change it. */
+const useLabelsShown = shownChoice("knitted.design.labels");
 
 /** The sheet without its code, kept current: asked again when something changes, and only sent when it did. */
 function useSheet(initial: DesignMeta) {
@@ -557,6 +561,7 @@ export function DesignBoard({ projectId, initial, swatch, initialTab }: { projec
   const [askingFrame, setAskingFrame] = useState(false);
   const [rebuilding, setRebuilding] = useState(false);
   const [pinsShown, setPinsShown] = usePinsShown();
+  const [labelsShown, setLabelsShown] = useLabelsShown();
   const pinsOf = useMemo(() => {
     const m = new Map<string, typeof threads>();
     for (const t of shownThreads(threads, cs)) if (t.frameId && (pinsShown || t.id === cs.active)) m.set(t.frameId, [...(m.get(t.frameId) ?? []), t]);
@@ -602,13 +607,22 @@ export function DesignBoard({ projectId, initial, swatch, initialTab }: { projec
   }, [heights, shownPreview, previewRev]);
   // A section being dragged floats where it is; the others make room once it is put down. While
   // something moves, the board only grows, so the point under the pointer stays under it.
-  const frameLay = useMemo(() => layoutDesign(sections, heightOf, { float: shape?.kind === "section" ? shape.id : undefined }), [sections, heightOf, shape]);
-  // Each label where it goes: from what it is on, at the size it was drawn (a guess until it is).
-  const laidLabels = useMemo(() => layoutLabels(tabLabels, design.labelStyles, frameLay,
-    (l, st) => labelDims[(l as DesignLabel).id] ?? labelSize(l, st)), [tabLabels, design.labelStyles, frameLay, labelDims]);
-  // A label being dragged is drawn where it would go.
-  const laid = useMemo(() => (moving?.kind === "label" ? laidLabels.map((x) => (x.id === moving.id ? { ...x, x: moving.x, y: moving.y } : x)) : laidLabels), [laidLabels, moving]);
+  // Each label at the size it was drawn (a guess until it is), and each section with room beside it for its Callouts.
+  const callouts = useMemo(() => ({ labels: tabLabels, styles: design.labelStyles, size: (l: DesignLabel, st: LabelStyle) => labelDims[l.id] ?? labelSize(l, st) }), [tabLabels, design.labelStyles, labelDims]);
+  const frameLay = useMemo(() => layoutDesign(sections, heightOf, { float: shape?.kind === "section" ? shape.id : undefined, callouts }), [sections, heightOf, shape, callouts]);
+  // Each label where it goes: from what it is on, a Callout in its section's margin.
+  const laidLabels = useMemo(() => layoutLabels(tabLabels, design.labelStyles, frameLay, callouts.size), [tabLabels, design.labelStyles, frameLay, callouts]);
+  // A label being dragged is drawn where it would go; a Callout's end being dragged, at the spot it would point at.
+  const [aim, setAim] = useState<{ id: string; x: number; y: number } | null>(null);
+  const laid = useMemo(() => laidLabels.map((x) => (moving?.kind === "label" && x.id === moving.id ? { ...x, x: moving.x, y: moving.y }
+    : aim && x.id === aim.id ? { ...x, point: { x: aim.x, y: aim.y } } : x)), [laidLabels, moving, aim]);
   const laidOf = useMemo(() => new Map(laid.map((x) => [x.id, x] as const)), [laid]);
+  // Hidden, the notes and Callouts are not drawn, but for the one picked; titles stay. The board keeps their room, so nothing moves.
+  const drawnLabels = useMemo(() => (labelsShown ? laid : laid.filter((L) => {
+    const l = labelById.get(L.id);
+    return L.id === selectedLabel || (l && styleOf(design.labelStyles, l.style).kind === "title");
+  })), [laid, labelsShown, labelById, selectedLabel, design.labelStyles]);
+  const labelDrawn = useMemo(() => new Set(drawnLabels.map((x) => x.id)), [drawnLabels]);
   const chips = useMemo(() => chipsOf(tabLabels, design.labelStyles), [tabLabels, design.labelStyles]);
   const lay = useMemo(() => {
     const L = withLabels(frameLay, laid);
@@ -996,7 +1010,7 @@ export function DesignBoard({ projectId, initial, swatch, initialTab }: { projec
   const standing = (but: string) => Object.fromEntries(layRef.current.sections.filter((x) => !x.placed && x.id !== but).map((x) => [x.id, { x: Math.round(x.x), y: Math.round(x.y) }]));
   /** A section put somewhere: saves where it is, and where every section it pinned or pushed now stands. */
   const place = async (m: SectionMove) => {
-    const now = layoutDesign(sectionsOn(shaped(shown, m), tab.id), heightOf, { first: m.id });
+    const now = layoutDesign(sectionsOn(shaped(shown, m), tab.id), heightOf, { first: m.id, callouts });
     const was = new Map(design.sections.map((x) => [x.id, x]));
     const ops: DesignOp[] = now.sections.filter((l) => l.placed && (was.get(l.id)?.x !== l.x || was.get(l.id)?.y !== l.y))
       .map((l) => ({ op: "placeSection", section: l.id, x: Math.round(l.x), y: Math.round(l.y) }));
@@ -1171,6 +1185,28 @@ export function DesignBoard({ projectId, initial, swatch, initialTab }: { projec
       void moveLabel(id, t.x, t.y, onto).then(() => setMoving(null));
     });
   };
+  /** A Callout's end dragged onto a spot in its frame points it there; dragged off the frame, it points at the frame's side again. */
+  const aimDown = (e: React.PointerEvent, id: string) => {
+    if (e.button !== 0 || handy) return;
+    e.stopPropagation();
+    const l = labelById.get(id), box = l?.on?.frame ? boxOf.get(l.on.frame) : undefined;
+    if (!l || !box) return;
+    const inside = (p: { bx: number; by: number }) => p.bx >= box.x && p.bx <= box.x + box.w && p.by >= box.y && p.by <= box.y + box.h;
+    let last: { bx: number; by: number } | null = null;
+    follow(e, (ev) => {
+      const p = boardAt(ev.clientX, ev.clientY);
+      last = p;
+      setAim(inside(p) ? { id, x: Math.round(p.bx), y: Math.round(p.by) } : null);
+    }, (moved) => {
+      if (!moved) return;
+      hush();
+      const p: { bx: number; by: number } | null = last;
+      const op: DesignOp | null = p && inside(p) ? { op: "setLabel", label: id, point: { x: Math.round(p.bx - box.x), y: Math.round(p.by - box.y) } } : l.point ? { op: "setLabel", label: id, point: null } : null;
+      if (!op) { setAim(null); return; }
+      void change([op]).then(() => setAim(null));
+      setSaid(op.point ? `The callout points at ${op.point.x}, ${op.point.y} in its frame` : "The callout points at its frame's side");
+    });
+  };
   // A label moved by the arrow keys is saved once they stop.
   const nudgingLabel = useRef<{ id: string; x: number; y: number; keep: Rect; timer?: ReturnType<typeof setTimeout> } | null>(null);
   const labelKeys = (e: React.KeyboardEvent, id: string) => {
@@ -1271,6 +1307,8 @@ export function DesignBoard({ projectId, initial, swatch, initialTab }: { projec
 
   /** The comments' pins shown on the board, or hidden. */
   const togglePins = () => { setPinsShown(!pinsShown); setSaid(pinsShown ? "Comments hidden on the board" : "Comments shown on the board"); };
+  /** The notes and Callouts drawn on the board, or hidden: titles and status chips stay. */
+  const toggleLabels = () => { setLabelsShown(!labelsShown); setSaid(labelsShown ? "Notes and callouts hidden on the board" : "Notes and callouts shown on the board"); };
 
   // The zoom keys, and Shift+C for the comments, wherever the board has the keys: not while typing in the inspector or a dialog.
   const keysRef = useRef<(e: KeyboardEvent) => void>(() => {});
@@ -1282,6 +1320,7 @@ export function DesignBoard({ projectId, initial, swatch, initialTab }: { projec
       if (e.key === "Escape" && !placing && !typing && !pickedAt) { e.preventDefault(); setWalk(null); return; }
     }
     if (e.shiftKey && e.code === "KeyC" && !e.metaKey && !e.ctrlKey && !e.altKey) { e.preventDefault(); togglePins(); return; }
+    if (e.shiftKey && e.code === "KeyL" && !e.metaKey && !e.ctrlKey && !e.altKey) { e.preventDefault(); toggleLabels(); return; }
     // Ctrl+Page Down and Up: the next tab and the one before, as in a workbook.
     if (e.ctrlKey && !e.metaKey && !e.altKey && (e.key === "PageDown" || e.key === "PageUp") && tabs.length > 1) {
       e.preventDefault();
@@ -1515,6 +1554,10 @@ export function DesignBoard({ projectId, initial, swatch, initialTab }: { projec
             hint="Only the pins. The comments stay in the Comments pane, and the one you open there still shows." onClick={togglePins}>
             {pinsShown ? <Eye size={16} /> : <EyeOff size={16} />}
           </IconButton>
+          <IconButton label={labelsShown ? "Hide notes and callouts on the board" : "Show notes and callouts on the board"} shortcut={keyText(["shift", "L"])}
+            hint="To see the frames on their own. Titles and status chips stay, and a label you pick in its pane still shows." onClick={toggleLabels}>
+            {labelsShown ? <StickyNote size={16} /> : <StickyNoteOff size={16} />}
+          </IconButton>
         </div>
         <div className="editor-group roomy">
           <AskModelButton size="sm" barWords about={aboutDesign(projectId, design)} />
@@ -1631,10 +1674,19 @@ export function DesignBoard({ projectId, initial, swatch, initialTab }: { projec
                   </section>
                 );
               })}
-              <LabelArrows laid={laid} labels={labelById} styles={design.labelStyles} ox={lay.x} oy={lay.y} z={z} />
+              <LabelArrows laid={drawnLabels} labels={labelById} styles={design.labelStyles} ox={lay.x} oy={lay.y} z={z} picked={selectedLabel} />
+              {(() => {
+                // The picked Callout's end, to drag onto the spot in its frame it is about.
+                const L = selectedLabel ? laidOf.get(selectedLabel) : undefined, l = selectedLabel ? labelById.get(selectedLabel) : undefined;
+                const line = L && l?.on?.frame && styleOf(design.labelStyles, l.style).kind === "callout" ? calloutLine(L) : null;
+                if (!line) return null;
+                return <button type="button" className="design-aim" aria-label={l!.point ? "Where the callout points: drag it to another spot, or off the frame for its side" : "Where the callout points: drag it onto a spot in the frame"}
+                  style={{ left: line.to.x - lay.x, top: line.to.y - lay.y }} onPointerDown={(e) => aimDown(e, L!.id)}
+                  onKeyDown={(e) => { if ((e.key === "Delete" || e.key === "Backspace") && l!.point) { e.preventDefault(); void change([{ op: "setLabel", label: L!.id, point: null }]); } }} />;
+              })()}
               {tabLabels.map((l) => {
                 const L = laidOf.get(l.id);
-                if (!L || L.chip) return null;
+                if (!L || L.chip || !labelDrawn.has(l.id)) return null;
                 return <LabelView key={l.id} l={l} style={styleOf(design.labelStyles, l.style)} x={L.x - lay.x} y={L.y - lay.y} selected={selectedLabel === l.id} editing={editing === l.id}
                   lifted={false} act={labelAct} />;
               })}

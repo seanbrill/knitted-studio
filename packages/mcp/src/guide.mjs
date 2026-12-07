@@ -179,7 +179,7 @@ Sections: Foundations for the brand's colours, type and controls; Components for
 
 Tabs and labels:
 - A sheet has tabs, like pages in a Figma file, each its own board of sections. Give each part of a big site its own tab (addTab, then addSection with tab, or moveSection with tab), and keep Foundations on its own. view_design shows one tab at a time (tab names it); get_design lists them all.
-- Labels are words on the board for the person: a Title over each area, a Note or Callout beside a frame to say what to look at, and a Status on each page (Draft, In review, Approved). addLabel {text, style, frame or section}: a label on a frame or section moves with it. Keep each page's Status true as you work: updateLabel with its status. Status shows as a chip by the frame's name.
+- Labels are words on the board for the person: a Title over each area, a Note or Callout beside a frame to say what to look at, and a Status on each page (Draft, In review, Approved). addLabel {text, style, frame or section}: a label on a frame or section moves with it. knitted stands a Callout on a frame or section in the section's margin, clear of the frames and of the other Callouts, in the order of their y; its x is not used. To say which part of a page you mean, give it point {x, y}, the spot in the frame's pixels from its top left: its line ends there with a dot. One Callout a thing to look at, a sentence or two each. Keep each page's Status true as you work: updateLabel with its status. Status shows as a chip by the frame's name.
 - The sheet's label styles are in get_design. A style change (updateLabelStyle) restyles every label in it.
 
 Pages are made of blocks and layers (add_page, edit_frame): get_guide layers has every property.
