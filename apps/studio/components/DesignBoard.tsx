@@ -15,7 +15,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import { api, ApiError, subscribeChanges, yarnFileUrl, yarnPictureUrl, yarnThumbUrl } from "@knitted/core/client";
-import { DESIGN_DEVICES, BOARD, PIECE_NAMES, SIZES, addPlace, findLayer, layerById, deviceOf, dropIndex, frameRev, frameSize, guessHeight, labelSize, layoutDesign, layoutLabels, lintDesignCode, sectionsOn, snapToGrid, stillMs, styleOf, withLabels, type BoardLayout, type DesignLabel, type TabColor, type DesignDevice, type DesignFrame, type DesignMeta, type DesignOp, type FrameCode, type FrameMeta, type LaidFrame, type LaidSection, type Part, type Pattern, type PieceKind, type PieceNow, type SectionMeta, type Swatch, type Yarn, type LayerDevice } from "@knitted/core";
+import { DESIGN_DEVICES, BOARD, PIECE_NAMES, SIZES, addPlace, findLayer, layerById, deviceOf, dropIndex, frameRev, frameSize, guessHeight, labelColors, labelSize, layoutDesign, layoutLabels, lintDesignCode, nextStatus, reviewStops, sectionsOn, snapToGrid, stillMs, styleOf, withLabels, asksForReview, type BoardLayout, type DesignLabel, type ReviewStop, type TabColor, type DesignDevice, type DesignFrame, type DesignMeta, type DesignOp, type FrameCode, type FrameMeta, type LaidFrame, type LaidSection, type Part, type Pattern, type PieceKind, type PieceNow, type SectionMeta, type Swatch, type Yarn, type LayerDevice } from "@knitted/core";
 import { pageFor } from "@knitted/render/pure";
 import { Button, ConfirmDialog, Dialog, Field, IconButton, Input, Menu, SegmentedControl, Select, TabPanel, Tabs, Textarea, Tip, icons, useTheme, useToast, type MenuItems } from "@knitted/ui";
 import { useLive } from "@/lib/hooks";
@@ -38,7 +38,7 @@ import { SheetTabs, type TabFacts, type TabModel } from "./SheetTabs";
 import { Chips, KIND_NAMES, LabelArrows, LabelPane, LabelView, chipsOf, type Chip, type LabelAct } from "./DesignLabels";
 import { LAYER_WORDS, LayerMarks, LayerPane, LayersPanel, NEW_LAYER, TypeInPlace, addItems, addWords, digFrom, layerBox, layerPath, layersAt, pathBox, pickFrom, useLayersPanel, type Edit, type LayerMark } from "./DesignLayers";
 
-const { ArrowLeft, ArrowUp, ArrowDown, ChevronRight, Copy, Download, ExternalLink, Eye, EyeOff, FileCode, FolderInput, Image, Layers, LayoutGrid, Maximize2, MessageSquare, Moon, MoreHorizontal, Package, Pencil, Plus, Shapes, Sparkles, StickyNote, Sun, Trash2, Undo2, X, AlertTriangle } = icons;
+const { ArrowLeft, ArrowUp, ArrowDown, Check, ChevronLeft, ChevronRight, ListChecks, Copy, Download, ExternalLink, Eye, EyeOff, FileCode, FolderInput, Image, Layers, LayoutGrid, Maximize2, MessageSquare, Moon, MoreHorizontal, Package, Pencil, Plus, Rows3, Shapes, Sparkles, StickyNote, Sun, Trash2, Undo2, X, AlertTriangle } = icons;
 const ZOOM_MIN = 0.02;
 const ZOOM_MAX = 4;
 // Round a frame zoomed to: room to see it is the whole frame, and its label.
@@ -825,16 +825,23 @@ export function DesignBoard({ projectId, initial, swatch, initialTab }: { projec
     setTabId(id);
     setSelected(keep ?? null); setSelectedLabel(null); setEditing(null); setPlacing(null); setMoving(null);
   };
-  // A frame to zoom to once its tab is drawn.
-  const goAfter = useRef<string | null>(null);
-  /** Go to a frame, on whichever tab it is. */
-  const goToFrame = (id: string) => {
+  // A frame or a section to zoom to once its tab is drawn.
+  const goAfter = useRef<{ frame: string } | { section: string } | null>(null);
+  /** Go to a frame, on whichever tab it is. `pick`: picked there too. */
+  const goToFrame = (id: string, pick = true) => {
     const on = frameTab.get(id);
-    if (on && on !== tab.id) { goAfter.current = id; switchTab(on, id); } else zoomToFrame(id);
+    if (on && on !== tab.id) { goAfter.current = { frame: id }; switchTab(on, pick ? id : undefined); } else zoomToFrame(id);
+  };
+  /** Go to a section, on whichever tab it is. */
+  const goToSection = (id: string) => {
+    const on = design.sections.find((x) => x.id === id)?.tab;
+    if (on && on !== tab.id) { goAfter.current = { section: id }; switchTab(on); } else zoomToSection(id);
   };
   useEffect(() => {
-    const id = goAfter.current;
-    if (id && boxOf.has(id) && drawn.current) { goAfter.current = null; zoomToFrame(id); }
+    const go = goAfter.current;
+    if (!go || !drawn.current) return;
+    if ("frame" in go && boxOf.has(go.frame)) { goAfter.current = null; zoomToFrame(go.frame); }
+    else if ("section" in go && lay.sections.some((x) => x.id === go.section)) { goAfter.current = null; zoomToSection(go.section); }
   });
   // Following a model that goes to another tab.
   useEffect(() => {
@@ -1201,9 +1208,8 @@ export function DesignBoard({ projectId, initial, swatch, initialTab }: { projec
     labelAct.current.size = (id, w, h) => setLabelDims((m) => (m[id]?.w === w && m[id]?.h === h ? m : { ...m, [id]: { w, h } }));
     labelAct.current.chip = (id) => {
       const l = labelById.get(id); if (!l) return;
-      const st = styleOf(design.labelStyles, l.style), list = st.statuses ?? [];
-      if (list.length < 2) return;
-      const next = list[(list.findIndex((x) => x.name === l.status) + 1) % list.length].name;
+      const st = styleOf(design.labelStyles, l.style), next = nextStatus(st, l.status ?? st.statuses?.[0]?.name);
+      if (!next) return;
       setSaid(`${st.name}: ${next}`);
       void change([{ op: "setLabel", label: id, status: next }]);
     };
@@ -1227,6 +1233,42 @@ export function DesignBoard({ projectId, initial, swatch, initialTab }: { projec
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lay, boxOf]);
 
+  // ── review, one at a time: each frame or section whose chip asks for it (In review, Waiting
+  // on you), tab by tab, with Back and Next. The order is the one the walk began with, so a stop
+  // approved on the way keeps its place to go back to.
+  const stops = useMemo(() => reviewStops(design), [design]);
+  const [walk, setWalk] = useState<{ stops: ReviewStop[]; at: number } | null>(null);
+  const walkTo = (at: number, list = walk?.stops) => {
+    if (!list?.length) return;
+    const i = Math.max(0, Math.min(list.length - 1, at)), s = list[i];
+    setWalk({ stops: list, at: i });
+    if (s.frame) goToFrame(s.frame, false); else goToSection(s.section);
+    setSaid(`${i + 1} of ${list.length}: ${s.name}${s.in ? `, in ${s.in}` : ""}`);
+  };
+  /** From the first stop on the tab open, or the first of all. */
+  const startWalk = () => {
+    if (!stops.length) { toast("Nothing is waiting for review. A frame or a section with an In review chip by its name is."); return; }
+    setPlacing(null);
+    const here = stops.findIndex((x) => x.tab === tab.id);
+    walkTo(here < 0 ? 0 : here, stops);
+  };
+  /** The stop's chip moved on (In review to Approved), and on to the next stop. */
+  const approveStop = () => {
+    if (!walk) return;
+    const s = walk.stops[walk.at], l = labelById.get(s.label);
+    if (!l) return;
+    const st = styleOf(design.labelStyles, l.style), next = nextStatus(st, l.status ?? st.statuses?.[0]?.name);
+    if (!next) return;
+    void change([{ op: "setLabel", label: l.id, status: next }], `${s.name}: ${next}`);
+    if (walk.at < walk.stops.length - 1) walkTo(walk.at + 1);
+    else setSaid(`${s.name}: ${next}. That was the last one.`);
+  };
+  const stop = walk ? walk.stops[walk.at] : null;
+  const stopLabel = stop ? labelById.get(stop.label) : undefined;
+  const stopStyle = stopLabel ? styleOf(design.labelStyles, stopLabel.style) : undefined;
+  const stopStatus = stopLabel && stopStyle ? stopLabel.status ?? stopStyle.statuses?.[0]?.name : undefined;
+  const stopNext = stopStyle && asksForReview(stopStatus) ? nextStatus(stopStyle, stopStatus) : null;
+
   /** The comments' pins shown on the board, or hidden. */
   const togglePins = () => { setPinsShown(!pinsShown); setSaid(pinsShown ? "Comments hidden on the board" : "Comments shown on the board"); };
 
@@ -1234,6 +1276,11 @@ export function DesignBoard({ projectId, initial, swatch, initialTab }: { projec
   const keysRef = useRef<(e: KeyboardEvent) => void>(() => {});
   const onKeys = (e: KeyboardEvent) => {
     if (e.defaultPrevented || typingIn(e.target)) return;
+    // Reviewing: the arrows go back and on, unless something on the board is picked to move with them; Escape stops.
+    if (walk && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey) {
+      if ((e.key === "ArrowRight" || e.key === "ArrowLeft") && !selected && !selectedLabel) { e.preventDefault(); walkTo(walk.at + (e.key === "ArrowRight" ? 1 : -1)); return; }
+      if (e.key === "Escape" && !placing && !typing && !pickedAt) { e.preventDefault(); setWalk(null); return; }
+    }
     if (e.shiftKey && e.code === "KeyC" && !e.metaKey && !e.ctrlKey && !e.altKey) { e.preventDefault(); togglePins(); return; }
     // Ctrl+Page Down and Up: the next tab and the one before, as in a workbook.
     if (e.ctrlKey && !e.metaKey && !e.altKey && (e.key === "PageDown" || e.key === "PageUp") && tabs.length > 1) {
@@ -1434,26 +1481,35 @@ export function DesignBoard({ projectId, initial, swatch, initialTab }: { projec
         <span className="editor-presence"><ModelPresence variant="bar" /></span>
         </div>
         <div className="editor-tools">
+        {/* What changes the sheet, then the view. Words marked bar-word step aside for their icons in a narrow window (components.css). */}
+        <div className="editor-cluster">
         <div className="editor-group roomy">
-          <Button size="sm" tip="A labelled part of the board, like Foundations, Components or Pages." onClick={() => setAsking({ kind: "section" })}><Plus size={14} aria-hidden /> Add a section</Button>
-          <Button size="sm" aria-pressed={!!placing} tip="Words on the board: a title for an area, a note, a callout pointing at a frame, or a status. Or press L, then click where it goes." onClick={() => setPlacing(placing ? null : placeStyle)}><StickyNote size={14} aria-hidden /> Label</Button>
-          {/* Always on the bar, so its coming does not move the controls to another row, and the board with them. */}
-          <Button size="sm" disabled={!anyPlaced} tip={anyPlaced ? "Puts every section back in one column, in their order. Undo puts them back." : "Puts sections back in one column, once one is moved somewhere on the board."} onClick={tidy}><LayoutGrid size={14} aria-hidden /> Tidy up</Button>
-          <Button size="sm" aria-pressed={panel.open} tip="The page picked, as a tree of its layers: to pick, reorder and rename them. Or press Alt+L." onClick={() => setPanel({ open: !panel.open })}><Layers size={14} aria-hidden /> Layers</Button>
-          {/* Always on the bar, as Tidy up is: ready once a page of layers is picked. */}
+          <Button size="sm" tip="A labelled part of the board, like Foundations, Components or Pages." onClick={() => setAsking({ kind: "section" })}><Rows3 size={14} aria-hidden /><span className="bar-word"> Add a section</span></Button>
+          <Button size="sm" aria-pressed={!!placing} tip="Words on the board: a title for an area, a note, a callout pointing at a frame, or a status. Or press L, then click where it goes." onClick={() => setPlacing(placing ? null : placeStyle)}><StickyNote size={14} aria-hidden /><span className="bar-word"> Label</span></Button>
+          <Button size="sm" aria-pressed={panel.open} tip="The page picked, as a tree of its layers: to pick, reorder and rename them. Or press Alt+L." onClick={() => setPanel({ open: !panel.open })}><Layers size={14} aria-hidden /><span className="bar-word"> Layers</span></Button>
+          {/* Always on the bar, so its coming does not move the controls along: ready once a page of layers is picked. */}
           <Menu label={pageLayers && pageMeta ? addWords(pageLayers, picked, pageMeta.name) : undefined} items={layerAdd}
-            trigger={<Button size="sm" disabled={!pageLayers} tip={pageLayers ? "A layer: a stack, text, a picture, a button and more" : "Pick a page made of layers to add to it."}><Plus size={14} aria-hidden /> Add</Button>} />
+            trigger={<Button size="sm" disabled={!pageLayers} tip={pageLayers ? "A layer: a stack, text, a picture, a button and more" : "Pick a page made of layers to add to it."}><Plus size={14} aria-hidden /><span className="bar-word"> Add</span></Button>} />
         </div>
         <div className="editor-group">
           <IconButton label="Undo" hint="Takes back the last change to the sheet, yours or your model's." disabled={!design.canUndo} onClick={undo}><Undo2 size={16} /></IconButton>
+          <IconButton label="Tidy up" disabled={!anyPlaced} hint={anyPlaced ? "Puts every section back in one column, in their order. Undo puts them back." : "Puts sections back in one column, once one is moved somewhere on the board."} onClick={tidy}><LayoutGrid size={16} /></IconButton>
         </div>
         <div className="editor-group">
           <ZoomControls zoom={zoom} scale={z} onZoom={(v) => zoomTo(v)} onStep={step} hand={hand} onHand={setHand} fitLabel="Fit the width" onWhole={zoomToAll}
             onSelection={selected ? () => zoomToFrame(selected) : undefined} selectionHint="Zoom to selection (select a frame first)" />
         </div>
+        </div>
+        {/* What is said about the sheet, and what goes out of it: at the far end. */}
+        <div className="editor-cluster end">
         <div className="editor-group">
+          <Button size="sm" aria-pressed={!!walk} disabled={!stops.length && !walk}
+            tip={stops.length ? "Goes to each frame and section marked In review, one at a time, with Back and Next." : "Nothing is waiting for review. A frame or a section with an In review chip by its name is."}
+            onClick={() => (walk ? setWalk(null) : startWalk())}>
+            <ListChecks size={14} aria-hidden /><span className="bar-word soon"> Review</span>{stops.length > 0 && <><span className="tab-count">{stops.length}</span><span className="sr-only"> waiting</span></>}
+          </Button>
           <Button size="sm" aria-pressed={commenting} tip="Pin a comment to the spot on a frame that should change. Your model can read each one and do what it says." onClick={() => comment(!commenting)}>
-            <MessageSquare size={14} aria-hidden /> Comments{openComments > 0 && <span className="tab-count" aria-label={`, ${openComments} open`}>{openComments}</span>}
+            <MessageSquare size={14} aria-hidden /><span className="bar-word soon"> Comments</span>{openComments > 0 && <span className="tab-count" aria-label={`, ${openComments} open`}>{openComments}</span>}
           </Button>
           <IconButton label={pinsShown ? "Hide comments on the board" : "Show comments on the board"} shortcut={keyText(["shift", "C"])}
             hint="Only the pins. The comments stay in the Comments pane, and the one you open there still shows." onClick={togglePins}>
@@ -1461,19 +1517,18 @@ export function DesignBoard({ projectId, initial, swatch, initialTab }: { projec
           </IconButton>
         </div>
         <div className="editor-group roomy">
-          <AskModelButton size="sm" about={aboutDesign(projectId, design)} />
-          <Menu trigger={<Button size="sm"><Download size={14} aria-hidden /> Download</Button>} items={[
+          <AskModelButton size="sm" barWords about={aboutDesign(projectId, design)} />
+          <Menu trigger={<IconButton label="Download"><Download size={16} /></IconButton>} items={[
             tabs.length > 1
               ? { label: `This tab, ${tab.name}, as a picture`, onSelect: () => { window.location.href = api.designs.pictureUrl(design.id, { tab: tab.id }); } }
               : { label: "The sheet, as a picture", onSelect: () => { window.location.href = api.designs.pictureUrl(design.id); } },
             { label: "The code: a page for each frame", onSelect: () => { window.location.href = api.designs.codeUrl(design.id); } },
             { label: tabs.length > 1 ? "Everything, every tab: pictures, code, fonts, images and a style guide" : "Everything: pictures, code, fonts, images and a style guide", onSelect: () => { toast("Putting it together. A big sheet takes a moment to draw."); window.location.href = api.designs.bundleUrl(design.id); } },
           ]} />
-        </div>
-        <div className="editor-group">
           <IconButton label={theme === "day" ? "Switch to Night" : "Switch to Day"} hint="The studio's own colours. Your frames stay in your brand." onClick={() => setTheme(theme === "day" ? "night" : "day")}>
             {theme === "day" ? <Moon size={16} /> : <Sun size={16} />}
           </IconButton>
+        </div>
         </div>
         </div>
       </header>
@@ -1481,7 +1536,20 @@ export function DesignBoard({ projectId, initial, swatch, initialTab }: { projec
       <div className="design-body">
         {panel.open && panel.side === "left" && layersPanel}
         <div className="design-stage">
-        {placing && (
+        {walk && stop && (
+          <div className="design-place-bar design-review-bar" role="toolbar" aria-label="Review, one at a time">
+            <span className="design-review-at">{walk.at + 1} of {walk.stops.length}</span>
+            <span className="design-review-name">{stopLabel ? <><b>{stop.name}</b>{stop.in && <span className="muted"> in {stop.in}</span>}</> : <span className="muted">Gone from the sheet since</span>}</span>
+            {stopLabel && stopStyle && stopStatus && (() => { const c = labelColors(stopStyle, stopStatus); return <span className="design-review-chip" style={{ background: c.fill, color: c.ink ?? undefined }}>{stopStatus}</span>; })()}
+            <span className="design-review-moves">
+              <Button size="sm" variant="ghost" disabled={walk.at === 0} tip="The one before. Or press the left arrow." onClick={() => walkTo(walk.at - 1)}><ChevronLeft size={14} aria-hidden /> Back</Button>
+              <Button size="sm" variant="ghost" disabled={walk.at === walk.stops.length - 1} tip="The next one. Or press the right arrow." onClick={() => walkTo(walk.at + 1)}>Next <ChevronRight size={14} aria-hidden /></Button>
+            </span>
+            {stopNext && <Button size="sm" variant="primary" tip={`Moves its chip to ${stopNext}, then goes on to the next one. Undo takes it back.`} onClick={approveStop}><Check size={14} aria-hidden /> Mark {stopNext}</Button>}
+            <Button size="sm" variant="ghost" onClick={() => setWalk(null)}>Done <kbd className="menu-kbd">Esc</kbd></Button>
+          </div>
+        )}
+        {placing && !walk && (
           <div className="design-place-bar" role="status">
             <StickyNote size={14} aria-hidden />
             <span>Click on the board to place a</span>

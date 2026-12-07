@@ -26,6 +26,7 @@ Or choose **Design with your model** and say what you want, like *our whole site
 - Scroll to move about the board, or drag the space between frames. Hold Space, or turn on the **Hand** (press H), to drag over the frames too. The keys are the editor's: Shift+1 fits, Shift+2 zooms to the selected frame, and Shift+0 is 100%.
 - When the tab is bigger than the window, a map in the bottom left corner shows its sections and the part you are looking at. Press or drag on it to go there.
 - The moon at the right end of the bar switches the studio to Night, and the sun back to Day, as in Settings. Your frames stay in your brand's own colours either way.
+- The bar keeps its buttons on one line: what changes the sheet and the zoom at the start, then **Review**, **Comments**, your model, **Download** and Day or Night at the far end. In a narrow window they go under the sheet's name, and narrower still, the words on **Review** and **Comments**, then on the rest, step aside for their icons. Point at a button to see its name.
 
 ## Tabs
 
@@ -47,6 +48,7 @@ Labels are words on the board itself, around and on your frames: a title over an
 - Type its words, then press Enter, or Shift+Enter for a new line. Double-click a label, or press Enter on it, to change them.
 - Click on a frame or a section to place a label on it, and it moves with it. A callout gets an arrow to the frame it points at. Drag a loose label onto a frame or a section to put it on one. To let it go, set **Points at** in its pane to **Nothing**. With a label picked, the arrow keys move it, and Shift moves it further.
 - A status on a frame is a chip beside the frame's name, and on a section, beside the section's name. Press the chip to move it on to the next status: *Draft*, then *In review*, then *Approved*.
+- **Review**, on the board's bar, counts the frames and sections whose chip asks you to look, such as *In review* or *Waiting on you*, on every tab. Press it to go to each in turn, starting on the tab you are on: **Back** and **Next**, or the left and right arrow keys, move between them, going to another tab where one is there. **Mark Approved** (or whatever the chip's next status is) moves the chip on and goes to the next one, and **Undo** takes it back. **Done**, or Escape, stops.
 - Pick a label to open it in the pane: its words, its style, its status, what it **Points at**, and **Delete**. Delete or Backspace on a picked label deletes it too, and **Undo** brings it back.
 
 **Label styles**, in the pane and on the placing bar, lists the styles on the sheet and how many labels use each. Change a style's fill, size, shape or icon, and every label in it changes. A status style has its own list of statuses and their colours. **New style** makes one of your own, such as *Needs copy* in your accent colour, from one of the four kinds. Title, Note, Callout and Status can be changed but not deleted.
@@ -59,7 +61,7 @@ The board is a canvas on a grid of dots, like a Figma file. Sections stand in a 
 - Drag a section's right edge in to wrap its frames into rows, and out again for one row. Pressed, the edge takes the left and right arrow keys too.
 - Sections never cover one another. One that grows, by wrapping or by more frames, pushes those under it down. Put a section down over another and it stays where you put it, while the other moves under it.
 - Drag a frame to move it along its section, or into another section. A bar shows where it will go.
-- **Tidy up**, on the board's bar (ready once a section is placed), puts every section on the tab back in one column, in their order. A section's menu also moves it up or down within its tab, and **Fit this section** zooms to it. **Undo** puts them back where they were.
+- **Tidy up**, the grid on the board's bar (ready once a section is placed), puts every section on the tab back in one column, in their order. A section's menu also moves it up or down within its tab, and **Fit this section** zooms to it. **Undo** puts them back where they were.
 - **Undo** takes back the last change to the sheet, whether you made it or your model did. Press it again to go further back.
 
 Your model can place sections too, with `arrange_design`.

@@ -468,6 +468,60 @@ export const sectionsOn = <S extends Pick<DesignSection, "tab">>(sections: S[], 
 export function styleOf(styles: LabelStyle[], id: string): LabelStyle {
   return styles.find((s) => s.id === id) ?? styles.find((s) => s.id === "note") ?? BUILTIN_LABEL_STYLES[1];
 }
+
+// ── review, one at a time ─────────────────────────────────────────────────────
+// A status chip on a frame or a section that asks the person to look (In review, Waiting on
+// you) puts it in Review: the board goes to each in turn, with Back and Next.
+
+/** A status that asks the person to look at what it is on. */
+export const asksForReview = (status: string | undefined) => !!status && /review|waiting|on you|to check|feedback/i.test(status);
+
+export interface ReviewStop {
+  /** The status label. */
+  label: string;
+  tab: string;
+  section: string;
+  /** Absent for a chip on the section itself. */
+  frame?: string;
+  /** The frame's name, or the section's. */
+  name: string;
+  /** The section a frame is in; absent for a section. */
+  in?: string;
+  status: string;
+}
+
+/**
+ * Every frame and section whose status chip asks for review, in the order a reader meets them:
+ * tab by tab, section by section, a section's own chip before its frames'.
+ */
+export function reviewStops(d: { tabs: DesignTab[]; sections: (Pick<DesignSection, "id" | "name" | "tab"> & { frames: { id: string; name: string }[] })[]; labels: DesignLabel[]; labelStyles: LabelStyle[] }): ReviewStop[] {
+  const on = new Map<string, { label: DesignLabel; status: string }[]>();
+  for (const l of d.labels) {
+    if (!l.on) continue;
+    const st = styleOf(d.labelStyles, l.style);
+    if (st.kind !== "status") continue;
+    const status = l.status ?? st.statuses?.[0]?.name;
+    if (!asksForReview(status)) continue;
+    const key = l.on.frame ? `f:${l.on.frame}` : `s:${l.on.section}`;
+    on.set(key, [...(on.get(key) ?? []), { label: l, status: status! }]);
+  }
+  const out: ReviewStop[] = [];
+  const first = d.tabs[0]?.id;
+  for (const t of d.tabs) {
+    for (const s of d.sections.filter((x) => (x.tab ?? first) === t.id)) {
+      for (const c of on.get(`s:${s.id}`) ?? []) out.push({ label: c.label.id, tab: t.id, section: s.id, name: s.name, status: c.status });
+      for (const f of s.frames) for (const c of on.get(`f:${f.id}`) ?? []) out.push({ label: c.label.id, tab: t.id, section: s.id, frame: f.id, name: f.name, in: s.name, status: c.status });
+    }
+  }
+  return out;
+}
+
+/** The status a click on a status label moves it to: the next of its style's, round to the first. */
+export function nextStatus(style: LabelStyle, status: string | undefined): string | null {
+  const list = style.statuses ?? [];
+  if (list.length < 2) return null;
+  return list[(list.findIndex((x) => x.name === status) + 1) % list.length]!.name;
+}
 /** The colours a label is drawn in: a status label in its status's colour. `ink` null: the board's own ink. */
 export function labelColors(style: LabelStyle, status?: string): { fill: string; ink: string | null; color: LabelColor } {
   const st = style.kind === "status" ? style.statuses?.find((x) => x.name === status) ?? style.statuses?.[0] : undefined;

@@ -637,12 +637,16 @@ body:has(.dialog, .viewer) .toasts { top: var(--space-4); bottom: auto; }
 .model-dot > span:not(.working) { background: var(--red); }
 
 /* ── The editor's top bar: the name and what a model is doing lead, and the controls follow on the same
-   row while they fit beside them, or on a second row when they do not, so nothing is laid over anything ── */
-.editor-bar { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--space-3); min-height: var(--topbar-h); padding: 0 var(--space-3); border-bottom: 1px solid var(--line); background: var(--surface); flex-shrink: 0; }
+   row while they fit beside them, or on a second row when they do not, so nothing is laid over anything.
+   The controls stay one line: on a narrow bar, words marked .bar-word step aside for their icons. ── */
+.editor-bar { container: editor-bar / inline-size; display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--space-3); min-height: var(--topbar-h); padding: 0 var(--space-3); border-bottom: 1px solid var(--line); background: var(--surface); flex-shrink: 0; }
 /* It starts from a set width, not from its words: whether the controls fit beside it then depends on the window alone, so a
    model starting work, or a longer name, does not move them to another row and the board with them. */
 .editor-lead { display: flex; align-items: center; gap: var(--space-3); flex: 1 1 340px; min-width: 0; min-height: var(--topbar-h); }
-.editor-tools { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; column-gap: var(--space-3); flex: 0 1 auto; min-width: 0; min-height: var(--topbar-h); margin-left: auto; }
+.editor-tools { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; column-gap: var(--space-3); flex: 1 1 auto; min-width: 0; min-height: var(--topbar-h); margin-left: auto; }
+/* A sheet's controls in two clusters: what changes it and the view, from the start; what is said about it and what goes out, at the end. */
+.editor-cluster { display: flex; align-items: center; column-gap: var(--space-3); flex: none; }
+.editor-cluster.end { margin-left: auto; }
 .editor-title { display: grid; min-width: 0; flex: 0 1 auto; line-height: 1.2; overflow: hidden; }
 .editor-where { display: flex; align-items: center; gap: 2px; min-width: 0; color: var(--ink-muted); font-size: 11px; padding-left: 6px; }
 .editor-where svg { flex: none; }
@@ -656,7 +660,9 @@ body:has(.dialog, .viewer) .toasts { top: var(--space-4); bottom: auto; }
 /* As wide as its longest words, so Saving... and Saved never move the controls to another row and back. */
 .editor-saved { font-size: 11px; color: var(--ink-muted); white-space: nowrap; flex: none; display: inline-block; min-width: 10ch; }
 .editor-saved[data-state="error"] { color: var(--danger); }
-.editor-group { display: flex; align-items: center; gap: 2px; padding-left: var(--space-3); border-left: 1px solid var(--line); flex: none; }
+.editor-group { display: flex; align-items: center; gap: 2px; flex: none; }
+/* A line between groups only: none at the start of a row. */
+.editor-group + .editor-group { padding-left: var(--space-3); border-left: 1px solid var(--line); }
 .editor-group.roomy { gap: var(--space-2); }
 .editor-size .select-trigger { white-space: nowrap; }
 .editor-size-shown { display: inline-flex; align-items: baseline; gap: 6px; white-space: nowrap; }
@@ -672,6 +678,16 @@ body:has(.dialog, .viewer) .toasts { top: var(--space-4); bottom: auto; }
 .editor-lead > :not(.editor-title):not(.editor-presence) { flex-shrink: 0; }
 .editor-wide { display: contents; }
 @media (max-width: 1500px) { .editor-presence { max-width: 200px; } }
+/* A narrow bar: a button's words step aside for its icon, still its name for a screen reader and in its tip.
+   Those marked .soon go first (Review and Comments, which keep their counts), so the controls stay one line. */
+@container editor-bar (max-width: 1380px) {
+  .bar-word.soon { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .btn-sm:has(> .bar-word.soon) { padding: 0 9px; }
+}
+@container editor-bar (max-width: 1200px) {
+  .bar-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .btn-sm:has(> .bar-word) { padding: 0 9px; }
+}
 @media (max-width: 1240px) { .editor-wide { display: none; } .editor-size-px { display: none; } }
 
 /* A video's thumbnail: a play mark in the middle, so it reads as a video at a glance. */
@@ -1282,6 +1298,12 @@ body:has(.sheet-tabs) { --floor: 40px; }
 .design-section > header .design-chip { margin-left: 0; }
 .design-place-bar { position: absolute; top: 12px; left: 50%; translate: -50% 0; z-index: 6; display: flex; align-items: center; gap: var(--space-2); padding: 6px 8px 6px 12px; border-radius: 12px; background: var(--surface-raised); box-shadow: var(--shadow-lift), 0 0 0 1px var(--line); font-size: 13px; white-space: nowrap; }
 .design-place-bar .select-trigger { min-width: 120px; }
+/* Review, one at a time: where it is in the list, what it is, its chip, Back and Next, and moving its chip on. */
+.design-review-at { color: var(--ink-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.design-review-name { max-width: 360px; overflow: hidden; text-overflow: ellipsis; }
+.design-review-name .muted { color: var(--ink-muted); font-weight: 400; }
+.design-review-chip { border-radius: 999px; padding: 2px 10px; font-size: 12px; font-weight: 600; flex: none; }
+.design-review-moves { display: inline-flex; gap: 2px; padding: 0 var(--space-1); border-left: 1px solid var(--line); border-right: 1px solid var(--line); }
 
 /* The Label pane: a label, and the sheet's label styles. */
 .design-label-pane { display: grid; gap: var(--space-5); }

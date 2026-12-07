@@ -1,6 +1,8 @@
 // The bar along the top of a design sheet and of the pattern editor, in a window too narrow for
 // everything on one row: the name, the trail and what a model is doing stay on the first row, and
-// the controls go to a second, so nothing is laid over anything. Wide, it is one row again.
+// the controls go to a second, so nothing is laid over anything. Wide, it is one row again. A
+// sheet's controls stay one line, in two clusters, one at each end: narrower, their words step
+// aside for their icons, Review's and Comments' first, and still name the buttons.
 
 import assert from "node:assert/strict";
 import test, { after, before } from "node:test";
@@ -30,7 +32,12 @@ const measure = () => page.locator("header.editor-bar").evaluate((bar) => {
     if (p.left < q.right - 0.5 && q.left < p.right - 0.5 && p.top < q.bottom - 0.5 && q.top < p.bottom - 0.5) over.push(`${boxes[a].name} / ${boxes[b].name}`);
   }
   const lead = bar.querySelector(".editor-lead").getBoundingClientRect(), tools = bar.querySelector(".editor-tools").getBoundingClientRect();
-  return { over, twoRows: tools.top >= lead.bottom - 0.5, fits: bar.scrollWidth <= bar.clientWidth, chip: !!bar.querySelector(".editor-presence button") };
+  const clusters = [...bar.querySelectorAll(".editor-cluster")].map((c) => c.getBoundingClientRect());
+  return {
+    over, twoRows: tools.top >= lead.bottom - 0.5, fits: bar.scrollWidth <= bar.clientWidth, chip: !!bar.querySelector(".editor-presence button"),
+    oneLine: clusters.every((c) => Math.abs(c.top - clusters[0].top) < 1), ends: clusters.length === 2 && Math.abs(clusters[1].right - tools.right) < 1,
+    words: [...bar.querySelectorAll(".bar-word")].filter((w) => w.getBoundingClientRect().width > 2).map((w) => w.textContent.trim()),
+  };
 });
 
 before(async () => {
@@ -55,13 +62,21 @@ test("a design sheet's bar, with a model at work: one row when wide, two when na
   assert.deepEqual([await rowsAt(1440), await rowsAt(1920)], [true, false], "the same rows with a model at work");
   let m = await measure();
   assert.deepEqual([m.chip, m.twoRows, m.over, m.fits], [true, false, [], true], `wide: ${JSON.stringify(m)}`);
-  for (const width of [1440, 1280, 1024]) {
+  assert.deepEqual([m.oneLine, m.ends], [true, true]);
+  assert.deepEqual(m.words, ["Add a section", "Label", "Layers", "Add", "Review", "Comments", "Design with your model"]);
+  // Two rows, then the words of Review and Comments step aside, then all of them, and the controls fit beside the name again.
+  const words = { 1440: 7, 1280: 5, 1024: 0 };
+  for (const [width, rows] of [[1440, true], [1280, true], [1024, false]]) {
     await page.setViewportSize({ width, height: 900 });
     m = await measure();
     assert.deepEqual(m.over, [], `${width}: nothing covers anything`);
     assert.ok(m.fits, `${width}: nothing past the bar's edge`);
-    assert.ok(m.twoRows, `${width}: the controls on a second row`);
+    assert.equal(m.twoRows, rows, `${width}: ${rows ? "the controls on a second row" : "one row"}`);
+    assert.deepEqual([m.oneLine, m.ends, m.words.length], [true, true, words[width]], `${width}: ${JSON.stringify(m)}`);
   }
+  // Without their words, the buttons keep their names.
+  await page.getByRole("button", { name: "Add a section" }).waitFor();
+  await page.getByRole("button", { name: /^Comments/ }).waitFor();
   // The board takes what is left: its view starts under the bar.
   const [bar, view] = await Promise.all([page.locator("header.editor-bar").boundingBox(), page.locator(".design-view").boundingBox()]);
   assert.ok(view.y >= bar.y + bar.height - 1, "the board starts under the bar");

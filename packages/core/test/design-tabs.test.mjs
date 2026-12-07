@@ -7,7 +7,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { after } from "node:test";
-import { applyDesignOps, designStartOps, designStartSheet, labelLook, labelSize, layoutDesign, layoutLabels, sheetOf, withLabels, BUILTIN_LABEL_STYLES, DesignProblem } from "../src/index.ts";
+import { applyDesignOps, asksForReview, designStartOps, designStartSheet, labelLook, labelSize, layoutDesign, layoutLabels, nextStatus, reviewStops, sheetOf, withLabels, BUILTIN_LABEL_STYLES, DesignProblem } from "../src/index.ts";
 import { changeDesign, createDesign, getDesign, getDesignMeta, openStore, undoDesign } from "../src/node.ts";
 
 const NOW = "2026-12-06T12:00:00.000Z";
@@ -115,6 +115,32 @@ test("labels: placed on a tab or attached, one status a frame, and they go with 
   // Gone with its frame, back with Undo (the sheet before).
   const gone = applyDesignOps(r, [{ op: "removeFrame", frameId: "f1" }], "human", NOW);
   assert.deepEqual(gone.labels.map((l) => l.id), ["l1"]);
+});
+
+test("review, one at a time: the chips that ask for it, in the order a reader meets them, tab by tab", () => {
+  assert.deepEqual(["In review", "Waiting on you", "Needs feedback", "Draft", "Approved", "Being built", undefined].map(asksForReview), [true, true, true, false, false, false, false]);
+  const d = sheetOf({ name: "Site", tabs: [{ id: "t1", name: "Plan" }, { id: "t2", name: "Pages" }],
+    sections: [
+      { id: "s2", name: "Shop", tab: "t2", frames: [{ ...home, id: "f3", name: "Cart" }] },
+      { id: "s1", name: "Home", tab: "t1", frames: [structuredClone(home), { ...home, id: "f2", name: "About" }] },
+    ] });
+  const r = applyDesignOps(d, [
+    { op: "addLabel", style: "status", status: "In review", frame: "f3" },
+    { op: "addLabel", style: "status", status: "In review", frame: "f2" },
+    { op: "addLabel", style: "status", status: "Approved", frame: "f1" },
+    { op: "addLabel", style: "status", status: "In review", section: "s1" },
+    { op: "addLabel", text: "A note on Home", frame: "f1" },
+    { op: "addLabelStyle", name: "Plan", kind: "status", statuses: [{ name: "Waiting on you", color: "orange" }, { name: "Approved", color: "green" }] },
+    { op: "addLabel", style: "Plan", frame: "f1" },
+  ], "human", NOW);
+  const stops = reviewStops(r);
+  // Plan's tab first, its section's own chip before its frames'; Home's Approved chip and the note are not stops.
+  assert.deepEqual(stops.map((s) => [s.name, s.in ?? null, s.tab, s.status]), [["Home", null, "t1", "In review"], ["Home", "Home", "t1", "Waiting on you"], ["About", "Home", "t1", "In review"], ["Cart", "Shop", "t2", "In review"]]);
+  const plan = r.labelStyles.find((s) => s.name === "Plan");
+  assert.deepEqual([nextStatus(plan, "Waiting on you"), nextStatus(plan, "Approved"), nextStatus(BUILTIN_LABEL_STYLES[3], "In review"), nextStatus(BUILTIN_LABEL_STYLES[0], undefined)], ["Approved", "Waiting on you", "Approved", null]);
+  // Approved, a stop is no longer one.
+  const after = applyDesignOps(r, [{ op: "setLabel", label: stops[2].label, status: "Approved" }], "human", NOW);
+  assert.deepEqual(reviewStops(after).map((s) => s.name), ["Home", "Home", "Cart"]);
 });
 
 test("a label let go stays where it was drawn; attached again, it goes beside its new frame", () => {

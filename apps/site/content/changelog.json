@@ -1,5 +1,12 @@
 {
   "note": "Newest first. Each version's entry is added when main gives the app that version: what is under next, or else the commits that changed the app (docs/RELEASING.md).",
+  "next": {
+    "title": "A tidier bar on design sheets, and Review one at a time",
+    "items": [
+      "A design sheet's top bar keeps its buttons on one line: what changes the sheet and the zoom at the start, then Review, Comments, your model, Download and Day or Night at the far end. In a narrower window, the words on Review and Comments step aside for their icons first, then the rest, instead of the buttons spilling onto another row. Point at one to see its name.",
+      "Review, on a sheet's bar, counts the frames and sections whose status chip asks you to look, such as In review or Waiting on you. Press it to go to each in turn, tab by tab, with Back and Next or the arrow keys. Mark Approved moves the chip on and goes to the next one."
+    ]
+  },
   "entries": [
     {
       "version": "0.1.69",

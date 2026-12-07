@@ -143,11 +143,13 @@ export function aboutPart(p: Part, projectId: string): About {
 }
 
 /** The button that opens it. */
-export function AskModelButton({ about, size, variant = "secondary" }: { about: About; size?: "sm" | "md"; variant?: "secondary" | "ghost" }) {
+/** `barWords`: on a top bar, whose narrow window shows the icon alone (components.css, .bar-word). */
+export function AskModelButton({ about, size, variant = "secondary", barWords = false }: { about: About; size?: "sm" | "md"; variant?: "secondary" | "ghost"; barWords?: boolean }) {
   const [open, setOpen] = useState(false);
   const make = about.make && MAKE[about.make];
+  const words = make ? make.button : "Ask your model";
   return <>
-    <Button size={size} variant={variant} tip={make ? make.tip : `Say what should change, and your model changes ${about.what}`} onClick={() => setOpen(true)}><Sparkles size={14} aria-hidden /> {make ? make.button : "Ask your model"}</Button>
+    <Button size={size} variant={variant} tip={make ? make.tip : `Say what should change, and your model changes ${about.what}`} onClick={() => setOpen(true)}><Sparkles size={14} aria-hidden />{barWords ? <span className="bar-word"> {words}</span> : <> {words}</>}</Button>
     <AskModelDialog about={open ? about : null} onOpenChange={setOpen} />
   </>;
 }

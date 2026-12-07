@@ -768,10 +768,10 @@ test("sections go anywhere on the grid, by a drag or the keys; a section wraps i
   await page.getByRole("button", { name: "Tidy up" }).click();
   await serverHas(studio, `/api/designs/${sheet.id}/board`, (d) => d.sections.every((x) => x.x == null));
   // Nothing left to tidy: it stays on the bar, so the bar keeps its rows, and waits for a section moved.
-  await page.waitForFunction(() => [...document.querySelectorAll("button")].some((b) => b.textContent.trim() === "Tidy up" && b.disabled));
+  await page.waitForFunction(() => [...document.querySelectorAll("button")].some((b) => b.getAttribute("aria-label") === "Tidy up" && b.disabled));
   await page.getByText("Put the sections back in a column").waitFor();
   await page.locator(".toast-action", { hasText: "Undo" }).click();
   await serverHas(studio, `/api/designs/${sheet.id}/board`, (d) => d.sections.every((x) => x.x != null));
-  await page.waitForFunction(() => [...document.querySelectorAll("button")].some((b) => b.textContent.trim() === "Tidy up" && !b.disabled));
+  await page.waitForFunction(() => [...document.querySelectorAll("button")].some((b) => b.getAttribute("aria-label") === "Tidy up" && !b.disabled));
   await page.setViewportSize({ width: 1440, height: 900 });
 });

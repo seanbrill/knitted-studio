@@ -262,3 +262,46 @@ for (const theme of ["day", "night"]) {
     assert.deepEqual(await axeProblems(page), []);
   });
 }
+
+test("review, one at a time: Review goes to each frame and section marked In review, tab by tab, with Back, Next and the arrows, and moves a chip on", async () => {
+  const id = (await j("POST", `/api/projects/${projectId}/designs`, { name: "Review pass" })).body.id;
+  const d = (await j("GET", `/api/designs/${id}`)).body;
+  const [t1, t2] = d.tabs;
+  const onTab = (t) => d.sections.filter((s) => s.tab === t.id);
+  const first = onTab(t1)[0].frames[0], pages = onTab(t2)[0], home = pages.frames[0];
+  assert.equal((await j("PATCH", `/api/designs/${id}`, { ops: [
+    { op: "addLabel", style: "status", status: "In review", frame: first.id },
+    { op: "addLabel", style: "status", status: "In review", section: pages.id },
+    { op: "addLabel", style: "status", status: "In review", frame: home.id },
+  ] })).status, 200);
+  await page.goto(`${studio.url}/projects/${projectId}/designs/${id}?tab=${t2.id}`);
+  const review = page.getByRole("button", { name: /^Review ?3 waiting$/ });
+  await review.click();
+  // From the first on the tab open: the Pages section's own chip, before its frames'.
+  const bar = page.getByRole("toolbar", { name: "Review, one at a time" });
+  await bar.getByText("2 of 3").waitFor();
+  await bar.getByText(pages.name, { exact: true }).waitFor();
+  await bar.getByRole("button", { name: "Next" }).click();
+  await bar.getByText("3 of 3").waitFor();
+  await bar.getByText(`in ${pages.name}`).waitFor();
+  assert.equal(await bar.getByRole("button", { name: "Next" }).isDisabled(), true, "the last one");
+  // Marked Approved: the chip moves on, Review counts one fewer, and the last one says so.
+  await bar.getByRole("button", { name: "Mark Approved" }).click();
+  await serverHas(studio, `/api/designs/${id}`, (x) => x.labels.find((l) => l.on?.frame === home.id)?.status === "Approved");
+  await bar.locator(".design-review-chip", { hasText: "Approved" }).waitFor();
+  await bar.getByRole("button", { name: /^Mark / }).waitFor({ state: "detached" });
+  await page.getByRole("button", { name: /^Review ?2 waiting$/ }).waitFor();
+  // Back, to the other tab: its frame there, and the tab with it.
+  await bar.getByRole("button", { name: "Back" }).click();
+  await bar.getByRole("button", { name: "Back" }).click();
+  await bar.getByText("1 of 3").waitFor();
+  await bar.getByText(first.name, { exact: true }).waitFor();
+  await page.waitForFunction((name) => document.querySelector('[role="tab"][aria-selected="true"]')?.textContent?.includes(name), t1.name);
+  // The arrows, and Escape to stop.
+  await page.keyboard.press("ArrowRight");
+  await bar.getByText("2 of 3").waitFor();
+  await page.waitForFunction((name) => document.querySelector('[role="tab"][aria-selected="true"]')?.textContent?.includes(name), t2.name);
+  await page.keyboard.press("Escape");
+  await bar.waitFor({ state: "detached" });
+  assert.deepEqual(await axeProblems(page), []);
+});
