@@ -1,16 +1,18 @@
 {
   "note": "Newest first. Each version's entry is added when main gives the app that version: what is under next, or else the commits that changed the app (docs/RELEASING.md).",
-  "next": {
-    "title": "Updates in the app",
-    "items": [
-      "The version number sits by the logo in the sidebar. When a new version is out it gets a dot, and a click shows what is new.",
-      "A card at the foot of the sidebar says what a new version has. Update downloads it, checks it against its SHA-256 and restarts into it, waiting for a knit that is still running unless you say Restart now. A ring shows the download, and Cancel stops it.",
-      "After the restart the card says it worked, once, with What is new in that version.",
-      "knitted asks once, in that card, whether to look for new versions by itself: every half hour, and when you come back to it. Settings, About changes the answer and checks whenever you like.",
-      "Each version now goes up with its notes, the entry in this changelog, which the app shows."
-    ]
-  },
   "entries": [
+    {
+      "version": "0.1.67",
+      "date": "2026-12-06",
+      "title": "Updates in the app",
+      "items": [
+        "The version number sits by the logo in the sidebar. When a new version is out it gets a dot, and a click shows what is new.",
+        "A card at the foot of the sidebar says what a new version has. Update downloads it, checks it against its SHA-256 and restarts into it, waiting for a knit that is still running unless you say Restart now. A ring shows the download, and Cancel stops it.",
+        "After the restart the card says it worked, once, with What is new in that version.",
+        "knitted asks once, in that card, whether to look for new versions by itself: every half hour, and when you come back to it. Settings, About changes the answer and checks whenever you like.",
+        "Each version now goes up with its notes, the entry in this changelog, which the app shows."
+      ]
+    },
     {
       "version": "0.1.66",
       "date": "2026-12-06",
