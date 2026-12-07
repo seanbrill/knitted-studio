@@ -380,6 +380,22 @@ test("a call on a design sheet says which frames it works on, so the board outli
   assert.deepEqual(endOf("set_design_frame", { designId: d.id }, { frameId: "f9" }, store).where.frameIds, ["f9"]);
 });
 
+test("changing a page of layers says which layers, by path, so the board outlines them; and a comment says the layer it is pinned to", async () => {
+  const { addComment, changeDesign, getDesign } = await import("@knitted/core/node");
+  const { describeCall } = await import("../packages/mcp/src/activity.mjs");
+  const d = await tools.create_design({ projectId: project.id, name: "Pinned layers", start: "blank" });
+  const home = changeDesign(store, d.id, [{ op: "addPage", section: d.sections[0].id, name: "Home", layers: [{ stack: "column", name: "Hero", children: [{ text: "Hi", style: "h1" }, { text: "Words", style: "lead" }] }] }]).made.frames[0];
+  const ops = [{ op: "text", path: "Hero/Headline", text: "Hello" }, { op: "wrap", paths: ["Hero/Lead", " /Hero/Headline/ "] }, { op: "add", in: "Hero", layer: {} }, { op: "set", path: "#L3", align: "center" }];
+  const { where } = describeCall("edit_frame", { designId: d.id, frameId: home, ops }, store);
+  assert.deepEqual([where.frameIds, where.layers], [[home], ["Hero/Headline", "Hero/Lead", "Hero"]], "by path, each once; an id is no path to outline");
+  assert.equal(describeCall("view_design", { designId: d.id, frameId: home }, store).where.layers, undefined);
+  const lead = getDesign(store, d.id).sections[0].frames.find((f) => f.id === home).layers.children[0].children[1].id;
+  addComment(store, { designId: d.id, frameId: home, x: 0.4, y: 0.3, layer: lead, text: "Shorter, please" });
+  const [c] = (await tools.list_comments({ designId: d.id })).comments;
+  assert.equal(c.layer, "Hero/Lead");
+  assert.match(c.where, /down the frame Home, on the layer Hero\/Lead$/);
+});
+
 test("filing and renaming say which folder, and what moves, so the studio outlines them and Follow opens the folder", async () => {
   const pt = (await tools.list_patterns({ projectId: project.id }))[0];
   await tools.move_to_folder({ projectId: project.id, folder: "Spring/Week 1", patternIds: [pt.id] });

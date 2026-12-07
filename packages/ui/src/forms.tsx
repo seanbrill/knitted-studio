@@ -85,8 +85,10 @@ export function Switch({ checked, onCheckedChange, label, id }: { checked: boole
 }
 
 /** The slider from the reference images: 2px track, ember fill, 14px thumb, value in a sunken box. */
-export function Slider({ label, value, onChange, onCommit, min = 0, max = 100, step = 1, unit, bare }: {
+export function Slider({ label, value, onChange, onCommit, min = 0, max = 100, step = 1, unit, bare, format }: {
   label: string; value: number;
+  /** Its value as it is shown, when that is not the number: a step of a scale, in pixels. */
+  format?: (v: number) => string;
   /** Track and value only, in a row: for where its name is said beside it already. */
   bare?: boolean;
   /** Each move, to preview. Without it the slider still moves, and `onCommit` saves where it ends. */
@@ -103,10 +105,10 @@ export function Slider({ label, value, onChange, onCommit, min = 0, max = 100, s
   const root = (
     <SL.Root className="slider" value={[shown]} min={min} max={max} step={step} onValueChange={([v]) => { setMoved({ from: value, to: v }); onChange?.(v); }} onValueCommit={onCommit ? ([v]) => onCommit(v) : undefined} aria-label={label}>
       <SL.Track className="slider-track"><SL.Range className="slider-range" /></SL.Track>
-      <SL.Thumb className="slider-thumb" aria-label={label} />
+      <SL.Thumb className="slider-thumb" aria-label={label} aria-valuetext={format ? `${format(shown)}${unit ?? ""}` : undefined} />
     </SL.Root>
   );
-  const shownValue = <span className="slider-value">{Math.round(shown * 100) / 100}{unit}</span>;
+  const shownValue = <span className="slider-value">{format ? format(shown) : Math.round(shown * 100) / 100}{unit}</span>;
   if (bare) return <div className="slider-bare">{root}{shownValue}</div>;
   return (
     <div style={{ display: "grid", gap: "var(--space-2)" }}>

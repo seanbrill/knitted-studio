@@ -15,12 +15,12 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import { api, ApiError, subscribeChanges, yarnFileUrl, yarnPictureUrl, yarnThumbUrl } from "@knitted/core/client";
-import { DESIGN_DEVICES, BOARD, PIECE_NAMES, SIZES, outlineLayers, deviceOf, dropIndex, frameRev, frameSize, guessHeight, labelSize, layoutDesign, layoutLabels, lintDesignCode, sectionsOn, snapToGrid, stillMs, styleOf, withLabels, type BoardLayout, type DesignLabel, type TabColor, type DesignDevice, type DesignFrame, type DesignMeta, type DesignOp, type FrameCode, type FrameMeta, type LaidFrame, type LaidSection, type Part, type Pattern, type PieceKind, type PieceNow, type SectionMeta, type Swatch, type Yarn } from "@knitted/core";
+import { DESIGN_DEVICES, BOARD, PIECE_NAMES, SIZES, addPlace, findLayer, layerById, deviceOf, dropIndex, frameRev, frameSize, guessHeight, labelSize, layoutDesign, layoutLabels, lintDesignCode, sectionsOn, snapToGrid, stillMs, styleOf, withLabels, type BoardLayout, type DesignLabel, type TabColor, type DesignDevice, type DesignFrame, type DesignMeta, type DesignOp, type FrameCode, type FrameMeta, type LaidFrame, type LaidSection, type Part, type Pattern, type PieceKind, type PieceNow, type SectionMeta, type Swatch, type Yarn, type LayerDevice } from "@knitted/core";
 import { pageFor } from "@knitted/render/pure";
 import { Button, ConfirmDialog, Dialog, Field, IconButton, Input, Menu, SegmentedControl, Select, TabPanel, Tabs, Textarea, Tip, icons, useTheme, useToast, type MenuItems } from "@knitted/ui";
 import { useLive } from "@/lib/hooks";
 import { brandKey, frameDoc, frameHeight, framePicUrl, hashOf } from "@/lib/design";
-import { AskModelButton, AskModelDialog, aboutDesign, aboutPart, aboutPattern, aboutYarn, type About } from "./AskModel";
+import { AskModelButton, AskModelDialog, aboutDesign, aboutPart, aboutPattern, aboutRebuild, aboutYarn, type About } from "./AskModel";
 import { PatternThumb, thumbContext, type ThumbContext } from "./PatternThumb";
 import { PartThumb } from "./editor/PartThumb";
 import { KnitDialog } from "./editor/KnitDialog";
@@ -36,6 +36,7 @@ import type { CommentThread } from "@knitted/core";
 import { stepZoom, typingIn, useSpaceHeld, wheelZoom, zoomKey } from "@/lib/zoom";
 import { SheetTabs, type TabFacts, type TabModel } from "./SheetTabs";
 import { Chips, KIND_NAMES, LabelArrows, LabelPane, LabelView, chipsOf, type Chip, type LabelAct } from "./DesignLabels";
+import { LAYER_WORDS, LayerMarks, LayerPane, LayersPanel, NEW_LAYER, TypeInPlace, addItems, addWords, digFrom, layerBox, layerPath, layersAt, pathBox, pickFrom, useLayersPanel, type Edit, type LayerMark } from "./DesignLayers";
 
 const { ArrowLeft, ArrowUp, ArrowDown, ChevronRight, Copy, Download, ExternalLink, Eye, EyeOff, FileCode, FolderInput, Image, Layers, LayoutGrid, Maximize2, MessageSquare, Moon, MoreHorizontal, Package, Pencil, Plus, Shapes, Sparkles, StickyNote, Sun, Trash2, Undo2, X, AlertTriangle } = icons;
 const ZOOM_MIN = 0.02;
@@ -104,6 +105,11 @@ function dropBar(sec: LaidSection, id: string, at: number, py: number): Rect {
 }
 const DEVICE_OPTIONS: { value: DesignDevice | "custom"; label: string }[] = [...(Object.keys(DESIGN_DEVICES) as DesignDevice[]).map((d) => ({ value: d, label: DESIGN_DEVICES[d].name })), { value: "custom", label: "Custom" }];
 
+/** A new page of layers: a headline and a sentence in the brand's styles, to write over. */
+const starterPage = (name: string) => [{ stack: "column", name: "Hero", width: "page", pad: [9, 0], gap: 4, children: [
+  { text: name.replace(/[*_[\]]/g, ""), style: "h1", name: "Headline" },
+  { text: "Say what this page is for, in a sentence or two. Double-click any words to change them.", style: "lead", name: "Lead" },
+] }];
 /** A new frame's code: a heading in the brand, to write over. */
 const newFrameCode = (name: string, width: number) => ({
   html: `<main class="frame">\n  <h1>${name.replace(/[<>&]/g, "")}</h1>\n  <p>Write this frame's HTML here, or ask your model to design it.</p>\n</main>`,
@@ -116,7 +122,7 @@ const same = (a: Draft, b: Draft) => (Object.keys(a) as (keyof Draft)[]).every((
 
 type Asking =
   | { kind: "section"; section?: SectionMeta }
-  | { kind: "frame"; section: SectionMeta }
+  | { kind: "frame"; section: SectionMeta; layers?: boolean }
   | { kind: "delete-section"; section: SectionMeta };
 
 /** How a frame is drawn now: live, as a picture, or as its outline. */
@@ -337,13 +343,24 @@ export function DesignBoard({ projectId, initial, swatch, initialTab }: { projec
   const [preview, setPreview] = useState<{ id: string; draft: Draft } | null>(null);
   const [saving, setSaving] = useState<"idle" | "saving" | "error">("idle");
   const [asking, setAsking] = useState<Asking | null>(null);
+  // ── a page made of layers: the layer picked in it, the one under the cursor, and words typed in place ──
+  // Each is kept with the page it is in, so a frame showing another page does not take it on.
+  const [pickedLayer, setPickedLayer] = useState<{ page: string; id: string } | null>(null);
+  const [hovered, setHovered] = useState<{ frame: string; id: string } | null>(null);
+  const [typing, setTyping] = useState<{ page: string; id: string; frame: string } | null>(null);
+  const [layerDevice, setLayerDevice] = useState<LayerDevice>("mobile");
+  const [layerPicking, setLayerPicking] = useState<{ kind: PieceKind; title: string; then: (id: string) => Promise<unknown> } | null>(null);
+  const [panel, setPanel] = useLayersPanel();
+  const [, setBoxTick] = useState(0);
+  // A layer just added, by its path: picked once the page comes back with it.
+  const [pendingPick, setPendingPick] = useState<{ page: string; path: string } | null>(null);
   // Pictures of frames, while the studio can draw them; and frames whose picture would not come.
   const [pics, setPics] = useState(true);
   const [noPic, setNoPic] = useState<Set<string>>(() => new Set());
   // The project's own things, once the sheet has a piece of one or one is being added: what pieces are drawn from.
   const [adding, setAdding] = useState<{ kind: PieceKind; section: SectionMeta } | null>(null);
   const hasPieces = useMemo(() => design.sections.some((s) => s.frames.some((f) => f.piece)), [design]);
-  const wantThings = hasPieces || !!adding;
+  const wantThings = hasPieces || !!adding || !!layerPicking;
   const { data: things } = useLive(() => (wantThings ? loadThings(projectId) : Promise.resolve(null)), [projectId, wantThings]);
   const thumbs = useMemo(() => (things ? thumbContext(projectId, { swatch, yarn: things.yarn, parts: things.parts }) : null), [things, swatch, projectId]);
   const view = useRef<HTMLDivElement>(null);
@@ -438,6 +455,94 @@ export function DesignBoard({ projectId, initial, swatch, initialTab }: { projec
   const full: DesignFrame | null = where && selectedCode ? { ...where.frame, html: selectedCode.html, css: selectedCode.css, ...(where.frame.layered && selectedCode.layers ? { layers: selectedCode.layers } : {}) } : null;
   useEffect(() => { if (selected) need([selected]); }, [selected, need, design]);
 
+  // ── the page of layers picked: its own frame's, or the one a version of it shows ──
+  const pageIdOf = useCallback((id: string | null | undefined): string | null => {
+    const f = id ? metaOf.get(id) : undefined;
+    if (!f || f.piece) return null;
+    if (f.layered) return f.id;
+    const src = f.of ? metaOf.get(f.of) : undefined;
+    return src?.layered ? src.id : null;
+  }, [metaOf]);
+  const pageId = useMemo(() => pageIdOf(selected), [selected, pageIdOf]);
+  const pageMeta = pageId ? metaOf.get(pageId) ?? null : null;
+  useEffect(() => { if (pageId) need([pageId]); }, [pageId, need, design]);
+  const pageLayers = pageId ? codeOf(pageId)?.layers ?? null : null;
+  const picked = pickedLayer && pickedLayer.page === pageId ? pickedLayer.id : null;
+  const pickedAt = pageLayers && picked ? layerById(pageLayers, picked) : null;
+  const pickLayer = useCallback((id: string | null) => { setPickedLayer(id && pageId ? { page: pageId, id } : null); setTyping(null); }, [pageId]);
+  // A layer gone (deleted, or taken back by Undo) is picked no more; one just added is picked once it is there.
+  useEffect(() => {
+    if (!pageLayers || !pageId) return;
+    let id: string | null = null;
+    if (pendingPick && pendingPick.page === pageId) { try { id = findLayer(pageLayers, pendingPick.path).layer.id; } catch { /* not in yet */ } }
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (id) { setPendingPick(null); setPickedLayer({ page: pageId, id }); } else if (picked && !layerById(pageLayers, picked)) setPickedLayer(null);
+  }, [pageLayers, pageId, picked, pendingPick]);
+  // A version picked: the phone and tablet group is at its size.
+  const pickedWidth = where?.frame.of ? where.frame.width : null;
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (pickedWidth != null) setLayerDevice(pickedWidth <= 600 ? "mobile" : "tablet");
+  }, [pickedWidth]);
+  /** Changes to the page's layers, as one version of the sheet: Undo takes it back. */
+  const editLayers: Edit = useCallback(async (ops, said) => {
+    if (!pageId) return false;
+    return !!(await change([{ op: "editFrame", frameId: pageId, ops }], said));
+  }, [pageId, change]);
+  /** The version of the page picked at a size, by name, when it has one. */
+  const versionAt = (device: LayerDevice) => {
+    if (!pageId) return null;
+    return design.sections.flatMap((x) => x.frames).find((f) => f.of === pageId && (device === "mobile" ? f.width <= 600 : f.width > 600 && f.width <= 1024))?.name ?? null;
+  };
+  /** A layer added where the Add menu says, then picked. */
+  const addLayer = async (layer: unknown, words: string) => {
+    if (!pageLayers || !pageId) return;
+    const p = addPlace(pageLayers, picked);
+    const r = await change([{ op: "editFrame", frameId: pageId, ops: [{ op: "add", in: p.in, ...(p.at != null ? { at: p.at } : {}), layer }] }], `Added ${words}`);
+    const made = r?.made.edits?.[0]?.made[0];
+    if (made) setPendingPick({ page: pageId, path: made });
+  };
+  const layerAdd = addItems({
+    add: (type) => void addLayer(NEW_LAYER[type](), LAYER_WORDS[type].toLowerCase()),
+    pick: (kind) => setLayerPicking({
+      kind, title: kind === "yarn" ? "Add a picture" : kind === "pattern" ? "Add a pattern" : "Add a part",
+      then: (id) => addLayer(kind === "yarn" ? { image: `yarn:${id}`, alt: "", ratio: "4:3" } : { piece: kind, ref: id }, kind === "yarn" ? "a picture" : `a ${kind}`),
+    }),
+  });
+  // The layers a model is changing, by frame and path: outlined in its colour, and marked in the Layers panel.
+  const layerMarked = useMarks((w) => (w.designId === initial.id && w.frameIds?.length === 1 && w.layers?.length ? w.layers.map((x) => `${w.frameIds![0]}\u0001${x}`) : null));
+  const modelPaths = useMemo(() => new Set([...layerMarked.keys()].filter((k) => k.startsWith(`${pageId}\u0001`)).map((k) => k.slice(k.indexOf("\u0001") + 1))), [layerMarked, pageId]);
+  // The outlines over the frames: the layer picked (and the same layer on the page's versions), the level
+  // it is in, the one under the cursor, and a model's, read from where each is drawn after each drawing.
+  const [layerMarks, setLayerMarks] = useState<ReadonlyMap<string, LayerMark[]>>(() => new Map());
+  // After each drawing, on purpose: where a layer is drawn is read from the frames, which state does not hold.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => {
+    const out = new Map<string, LayerMark[]>();
+    const push = (f: string, m: LayerMark) => out.set(f, [...(out.get(f) ?? []), m]);
+    const here = selected;
+    if (pageId && picked && pickedAt && here) {
+      const shows = [pageId, ...design.sections.flatMap((x) => x.frames).filter((f) => f.of === pageId).map((f) => f.id)];
+      for (const fid of shows) {
+        const b = layerBox(fid, picked);
+        if (b) push(fid, { ...b, key: "pick", kind: fid === here ? "pick" : "twin", tag: fid === here ? pickedAt.layer.name : undefined });
+      }
+      const parent = pickedAt.parent;
+      if (parent && parent.id !== pageLayers?.id) { const b = layerBox(here, parent.id); if (b) push(here, { ...b, key: "level", kind: "level" }); }
+    }
+    if (hovered && hovered.frame === here && pageLayers) {
+      const l = layerById(pageLayers, hovered.id)?.layer, b = layerBox(hovered.frame, hovered.id);
+      if (l && b) push(hovered.frame, { ...b, key: "hover", kind: "hover", tag: `${l.name} · ${LAYER_WORDS[l.type]}` });
+    }
+    for (const [k, m] of layerMarked) {
+      const [fid, path] = k.split("\u0001");
+      const b = pathBox(fid, path);
+      if (b) push(fid, { ...b, key: `m:${path}`, kind: "model", color: modelColor(m.color), tag: `${m.who} · ${path.split("/").pop()}` });
+    }
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setLayerMarks((was) => (JSON.stringify([...was]) === JSON.stringify([...out]) ? was : out));
+  });
+
   // Comments: pinned to a spot on a frame, or on the sheet as a whole. The pane beside the board
   // has a knit's tabs: Frame, for the frame picked, and Comments. With a frame picked, its comments
   // come first and the rest of the sheet's are a press away. The pins show on the board until the
@@ -450,6 +555,7 @@ export function DesignBoard({ projectId, initial, swatch, initialTab }: { projec
   // The frame whose pane shows all of the sheet's comments, not only its own.
   const [wideFor, setWideFor] = useState<string | null>(null);
   const [askingFrame, setAskingFrame] = useState(false);
+  const [rebuilding, setRebuilding] = useState(false);
   const [pinsShown, setPinsShown] = usePinsShown();
   const pinsOf = useMemo(() => {
     const m = new Map<string, typeof threads>();
@@ -467,7 +573,12 @@ export function DesignBoard({ projectId, initial, swatch, initialTab }: { projec
   const pinOne = () => { setPaneTab("comments"); cs.setDraft(null); cs.setActive(null); cs.setPicking(true); };
   /** A pin pressed: its frame picked and its thread open. */
   const pickComment = (t: CommentThread) => {
-    if (t.frameId && metaOf.has(t.frameId)) { const on = frameTab.get(t.frameId); if (on && on !== tab.id) switchTab(on, t.frameId); else setSelected(t.frameId); setSelectedLabel(null); }
+    if (t.frameId && metaOf.has(t.frameId)) {
+      const on = frameTab.get(t.frameId); if (on && on !== tab.id) switchTab(on, t.frameId); else setSelected(t.frameId); setSelectedLabel(null);
+      // On a page of layers, the layer it is pinned to is picked, if it is still there.
+      const pg = pageIdOf(t.frameId);
+      setPickedLayer(pg && t.layerId ? { page: pg, id: t.layerId } : null); setTyping(null);
+    }
     setWideFor(null); setPaneTab("comments"); cs.setPicking(false); cs.setDraft(null); cs.setActive(t.id);
   };
   const next = threads.length ? Math.max(...threads.map((t) => t.n)) + 1 : 1;
@@ -1131,6 +1242,10 @@ export function DesignBoard({ projectId, initial, swatch, initialTab }: { projec
       switchTab(tabs[(i + (e.key === "PageDown" ? 1 : -1) + tabs.length) % tabs.length].id);
       return;
     }
+    // Alt+L opens and closes the Layers panel. Esc goes up a level from the layer picked, and from the top level to its page.
+    if (e.altKey && !e.metaKey && !e.ctrlKey && e.code === "KeyL") { e.preventDefault(); setPanel({ open: !panel.open }); return; }
+    if (e.key === "Escape" && !placing && typing) { e.preventDefault(); setTyping(null); return; }
+    if (e.key === "Escape" && !placing && pickedAt) { e.preventDefault(); const up = pickedAt.parent; pickLayer(up && up.id !== pageLayers?.id ? up.id : null); return; }
     // L places a label; Escape stops.
     if (e.key === "Escape" && placing) { e.preventDefault(); setPlacing(null); return; }
     if ((e.key === "l" || e.key === "L") && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey) { e.preventDefault(); setPlacing((p) => (p ? null : placeStyle)); return; }
@@ -1179,20 +1294,72 @@ export function DesignBoard({ projectId, initial, swatch, initialTab }: { projec
   };
 
   // A frame's handlers, the same from one drawing to the next, so a frame that has not changed is not drawn again.
-  const act = useRef<Act>({ select: () => {}, zoom: () => {}, height: onHeight, comment: () => {}, picFailed, down: () => {}, box: () => {} });
+  const act = useRef<Act>({ select: () => {}, zoom: () => {}, hover: () => {}, loaded: () => {}, height: onHeight, comment: () => {}, picFailed, down: () => {}, box: () => {} });
   useLayoutEffect(() => {
-    act.current.select = (id) => { setSelected(id); setSelectedLabel(null); setEditing(null); if (paneTab === "label") setPaneTab("frame"); };
-    act.current.zoom = zoomToFrame;
+    const pickFrame = (id: string) => { setSelected(id); setSelectedLabel(null); setEditing(null); if (paneTab === "label") setPaneTab("frame"); };
+    // The level of the layer picked, on that page: a press picks at the same level.
+    const depthOn = (pg: string) => (pickedAt && pickedLayer?.page === pg ? pickedAt.chain.length - 1 : null);
+    act.current.select = (id, e) => {
+      const pg = pageIdOf(id), f = metaOf.get(id);
+      // On a page of layers already picked, a press picks a layer: at the level of the one picked (the top
+      // level at first), or with Cmd or Ctrl the deepest, from a frame not picked yet too.
+      if (e && e.detail >= 1 && pg && f && (selected === id || e.metaKey || e.ctrlKey)) {
+        if (e.detail > 1) return;
+        const under = layersAt(id, f.width, e.clientX, e.clientY);
+        if (selected !== id) pickFrame(id);
+        const next = pickFrom(under, depthOn(pg), e.metaKey || e.ctrlKey);
+        setPickedLayer(next ? { page: pg, id: next } : null); setTyping(null);
+        return;
+      }
+      if (e && e.detail > 1 && selected === id) return;
+      pickFrame(id); setPickedLayer(null); setTyping(null);
+    };
+    act.current.zoom = (id, e) => {
+      const pg = pageIdOf(id), f = metaOf.get(id);
+      if (!e || !pg || !f) { zoomToFrame(id); return; }
+      // A double-click on a page of layers goes a level deeper, where the cursor is; with nothing deeper, a text or a button is typed in place.
+      const under = layersAt(id, f.width, e.clientX, e.clientY);
+      const cur = pickedLayer?.page === pg ? pickedLayer.id : null;
+      const next = digFrom(under, cur);
+      if (next) { setPickedLayer({ page: pg, id: next }); setTyping(null); return; }
+      const layers = codeOf(pg)?.layers;
+      const l = cur && layers ? layerById(layers, cur)?.layer : null;
+      if (l && (l.type === "text" || l.type === "button") && under.includes(l.id)) setTyping({ page: pg, id: l.id, frame: id });
+    };
+    act.current.hover = (id, e) => {
+      if (!e) { setHovered((h) => (h?.frame === id ? null : h)); return; }
+      const pg = pageIdOf(id), f = metaOf.get(id);
+      if (!pg || !f || selected !== id || typing) { setHovered((h) => (h ? null : h)); return; }
+      const t = pickFrom(layersAt(id, f.width, e.clientX, e.clientY), depthOn(pg), e.metaKey || e.ctrlKey);
+      setHovered((h) => (!t || t === picked ? null : h?.frame === id && h.id === t ? h : { frame: id, id: t }));
+    };
+    act.current.loaded = () => setBoxTick((n) => n + 1);
     act.current.box = (r, most) => zoomToBox(r, FRAME_ROOM, most);
     act.current.height = onHeight;
     act.current.picFailed = picFailed;
     act.current.down = frameDown;
-    act.current.comment = (id, x, y) => { const f = metaOf.get(id); cs.setDraft({ x, y, frameId: id, frameName: f?.name ?? "" }); cs.setActive(null); };
+    act.current.comment = (id, x, y) => {
+      const f = metaOf.get(id);
+      // On a page of layers, a comment knows the layer under it: the deepest there.
+      let layer: { layer?: string; layerName?: string } = {};
+      const box = document.querySelector(`[data-frame-box="${CSS.escape(id)}"]`);
+      if (f && pageIdOf(id) && box) {
+        const r = box.getBoundingClientRect();
+        const under = layersAt(id, f.width, r.left + x * r.width, r.top + y * r.height);
+        const deepest = under.length > 1 ? under[under.length - 1] : null;
+        const path = deepest ? layerPath(id, deepest) : null;
+        if (deepest && path) layer = { layer: deepest, layerName: path.split("/").pop() };
+      }
+      cs.setDraft({ x, y, frameId: id, frameName: f?.name ?? "", ...layer }); cs.setActive(null);
+    };
   });
 
   const { theme, setTheme } = useTheme();
   const projectName = project?.name ?? "Project";
   const home = `/projects/${projectId}`;
+  /** The pages in a section that could have a phone version: wider than a phone, and without one yet. */
+  const phoneable = (s: SectionMeta) => s.frames.filter((f) => !f.piece && !f.of && f.width > DESIGN_DEVICES.mobile.width
+    && !design.sections.some((x) => x.frames.some((v) => v.of === f.id && v.width === DESIGN_DEVICES.mobile.width)));
   const sectionMenu = (s: SectionMeta, i: number): MenuItems => [
     { label: "Rename", icon: <Pencil size={14} />, onSelect: () => setAsking({ kind: "section", section: s }) },
     { label: "Fit this section", icon: <Maximize2 size={14} />, onSelect: () => zoomToSection(s.id) },
@@ -1222,13 +1389,24 @@ export function DesignBoard({ projectId, initial, swatch, initialTab }: { projec
   };
   // The pane's first tab is named for what is picked: a frame, or a pattern, Yarn or a part.
   const pickedKind = where?.frame.piece ? PIECE_NAMES[where.frame.piece.kind] : "Frame";
+  // A layer picked: the pane is the layer's, named for it.
+  const paneName = pickedAt ? pickedAt.layer.name : pickedKind;
+  const layersPanel = (
+    <LayersPanel side={panel.side} onSide={(side) => setPanel({ side })} onClose={() => setPanel({ open: false })}
+      page={pageLayers} pageName={pageMeta?.name ?? ""} picked={picked} onPick={pickLayer} edit={editLayers}
+      add={pageLayers && pageMeta ? { items: layerAdd, words: addWords(pageLayers, picked, pageMeta.name) } : null}
+      modelPaths={modelPaths}
+      empty={!where ? "Pick a page made of layers, and its layers are here."
+        : where.frame.piece ? `${where.frame.name} is a ${PIECE_NAMES[where.frame.piece.kind].toLowerCase()} on the sheet: it has no layers.`
+        : pageId ? "Loading its layers..." : `${where.frame.name} is a frame of code. Rebuild it with layers, from its pane, and its layers are here.`} />
+  );
   // With a frame picked, the comments on it, or all of the sheet's when asked.
   const wide = !where || wideFor === where.frame.id;
   const scoped = wide ? threads : threads.filter((t) => t.frameId === where.frame.id);
   const openScoped = scoped.filter((t) => !t.resolvedAt).length;
   // Under the frame picked, while nothing moves and no comment is being placed: what can be done with it.
   const pickedBox = where ? boxOf.get(where.frame.id) : undefined;
-  const picked = where && pickedBox && !moving && !cs.picking
+  const pickedBar = where && pickedBox && !moving && !cs.picking
     ? { id: where.frame.id, name: where.frame.name, section: where.section.id, x: pickedBox.x + pickedBox.w / 2, y: pickedBox.y + pickedBox.h } : null;
   const barSection = moving?.kind === "frame" && moving.to ? lay.sections.find((x) => x.id === moving.to!.section) : undefined;
   const bar = moving?.kind === "frame" && moving.to && barSection ? dropBar(barSection, moving.id, moving.to.at, moving.to.py) : null;
@@ -1261,6 +1439,10 @@ export function DesignBoard({ projectId, initial, swatch, initialTab }: { projec
           <Button size="sm" aria-pressed={!!placing} tip="Words on the board: a title for an area, a note, a callout pointing at a frame, or a status. Or press L, then click where it goes." onClick={() => setPlacing(placing ? null : placeStyle)}><StickyNote size={14} aria-hidden /> Label</Button>
           {/* Always on the bar, so its coming does not move the controls to another row, and the board with them. */}
           <Button size="sm" disabled={!anyPlaced} tip={anyPlaced ? "Puts every section back in one column, in their order. Undo puts them back." : "Puts sections back in one column, once one is moved somewhere on the board."} onClick={tidy}><LayoutGrid size={14} aria-hidden /> Tidy up</Button>
+          <Button size="sm" aria-pressed={panel.open} tip="The page picked, as a tree of its layers: to pick, reorder and rename them. Or press Alt+L." onClick={() => setPanel({ open: !panel.open })}><Layers size={14} aria-hidden /> Layers</Button>
+          {/* Always on the bar, as Tidy up is: ready once a page of layers is picked. */}
+          <Menu label={pageLayers && pageMeta ? addWords(pageLayers, picked, pageMeta.name) : undefined} items={layerAdd}
+            trigger={<Button size="sm" disabled={!pageLayers} tip={pageLayers ? "A layer: a stack, text, a picture, a button and more" : "Pick a page made of layers to add to it."}><Plus size={14} aria-hidden /> Add</Button>} />
         </div>
         <div className="editor-group">
           <IconButton label="Undo" hint="Takes back the last change to the sheet, yours or your model's." disabled={!design.canUndo} onClick={undo}><Undo2 size={16} /></IconButton>
@@ -1297,6 +1479,7 @@ export function DesignBoard({ projectId, initial, swatch, initialTab }: { projec
       </header>
 
       <div className="design-body">
+        {panel.open && panel.side === "left" && layersPanel}
         <div className="design-stage">
         {placing && (
           <div className="design-place-bar" role="status">
@@ -1331,7 +1514,11 @@ export function DesignBoard({ projectId, initial, swatch, initialTab }: { projec
                       <Chips chips={chips.get(s.id)} act={labelAct} />
                       {s.note && <p title={s.note}>{s.note}</p>}
                       <Menu trigger={<IconButton label={`Add to ${s.name}`}><Plus size={14} /></IconButton>} items={[
+                        { label: "A page, made of layers", hint: "Words, pictures and buttons in your brand, to click into and change", icon: <Layers size={14} />, onSelect: () => setAsking({ kind: "frame", section: s, layers: true }) },
                         { label: "A frame", hint: "A page or a screen, in code", icon: <FileCode size={14} />, onSelect: () => setAsking({ kind: "frame", section: s }) },
+                        { label: "A phone version of", hint: "A frame at 390 that shows a page, kept in step", icon: <Plus size={14} />, items: phoneable(s).length
+                          ? phoneable(s).map((f) => ({ label: f.name, onSelect: async () => { const r = await change([{ op: "addVersion", frameId: f.id }], `Added ${f.name}, mobile`); if (r?.made.frames[0]) setSelected(r.made.frames[0]); } }))
+                          : [{ label: "Every page here has one", disabled: true }] },
                         { label: "A pattern", hint: "One of the project's patterns, as it is", icon: <Layers size={14} />, onSelect: () => setAdding({ kind: "pattern", section: s }) },
                         { label: "Yarn", hint: "A photo, a logo or a video", icon: <Image size={14} />, onSelect: () => setAdding({ kind: "yarn", section: s }) },
                         { label: "A part", hint: "A saved piece of a pattern", icon: <Shapes size={14} />, onSelect: () => setAdding({ kind: "part", section: s }) },
@@ -1351,11 +1538,21 @@ export function DesignBoard({ projectId, initial, swatch, initialTab }: { projec
                         pic={mode === "pic" || (mode === "live" && !c && pics && !noPic.has(m.id)) ? framePicUrl(design.id, m, swatchKey) : null}
                         selected={selected === m.id} mark={marks.get(m.id)} lead={leadFrame === m.id} act={act}
                         pins={(pins.length > 0 || cs.draft?.frameId === m.id) ? <Pins threads={pins} draft={cs.draft?.frameId === m.id ? cs.draft : null} active={cs.active} onPick={pickComment} /> : null}
-                        catching={catching} lifted={moving?.kind === "frame" && moving.id === m.id} piece={shows.get(m.id)} chips={chips.get(m.id)} labelAct={labelAct} />;
+                        catching={catching} lifted={moving?.kind === "frame" && moving.id === m.id} piece={shows.get(m.id)} chips={chips.get(m.id)} labelAct={labelAct}
+                        overlay={layerMarks.has(m.id) || typing?.frame === m.id ? <>
+                          <LayerMarks marks={layerMarks.get(m.id) ?? []} z={z} />
+                          {typing?.frame === m.id && typing.page === pageId && pageLayers && (() => {
+                            const l = layerById(pageLayers, typing.id)?.layer;
+                            return l && (l.type === "text" || l.type === "button") ? (
+                              <TypeInPlace key={`${typing.frame}:${l.id}`} frameId={m.id} id={l.id} text={l.text} label={`Words of ${l.name}`}
+                                onDone={(t) => { setTyping(null); if (t != null) void editLayers([{ op: "text", path: `#${l.id}`, text: t }]); }} />
+                            ) : null;
+                          })()}
+                        </> : null} />;
                     })}
-                    {picked && picked.section === s.id && (
-                      <div className="design-acts" role="toolbar" aria-label={`${picked.name}, picked`} style={{ left: picked.x - b.x, top: picked.y - b.y }}>
-                        <button type="button" onClick={() => zoomToFrame(picked.id)}><Maximize2 size={14} aria-hidden /> Zoom to it</button>
+                    {pickedBar && pickedBar.section === s.id && (
+                      <div className="design-acts" role="toolbar" aria-label={`${pickedBar.name}, picked`} style={{ left: pickedBar.x - b.x, top: pickedBar.y - b.y }}>
+                        <button type="button" onClick={() => zoomToFrame(pickedBar.id)}><Maximize2 size={14} aria-hidden /> Zoom to it</button>
                         <button type="button" onClick={pinOne}><MessageSquare size={14} aria-hidden /> Pin a comment</button>
                         <button type="button" onClick={() => setAskingFrame(true)}><Sparkles size={14} aria-hidden /> Ask your model</button>
                       </div>
@@ -1404,11 +1601,12 @@ export function DesignBoard({ projectId, initial, swatch, initialTab }: { projec
           }} />
         </div>
 
+        {panel.open && panel.side === "right" && layersPanel}
         {(commenting || where || labelShown) && (
-          <aside className="design-inspector design-pane" aria-label={commenting ? "Comments on the sheet" : paneValue === "label" ? (pickedLabel ? "Label" : "Label styles") : `${pickedKind}: ${where!.frame.name}`}
-            aria-busy={(paneValue === "frame" && !where?.frame.piece && !(draft && full)) || undefined}>
+          <aside className="design-inspector design-pane" aria-label={commenting ? "Comments on the sheet" : paneValue === "label" ? (pickedLabel ? "Label" : "Label styles") : pickedAt ? `Layer: ${pickedAt.layer.name}, in ${where!.frame.name}` : `${pickedKind}: ${where!.frame.name}`}
+            aria-busy={(paneValue === "frame" && !where?.frame.piece && !pickedAt && !(draft && full)) || undefined}>
             <Tabs value={paneValue} onValueChange={(v) => { if (v === "comments") comment(true); else { comment(false); setPaneTab(v as "frame" | "label"); } }}
-              tabs={[...(where ? [{ value: "frame", label: pickedKind }] : []), ...(labelShown ? [{ value: "label", label: pickedLabel ? "Label" : "Label styles" }] : []), { value: "comments", label: "Comments", count: openScoped || undefined }]}
+              tabs={[...(where ? [{ value: "frame", label: paneName }] : []), ...(labelShown ? [{ value: "label", label: pickedLabel ? "Label" : "Label styles" }] : []), { value: "comments", label: "Comments", count: openScoped || undefined }]}
               end={<IconButton label={commenting ? "Close the comments" : "Close"} onClick={() => { comment(false); setSelected(null); setSelectedLabel(null); setStylesOpen(false); }}><X size={16} /></IconButton>}>
               {labelShown && (
                 <TabPanel value="label" className="design-panel">
@@ -1419,9 +1617,16 @@ export function DesignBoard({ projectId, initial, swatch, initialTab }: { projec
                 <TabPanel value="frame" className="design-panel">
                   {where.frame.piece ? (
                     <PiecePane key={where.frame.id} design={design} projectId={projectId} section={where.section} frame={where.frame as FrameMeta & { piece: PieceNow }} things={things} change={change} onSelect={setSelected} />
+                  ) : pickedAt && pageLayers && pageMeta && picked ? (
+                    <LayerPane key={`${pageId}:${picked}`} page={pageLayers} pageName={pageMeta.name} picked={picked} onPick={pickLayer} edit={editLayers} swatch={swatch}
+                      device={layerDevice} onDevice={setLayerDevice} versionName={versionAt(layerDevice)}
+                      canType={pickedAt.layer.type === "text" || pickedAt.layer.type === "button"}
+                      onPickPicture={(key) => setLayerPicking({ kind: "yarn", title: `A picture for ${pickedAt.layer.name}`, then: (id) => editLayers([{ op: "set", path: `#${pickedAt.layer.id}`, [key]: `yarn:${id}` }]) })}
+                      onOpenPanel={() => setPanel({ open: true })} panelOpen={panel.open} />
                   ) : draft && full ? (
                     <Inspector key={where.frame.id} design={design} projectId={projectId} section={where.section} frame={full} draft={draft} setDraft={setDraft} dirty={dirty}
-                      onSave={save} onDiscard={() => { forget(where.frame.id); setPreview(null); }} change={change} onSelect={setSelected} onMoveTo={moveFrameTo} />
+                      onSave={save} onDiscard={() => { forget(where.frame.id); setPreview(null); }} change={change} onSelect={setSelected} onMoveTo={moveFrameTo}
+                      onShowLayers={panel.open ? null : () => setPanel({ open: true })} onRebuild={() => setRebuilding(true)} />
                   ) : <>
                     <h2 className="label" style={{ margin: 0 }}>{where.frame.name}</h2>
                     <p className="body-sm" style={{ margin: 0, color: "var(--ink-muted)" }}>Loading its code...</p>
@@ -1447,7 +1652,12 @@ export function DesignBoard({ projectId, initial, swatch, initialTab }: { projec
           </aside>
         )}
       </div>
-      <AskModelDialog about={askingFrame && where ? (where.frame.piece && aboutPiece(where.frame.piece, things, projectId)) || aboutDesign(projectId, design, where.frame) : null} onOpenChange={(o) => { if (!o) setAskingFrame(false); }} />
+      <AskModelDialog about={askingFrame && where ? (where.frame.piece && aboutPiece(where.frame.piece, things, projectId)) || aboutDesign(projectId, design, { ...where.frame, layered: !!pageId }, pickedAt?.path) : null} onOpenChange={(o) => { if (!o) setAskingFrame(false); }} />
+      <AskModelDialog about={rebuilding && where ? aboutRebuild(projectId, design, where.frame) : null} onOpenChange={(o) => { if (!o) setRebuilding(false); }} />
+      <PieceDialog adding={layerPicking && where ? { kind: layerPicking.kind, section: where.section } : null} title={layerPicking?.title}
+        description="It goes on the page as it is now: a change to it shows here too." only={layerPicking?.kind === "yarn" ? "image" : undefined}
+        things={things} thumbs={thumbs} swatch={swatch} projectId={projectId} onClose={() => setLayerPicking(null)}
+        onPick={async (_kind, id) => { const p = layerPicking; setLayerPicking(null); await p?.then(id); }} />
       <PieceDialog adding={adding} things={things} thumbs={thumbs} swatch={swatch} projectId={projectId} onClose={() => setAdding(null)}
         onPick={async (kind, id) => {
           if (!adding) return;
@@ -1467,8 +1677,8 @@ export function DesignBoard({ projectId, initial, swatch, initialTab }: { projec
           if (!s && r?.made.sections[0]) revealing.current = r.made.sections[0];
         }} />
       <FrameDialog asking={asking?.kind === "frame" ? asking : null} onClose={() => setAsking(null)}
-        onDone={async (s, name, width) => {
-          const r = await change([{ op: "setFrame", section: s.id, name, width, ...newFrameCode(name, width) }]);
+        onDone={async (s, name, width, layered) => {
+          const r = await change([layered ? { op: "addPage", section: s.id, name, width, layers: starterPage(name) } : { op: "setFrame", section: s.id, name, width, ...newFrameCode(name, width) }]);
           if (r?.made.frames[0]) { revealing.current = r.made.frames[0]; setSelected(r.made.frames[0]); }
         }} />
       <ConfirmDialog open={asking?.kind === "delete-section"} onOpenChange={(o) => !o && setAsking(null)} title={`Delete ${asking?.kind === "delete-section" ? asking.section.name : "the section"}?`}
@@ -1479,7 +1689,12 @@ export function DesignBoard({ projectId, initial, swatch, initialTab }: { projec
 }
 
 type Act = {
-  select: (id: string) => void; zoom: (id: string) => void; height: (id: string, rev: string, h: number, keep: boolean) => void;
+  /** A press on a frame: with the event, on a page of layers it picks a layer. */
+  select: (id: string, e?: React.MouseEvent) => void; zoom: (id: string, e?: React.MouseEvent) => void; height: (id: string, rev: string, h: number, keep: boolean) => void;
+  /** The pointer over a frame, or gone from it: what a press there would pick is outlined. */
+  hover: (id: string, e: React.PointerEvent | null) => void;
+  /** A frame's page drawn again: where its layers are may have moved. */
+  loaded: (id: string) => void;
   comment: (id: string, x: number, y: number) => void; picFailed: (id: string, url: string) => void;
   /** A press on the frame, which may become a drag. */
   down: (e: React.PointerEvent, id: string) => void;
@@ -1531,7 +1746,7 @@ function ModelsAway({ spots, seen, act }: { spots: { ids: string[]; mark: Mark; 
   })}</>;
 }
 
-const FrameView = memo(function FrameView({ f, x, y, h, rev, doc, pic, selected, mark, lead, act, pins, catching, lifted, piece, chips, labelAct }: {
+const FrameView = memo(function FrameView({ f, x, y, h, rev, doc, pic, selected, mark, lead, act, pins, catching, lifted, piece, chips, labelAct, overlay }: {
   f: Pick<FrameMeta, "id" | "name" | "width" | "height" | "by" | "piece">; x: number; y: number; h: number; rev: string; doc: string | null; pic: string | null;
   selected: boolean; mark?: Mark; lead: boolean; act: { current: Act };
   /** The comments pinned to it. */
@@ -1545,13 +1760,15 @@ const FrameView = memo(function FrameView({ f, x, y, h, rev, doc, pic, selected,
   /** Its statuses, by its name. */
   chips?: Chip[];
   labelAct: { current: LabelAct };
+  /** Over the page: its layers' outlines, and words being typed in place. */
+  overlay?: ReactNode;
 }) {
   const ref = useRef<HTMLIFrameElement>(null);
   const measure = async () => { if (!f.height && ref.current) { const m = await frameHeight(ref.current); if (m) act.current.height(f.id, rev, m, true); } };
   // A frame can finish loading before its onLoad is listened for: measured now if its page is already in.
   useEffect(() => {
     const d = ref.current?.contentDocument;
-    if (d?.URL === "about:srcdoc" && d.readyState === "complete") void measure();
+    if (d?.URL === "about:srcdoc" && d.readyState === "complete") { void measure(); act.current.loaded(f.id); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [doc]);
   return (
@@ -1560,12 +1777,14 @@ const FrameView = memo(function FrameView({ f, x, y, h, rev, doc, pic, selected,
       <div className="design-frame-box" data-frame-box={f.id} data-piece={f.piece?.kind} data-drawn={piece?.draw === "page" || doc ? "live" : piece || pic ? "picture" : "outline"} style={{ width: f.width, height: h }}>
         {/* Drawn and nothing more: no scripts run in it, and nothing in it can be focused or clicked. */}
         {piece ? <PieceDrawn piece={piece} name={f.name} width={f.width} />
-          : doc ? <iframe ref={ref} title={f.name} inert sandbox="allow-same-origin" srcDoc={doc} style={{ width: f.width, height: h }} onLoad={() => void measure()} />
+          : doc ? <iframe ref={ref} title={f.name} inert sandbox="allow-same-origin" srcDoc={doc} style={{ width: f.width, height: h }} onLoad={() => { void measure(); act.current.loaded(f.id); }} />
           : pic ? <img className="design-pic" src={pic} alt="" decoding="async" draggable={false}
             onLoad={(e) => { const i = e.currentTarget; if (!f.height && i.naturalWidth) act.current.height(f.id, rev, Math.round(i.naturalHeight * f.width / i.naturalWidth), false); }}
             onError={() => act.current.picFailed(f.id, pic)} /> : null}
         {/* data-pan-ok: with a frame focused, Space still drags the board about. */}
-        <button type="button" className="design-frame-hit" data-pan-ok aria-label={`${f.name}, ${frameSize(f)}`} aria-pressed={selected} onPointerDown={(e) => act.current.down(e, f.id)} onClick={() => act.current.select(f.id)} onDoubleClick={() => act.current.zoom(f.id)} />
+        <button type="button" className="design-frame-hit" data-pan-ok aria-label={`${f.name}, ${frameSize(f)}`} aria-pressed={selected} onPointerDown={(e) => act.current.down(e, f.id)} onClick={(e) => act.current.select(f.id, e)} onDoubleClick={(e) => act.current.zoom(f.id, e)}
+          onPointerMove={(e) => act.current.hover(f.id, e)} onPointerLeave={() => act.current.hover(f.id, null)} />
+        {overlay}
         <ModelMark mark={mark} lead={lead} scroll={false} />
         {pins}
         {catching && <PinCatch label={`Place a comment on ${f.name}`} onSpot={(px, py) => act.current.comment(f.id, px, py)} />}
@@ -1718,8 +1937,10 @@ function PieceWords({ pattern }: { pattern: Pattern }) {
 }
 
 /** Pick one of the project's patterns, Yarn pictures or parts to put on the sheet, by its picture and name. */
-function PieceDialog({ adding, things, thumbs, swatch, projectId, onClose, onPick }: {
+function PieceDialog({ adding, things, thumbs, swatch, projectId, onClose, onPick, title, description, only }: {
   adding: { kind: PieceKind; section: SectionMeta } | null; things: Things | null; thumbs: ThumbContext | null; swatch: Swatch; projectId: string;
+  /** For a layer: what it is picked for, and pictures only for a picture. */
+  title?: string; description?: string; only?: "image";
   onClose: () => void; onPick: (kind: PieceKind, id: string) => Promise<void>;
 }) {
   const [q, setQ] = useState("");
@@ -1729,14 +1950,14 @@ function PieceDialog({ adding, things, thumbs, swatch, projectId, onClose, onPic
   const all: { id: string; name: string; aside: string; pic: ReactNode }[] = !things ? [] : kind === "pattern"
     ? things.patterns.map((p) => ({ id: p.id, name: p.name, aside: `${p.size.w} x ${p.size.h}`, pic: <span className="piece-pick-fit" style={{ aspectRatio: `${p.size.w} / ${p.size.h}` }}><PatternThumb pattern={p} ctx={thumbs} /></span> }))
     : kind === "yarn"
-      ? things.yarn.filter(placeable).map((y) => ({ id: y.id, name: y.name, aside: y.kind === "video" ? "Video" : y.width && y.height ? `${y.width} x ${y.height}` : "Picture", pic: y.meta.thumb || y.kind === "image" ? <img src={y.meta.thumb ? yarnThumbUrl(y) : yarnFileUrl(y)} alt="" loading="lazy" /> : null }))
+      ? things.yarn.filter((y) => placeable(y) && (!only || y.kind === only)).map((y) => ({ id: y.id, name: y.name, aside: y.kind === "video" ? "Video" : y.width && y.height ? `${y.width} x ${y.height}` : "Picture", pic: y.meta.thumb || y.kind === "image" ? <img src={y.meta.thumb ? yarnThumbUrl(y) : yarnFileUrl(y)} alt="" loading="lazy" /> : null }))
       : things.parts.map((p) => ({ id: p.id, name: p.name, aside: p.builtin ? "Starter" : `${p.slots.length} ${p.slots.length === 1 ? "slot" : "slots"}`, pic: <PartThumb part={p} swatch={swatch} projectId={projectId} width={200} /> }));
   const found = words ? all.filter((x) => x.name.toLowerCase().includes(words)) : all;
   const shown = found.slice(0, 48);
   const pick = async (id: string) => { setBusy(id); try { await onPick(kind, id); } finally { setBusy(null); } };
   return (
-    <Dialog open={!!adding} onOpenChange={(o) => { if (!o) { onClose(); setQ(""); } }} size="lg" title={`${PIECE_ADD[kind].title} to ${adding?.section.name ?? "the section"}`}
-      description="It goes on the sheet as it is now, not as a copy: a change to it shows on the sheet too."
+    <Dialog open={!!adding} onOpenChange={(o) => { if (!o) { onClose(); setQ(""); } }} size="lg" title={title ?? `${PIECE_ADD[kind].title} to ${adding?.section.name ?? "the section"}`}
+      description={description ?? "It goes on the sheet as it is now, not as a copy: a change to it shows on the sheet too."}
       actions={<Button variant="ghost" onClick={onClose}>Cancel</Button>}>
       <div style={{ display: "grid", gap: "var(--space-3)" }}>
         <Input type="search" aria-label="Find by name" placeholder="Find by name" value={q} onChange={(e) => setQ(e.target.value)} />
@@ -1759,18 +1980,21 @@ function PieceDialog({ adding, things, thumbs, swatch, projectId, onClose, onPic
   );
 }
 
-function Inspector({ design, projectId, section, frame, draft, setDraft, dirty, onSave, onDiscard, change, onSelect, onMoveTo }: {
+function Inspector({ design, projectId, section, frame, draft, setDraft, dirty, onSave, onDiscard, change, onSelect, onMoveTo, onShowLayers, onRebuild }: {
   design: DesignMeta; projectId: string; section: SectionMeta; frame: DesignFrame; draft: Draft; setDraft: (d: Draft) => void; dirty: boolean;
   onSave: () => void; onDiscard: () => void; change: (ops: DesignOp[], said?: string) => Promise<{ made: { frames: string[] } } | null>; onSelect: (id: string | null) => void;
   /** Moves it to a section, on this tab or another. */
   onMoveTo: (frameId: string, sectionId: string) => Promise<void>;
+  /** Opens the Layers panel, while it is shut. */
+  onShowLayers: (() => void) | null;
+  /** Asks a model to build a code frame again as a page of layers. */
+  onRebuild: () => void;
 }) {
   const many = design.tabs.length > 1;
   // A page made of layers, or a version showing one: knitted writes its code.
   const paged = !!frame.layers;
   const source = frame.of ? design.sections.flatMap((s) => s.frames).find((f) => f.id === frame.of) : undefined;
   const written = paged || !!frame.of;
-  const outline = useMemo(() => (frame.layers ? outlineLayers(frame.layers, { max: 200 }) : ""), [frame.layers]);
   const hasPhone = design.sections.some((s) => s.frames.some((f) => f.of === frame.id && f.width === DESIGN_DEVICES.mobile.width));
   const lint = useMemo(() => (written ? [] : lintDesignCode(draft.html, draft.css)), [written, draft.html, draft.css]);
   const errors = lint.filter((l) => l.level === "error");
@@ -1800,9 +2024,9 @@ function Inspector({ design, projectId, section, frame, draft, setDraft, dirty, 
       <Field label="Note" htmlFor="frame-note" hint="What it is for, or what to do next. Your model reads it."><Textarea id="frame-note" rows={2} value={draft.note} onChange={(e) => set({ note: e.target.value })} /></Field>
       {paged ? (
         <div className="field">
-          <span className="field-label" id="frame-layers-label">Its layers</span>
-          <pre className="design-outline code" aria-labelledby="frame-layers-label" tabIndex={0}>{outline}</pre>
-          <span className="field-hint">Ask your model to change it by name, like &ldquo;make Hero&apos;s headline shorter&rdquo;. To write its code yourself, turn it into code.</span>
+          <span className="field-label">Its layers</span>
+          <span className="field-hint">Click into the page to pick a layer, double-click to go a level deeper, and change it here in your brand&apos;s terms. Or ask your model to change it by name, like &ldquo;make Hero&apos;s headline shorter&rdquo;. To write its code yourself, turn it into code.</span>
+          {onShowLayers && <div><Button size="sm" onClick={onShowLayers}><Layers size={14} aria-hidden /> Show its layers</Button></div>}
         </div>
       ) : source ? (
         <div style={{ display: "flex", gap: "var(--space-2)", flexWrap: "wrap" }}>
@@ -1821,7 +2045,7 @@ function Inspector({ design, projectId, section, frame, draft, setDraft, dirty, 
         <Button variant="ghost" disabled={!dirty} onClick={onDiscard}>Discard</Button>
       </div>
       <div style={{ display: "grid", gap: "var(--space-2)", borderTop: "1px solid var(--line)", paddingTop: "var(--space-4)" }}>
-        <AskModelButton size="sm" about={aboutDesign(projectId, design, frame)} />
+        <AskModelButton size="sm" about={aboutDesign(projectId, design, { ...frame, layered: written })} />
         <div style={{ display: "flex", gap: "var(--space-2)", flexWrap: "wrap" }}>
           <Button size="sm" onClick={async () => { const r = await change([{ op: "duplicateFrame", frameId: frame.id }], `Copied ${frame.name}`); if (r?.made.frames[0]) onSelect(r.made.frames[0]); }}><Copy size={14} aria-hidden /> Make a copy</Button>
           {!frame.of && frame.width > DESIGN_DEVICES.mobile.width && !hasPhone && (
@@ -1834,6 +2058,11 @@ function Inspector({ design, projectId, section, frame, draft, setDraft, dirty, 
             <Button size="sm" variant="ghost" tip={paged ? "Its code, to write by hand: it stops being made of layers" : `Code of its own, to change by hand: it stops following ${source?.name ?? "its page"}`}
               onClick={() => void change([{ op: "setFrame", frameId: frame.id, asCode: true }], paged ? `${frame.name} is code now` : `${frame.name} has code of its own now`)}>
               <FileCode size={14} aria-hidden /> {paged ? "Turn into code" : "Give it code of its own"}
+            </Button>
+          )}
+          {!written && (
+            <Button size="sm" variant="ghost" tip="Asks your model to build it again beside it, as a page made of layers. Nothing changes by itself." onClick={onRebuild}>
+              <Layers size={14} aria-hidden /> Rebuild with layers
             </Button>
           )}
           <a className="btn btn-sm" href={api.designs.pictureUrl(design.id, { frame: frame.id, scale: 2 })}><Download size={14} aria-hidden /> Picture</a>
@@ -1870,16 +2099,17 @@ function SectionDialog({ asking, onClose, onDone }: { asking: { section?: Sectio
   );
 }
 
-function FrameDialog({ asking, onClose, onDone }: { asking: { section: SectionMeta } | null; onClose: () => void; onDone: (s: SectionMeta, name: string, width: number) => Promise<void> }) {
+function FrameDialog({ asking, onClose, onDone }: { asking: { section: SectionMeta; layers?: boolean } | null; onClose: () => void; onDone: (s: SectionMeta, name: string, width: number, layered: boolean) => Promise<void> }) {
   const [name, setName] = useState("");
   const [device, setDevice] = useState<DesignDevice>("desktop");
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     if (asking) { setName(""); setDevice("desktop"); }
   }, [asking]);
-  const done = async () => { if (!asking || !name.trim()) return; await onDone(asking.section, name.trim(), DESIGN_DEVICES[device].width); onClose(); };
+  const done = async () => { if (!asking || !name.trim()) return; await onDone(asking.section, name.trim(), DESIGN_DEVICES[device].width, !!asking.layers); onClose(); };
   return (
-    <Dialog open={!!asking} onOpenChange={(o) => !o && onClose()} title={`Add a frame to ${asking?.section.name ?? "the section"}`} description="A screen, or a piece of one. It starts with a heading in your brand, to write over or ask your model to design."
+    <Dialog open={!!asking} onOpenChange={(o) => !o && onClose()} title={asking?.layers ? `Add a page made of layers to ${asking.section.name}` : `Add a frame to ${asking?.section.name ?? "the section"}`}
+      description={asking?.layers ? "It starts with a headline and a sentence in your brand's styles. Click into it to change them, add to it from Add, or ask your model to design it. A page wider than a phone gets its phone version too." : "A screen, or a piece of one. It starts with a heading in your brand, to write over or ask your model to design."}
       actions={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" disabled={!name.trim()} onClick={done}>Add it</Button></>}>
       <form onSubmit={(e) => { e.preventDefault(); void done(); }} style={{ display: "grid", gap: "var(--space-4)" }}>
         <Field label="Name" htmlFor="frame-new-name"><Input id="frame-new-name" autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Pricing" /></Field>

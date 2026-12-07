@@ -88,13 +88,25 @@ export function aboutDrawing(projectId: string, folder?: string): About {
 }
 
 /** A design sheet, or one frame on it; with no sheet, a new one to start. */
-export function aboutDesign(projectId: string, design?: { id: string; name: string }, frame?: { id: string; name: string }): About {
+export function aboutDesign(projectId: string, design?: { id: string; name: string }, frame?: { id: string; name: string; layered?: boolean }, layer?: string): About {
   const start = "Read get_guide designing first. Look at the brand with get_brand_guidelines and the business with get_brief, and write in its own words, not placeholders.";
   if (!design) return {
     projectId, name: "A design", what: "a design", make: "design",
     context: `The person wants a site designed for this project, on a design sheet. ${start} Start a sheet with create_design from the brand, design each screen with set_design_frame, look at what comes back, and fix what is off. Make a phone version of every page. Say what you designed, and in which sections.`,
     ideas: ["Our whole site: home, about, pricing and contact, on a computer and a phone", "A landing page for our newest product", "A home page and a menu page for our cafe"],
     back: "Your model starts a design sheet in your brand and designs each screen on it, with a phone version of each page.",
+  };
+  if (frame && layer) return {
+    projectId, name: `${layer.split("/").pop()} in ${frame.name}`, what: "this layer",
+    context: `This is about the layer "${layer}" of the page "${frame.name}" (${frame.id}) on the design sheet "${design.name}" (${design.id}). ${start} Read the page's layers with get_design, change this layer (or what is round it) with edit_frame by its path, and look at it with view_design. Say what you changed.`,
+    ideas: ["Write it in our own words, from the brief", "Make it stand out more", "Different on a phone", "More room round it"],
+    facts: [`On ${frame.name}`, `In ${design.name}`], back: "Your model changes this layer on the page, looks at it as it goes, and says what it changed.",
+  };
+  if (frame?.layered) return {
+    projectId, name: `${frame.name} in ${design.name}`, what: "this page",
+    context: `This is about the page "${frame.name}" (${frame.id}), made of layers, on the design sheet "${design.name}" (${design.id}). ${start} Read its layers with get_design, change them with edit_frame by path, and look at it with view_design. Say what you changed.`,
+    ideas: ["Write it in our own words, from the brief", "Use our photos from Yarn", "Add a section of what we offer", "More room between things"],
+    facts: [`On ${design.name}`], back: "Your model changes this page on the sheet, layer by layer, looks at it as it goes, and says what it changed.",
   };
   if (frame) return {
     projectId, name: `${frame.name} in ${design.name}`, what: "this frame",
@@ -107,6 +119,16 @@ export function aboutDesign(projectId: string, design?: { id: string; name: stri
     context: `This is about the design sheet "${design.name}" (${design.id}). ${start} Look at it with get_design and view_design. Design with set_design_frame, arrange it with arrange_design, and look at what comes back. Say what you designed, and in which sections.`,
     ideas: ["Write the home page in our own words, from the brief", "Add a pricing page, on a computer and a phone", "Add an about page", "A components section: cards, a testimonial, a form"],
     back: "Your model designs on this sheet, in your brand, and says what it designed and where.",
+  };
+}
+
+/** A frame of code, built again as a page made of layers, beside it: nothing is converted by itself. */
+export function aboutRebuild(projectId: string, design: { id: string; name: string }, frame: { id: string; name: string }): About {
+  return {
+    projectId, name: `${frame.name} in ${design.name}`, what: "this frame",
+    context: `Build the frame "${frame.name}" (${frame.id}) on the design sheet "${design.name}" (${design.id}) again, as a page made of layers. Read get_guide designing first. Read its code with get_design and look at it with view_design. Then build the same page with add_page, in the same section, named "${frame.name} (layers)": the same words, pictures and order, in the brand's styles. Look at it with view_design, and fix what is off with edit_frame. Leave the frame of code as it is: the person deletes it once the new page is right. Say what you built.`,
+    ideas: ["Build it again with layers, as it is", "Build it again with layers, and tidy its spacing"],
+    facts: [`On ${design.name}`], back: "Your model builds this page again with layers, beside it, and leaves this frame for you to delete.",
   };
 }
 

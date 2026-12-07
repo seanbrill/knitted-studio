@@ -6,7 +6,7 @@ import test from "node:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { addComment, changeDesign, createDesign, deleteComment, deleteKnit, editComment, getComment, insertKnit, listComments, openCommentCounts, openStore, replyComment, resolveComment } from "../src/node.ts";
+import { addComment, changeDesign, createDesign, deleteComment, getDesign, deleteKnit, editComment, getComment, insertKnit, listComments, openCommentCounts, openStore, replyComment, resolveComment } from "../src/node.ts";
 
 const store = openStore(join(mkdtempSync(join(tmpdir(), "knitted-comments-")), "k.db"));
 const p = store.createProject({ name: "Northwind" });
@@ -55,6 +55,27 @@ test("on a design sheet a pin is on a frame, and the thread says which", () => {
   assert.throws(() => addComment(store, { designId: d.id, x: 0.1, y: 0.1, text: "x" }), /give its frameId/);
   assert.equal(addComment(store, { designId: d.id, text: "The whole sheet needs more air" }).frameId, null);
   assert.equal(listComments(store, { designId: d.id, frameId }).length, 1);
+});
+
+test("on a page made of layers a pin knows the layer under it: by id, so its path follows a rename, and is gone with it", () => {
+  const d = createDesign(store, p.id, { name: "Layered", start: "blank" });
+  const made = changeDesign(store, d.id, [{ op: "addPage", section: d.sections[0].id, name: "Home", layers: [{ stack: "column", name: "Hero", children: [{ text: "Hello", style: "h1" }, { text: "Small words", style: "lead" }] }] }]);
+  const [home, phone] = made.made.frames;
+  const page = getDesign(store, d.id).sections[0].frames.find((f) => f.id === home).layers;
+  const lead = page.children[0].children[1].id;
+  const c = addComment(store, { designId: d.id, frameId: home, x: 0.3, y: 0.2, layer: lead, text: "Shorter, please" });
+  assert.deepEqual([c.layerId, c.layer], [lead, "Hero/Lead"]);
+  // On the phone version, the page's layers.
+  assert.equal(addComment(store, { designId: d.id, frameId: phone, x: 0.5, y: 0.1, layer: lead, text: "Bigger here" }).layer, "Hero/Lead");
+  assert.throws(() => addComment(store, { designId: d.id, frameId: home, x: 0.1, y: 0.1, layer: "L999", text: "x" }), /Home has no layer L999/);
+  const code = changeDesign(store, d.id, [{ op: "setFrame", section: d.sections[0].id, name: "About", width: 1440, html: "<h1>About</h1>", css: "" }]).made.frames[0];
+  assert.throws(() => addComment(store, { designId: d.id, frameId: code, x: 0.1, y: 0.1, layer: lead, text: "x" }), /About is not a page made of layers/);
+  assert.throws(() => addComment(store, { designId: d.id, layer: lead, text: "x" }), /A layer is on a frame/);
+  // Renamed, the thread says its new path; removed, the comment stays on the frame, on no layer.
+  changeDesign(store, d.id, [{ op: "editFrame", frameId: home, ops: [{ op: "rename", path: "Hero/Lead", name: "Intro" }] }]);
+  assert.equal(getComment(store, c.id).layer, "Hero/Intro");
+  changeDesign(store, d.id, [{ op: "editFrame", frameId: home, ops: [{ op: "remove", path: "Hero/Intro" }] }]);
+  assert.deepEqual([getComment(store, c.id).layerId, getComment(store, c.id).layer, getComment(store, c.id).frameName], [lead, null, "Home"]);
 });
 
 test("replies follow the comment, and either of them resolves it or opens it again", () => {

@@ -16,7 +16,7 @@ import { currentChoice } from "@/lib/model-choice";
 const { Check, MessageSquare, RotateCcw, Sparkles, Trash2 } = icons;
 
 /** Where a new comment goes. No x and y: on the whole thing (or, in a video, on a moment). */
-export interface Draft { x?: number; y?: number; timeMs?: number; frameId?: string; frameName?: string }
+export interface Draft { x?: number; y?: number; timeMs?: number; frameId?: string; frameName?: string; layer?: string; layerName?: string }
 
 /** What the comments are on, as the model is told it. */
 export type CommentsOn =
@@ -25,8 +25,9 @@ export type CommentsOn =
 
 export const clock = (ms: number) => `${Math.floor(ms / 60000)}:${((ms % 60000) / 1000).toFixed(1).padStart(4, "0")}`;
 const who = (a: string) => (a === "human" ? "You" : "Your model");
-const placed = (t: { x?: number | null; timeMs?: number | null; frameName?: string | null }, whole: string) => {
-  const parts = [t.frameName, t.timeMs != null ? `at ${clock(t.timeMs)}` : null].filter(Boolean);
+const placed = (t: { x?: number | null; timeMs?: number | null; frameName?: string | null; layerName?: string | null; layer?: string | null }, whole: string) => {
+  const on = t.layerName ?? (t.layer && t.layer.includes("/") ? t.layer.split("/").pop() : t.layer);
+  const parts = [t.frameName, on ? `on ${on}` : null, t.timeMs != null ? `at ${clock(t.timeMs)}` : null].filter(Boolean);
   return parts.length ? parts.join(", ") : t.x != null ? "pinned" : `on the whole ${whole}`;
 };
 
@@ -137,7 +138,7 @@ export function CommentThreads({ on, threads, c, refresh, wholeWords, hint, onGo
     if (!c.draft || busy.current) return;
     busy.current = true;
     try {
-      const { frameName: _, ...spot } = c.draft;
+      const { frameName: _, layerName: __, ...spot } = c.draft;
       const t = await api.comments.add({ ...(on.kind === "knit" ? { knitId: on.knitId } : { designId: on.designId }), ...spot, text: said });
       setText(""); c.setDraft(null); c.setPicking(false); c.setActive(t.id);
       await refresh();

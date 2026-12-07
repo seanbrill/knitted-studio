@@ -1,5 +1,5 @@
-// A page made of layers, as a person sees it on a design sheet: its outline in the pane instead of
-// its code, its phone version that follows it and goes back to it, Turn into code and Undo, and
+// A page made of layers, as a person sees it on a design sheet: its layers in the Layers panel instead
+// of its code, its phone version that follows it and goes back to it, Turn into code and Undo, and
 // Add phone version on a frame of code.
 
 import assert from "node:assert/strict";
@@ -40,7 +40,11 @@ test("a page made of layers shows its outline, not its code, and its phone versi
   await page.getByRole("button", { name: "Home, Desktop 1440" }).click();
   const home = pane("Home");
   await home.getByText(/A page made of layers/).waitFor();
-  assert.match(await home.getByLabel("Its layers").innerText(), /Hero[\s\S]*Words[\s\S]*Coffee roasted on Tuesday/);
+  await home.getByRole("button", { name: "Show its layers" }).click();
+  const tree = page.getByRole("complementary", { name: "Layers" }).getByRole("tree", { name: "The layers of Home" });
+  await tree.getByRole("treeitem", { name: /^Headline/ }).waitFor();
+  assert.match(await tree.innerText(), /Hero[\s\S]*Words[\s\S]*Headline[\s\S]*Order now[\s\S]*Logo/);
+  await page.getByRole("button", { name: "Close the Layers panel" }).click();
   assert.equal(await home.getByLabel("HTML").count(), 0, "no code to type in");
   assert.equal(await home.getByRole("button", { name: "Add phone version" }).count(), 0, "it has one already");
   await frame("Home").getByRole("heading", { name: "Coffee roasted on Tuesday" }).waitFor();
@@ -66,7 +70,7 @@ test("Turn into code gives the page code to write by hand, its phone version sti
 
   await page.locator(".toast").filter({ hasText: "Home is code now" }).getByRole("button", { name: "Undo" }).click();
   await serverHas(studio, `/api/designs/${designId}`, (x) => frames(x).find((f) => f.name === "Home").layers);
-  await home.getByLabel("Its layers").waitFor();
+  await home.getByRole("button", { name: "Show its layers" }).waitFor();
   await home.getByRole("button", { name: "Close" }).click();
 });
 

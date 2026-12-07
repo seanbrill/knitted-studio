@@ -2066,7 +2066,7 @@
   },
   {
     "name": "list_comments",
-    "summary": "The person's comments: notes pinned to a spot on a knit (and a moment, in a video) or on a frame of a design sheet, saying what to change there. Each says where it is and what is under it can be seen with view_comment. Open ones only, unless open is false. Look at one with view_comment before you change anything, and answer it with reply_comment when it is done.",
+    "summary": "The person's comments: notes pinned to a spot on a knit (and a moment, in a video) or on a frame of a design sheet, saying what to change there. Each says where it is and what is under it can be seen with view_comment. On a page made of layers, layer is the path of the layer it is pinned to, to change with edit_frame. Open ones only, unless open is false. Look at one with view_comment before you change anything, and answer it with reply_comment when it is done.",
     "params": [
       {
         "name": "projectId",

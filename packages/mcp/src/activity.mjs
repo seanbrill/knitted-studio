@@ -150,7 +150,9 @@ export function describeCall(name, a, store) {
   const folders = (name === "move_to_folder" && path) || (name === "rename" && a.folder && path) ? [path] : undefined;
   const folder = name === "move_to_folder" && path !== undefined ? path : name === "rename" && a.folder && path ? parentOf(path) : undefined;
   const thingIds = name === "move_to_folder" ? Object.keys(IDS_OF).flatMap((k) => (Array.isArray(a[k]) ? a[k] : [])) : [];
-  const where = Object.fromEntries(Object.entries({ projectId, patternId: p?.id, stitchIds: stitchIds.length ? stitchIds : undefined, yarnId: yarn?.id, partId: a.partId, designId: design?.id, frameIds: frameIds.length ? frameIds : undefined, jobId: a.jobId, section, folders, folder, thingIds: thingIds.length ? thingIds : undefined }).filter(([, v]) => v !== undefined));
+  // Changing a page of layers, the layers it names by path: the board outlines them in the model's colour.
+  const layers = name === "edit_frame" && Array.isArray(a.ops) ? [...new Set(a.ops.flatMap((o) => [o?.path, ...(Array.isArray(o?.paths) ? o.paths : []), o?.in]).filter((x) => typeof x === "string" && x.trim() && !x.startsWith("#")).map((x) => x.trim().replace(/^\/+|\/+$/g, "")))] : [];
+  const where = Object.fromEntries(Object.entries({ projectId, patternId: p?.id, stitchIds: stitchIds.length ? stitchIds : undefined, yarnId: yarn?.id, partId: a.partId, designId: design?.id, frameIds: frameIds.length ? frameIds : undefined, layers: layers.length && frameIds.length === 1 ? layers : undefined, jobId: a.jobId, section, folders, folder, thingIds: thingIds.length ? thingIds : undefined }).filter(([, v]) => v !== undefined));
   return { summary, where };
 }
 

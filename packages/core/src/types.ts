@@ -303,6 +303,8 @@ export interface CommentThread {
   knitId: string | null; designId: string | null; frameId: string | null;
   /** What it is on, by name: the knit's label or the sheet's name; and the frame's name, on a sheet. */
   on: string; frameName: string | null;
+  /** On a page made of layers: the layer it was pinned to, by id, and its path now (null once it is gone). */
+  layerId: string | null; layer: string | null;
   /** Where: fractions of the picture or the frame across and down. Null for a comment on the whole thing. */
   x: number | null; y: number | null;
   /** The moment in a video, in milliseconds. */
@@ -337,6 +339,8 @@ export interface AgentWhere {
   designId?: string;
   /** The frames of that design it works on, by id. */
   frameIds?: string[];
+  /** On a page made of layers (one frame), the layers it changes, by path. */
+  layers?: string[];
   jobId?: string; section?: FolderSection;
   /** The folders of that section it works on: one it files things into, or one it renames, as it is called now. */
   folders?: string[];

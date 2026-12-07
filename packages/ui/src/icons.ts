@@ -24,6 +24,8 @@ export { Star, Hand } from "lucide-react";
 export { Volume2, VolumeX } from "lucide-react";
 // Design sheets: sections moved up and down the board.
 export { ArrowUp, ArrowDown } from "lucide-react";
+// A page's layers: a column, a row, a button, a field, a divider, a space and a piece, and pinning the Layers panel.
+export { Rows3, Columns3, RectangleHorizontal, TextCursorInput, Minus, MoveVertical, Puzzle, PanelLeft, PanelRight } from "lucide-react";
 // Stopping what a model is writing.
 export { Square } from "lucide-react";
 // Design sheets' labels: placing one, and the icons a label style can have.

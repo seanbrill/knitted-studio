@@ -873,3 +873,55 @@ export function checkLayers(root: Layer, swatch: Swatch): LayerCheck[] {
 /** The size a page's layers take, as JSON: kept under a limit, like a frame's code. */
 export const layersSize = (root: Layer) => JSON.stringify(root).length;
 export const LAYERS_LIMIT = 200_000;
+
+// ── for a person's hands: a layer by id, where Add puts one, and where a drag drops one ──
+export interface LayerAt extends FoundLayer {
+  /** From the page down to it, the page first. */
+  chain: Layer[];
+}
+/** A layer by its id, with its parent, its place there, its path and the layers it is in. */
+export function layerById(root: Layer, id: string): LayerAt | null {
+  let hit: LayerAt | null = null;
+  const visit = (l: Layer, parent: LayerParent | null, index: number, path: string, chain: Layer[]) => {
+    if (hit) return;
+    const here = [...chain, l];
+    if (l.id === id) { hit = { layer: l, parent, index, path, chain: here }; return; }
+    if (hasChildren(l)) l.children.forEach((c, i) => visit(c, l, i, path ? `${path}/${c.name}` : c.name, here));
+  };
+  visit(root, null, 0, "", []);
+  return hit;
+}
+/** What may change on a tablet or a phone alone. */
+export const LAYER_DEVICE_PROPS: ReadonlySet<string> = DEVICE_PROPS;
+/** A layer's settings as they are on a device: its own, then a tablet's changes, then a phone's. */
+export function propsOn(l: Layer, device: LayerDevice | null): Record<string, unknown> {
+  return { ...l, ...(device ? l.at?.tablet : {}), ...(device === "mobile" ? l.at?.mobile : {}) } as Record<string, unknown>;
+}
+/**
+ * Where Add puts a new layer: inside the one picked when it holds layers, at its end; after it
+ * when it does not; at the end of the page with none picked. `in` is a "#id" for an add op.
+ */
+export function addPlace(root: Layer, picked: string | null): { in: string; at?: number; parent: string; after?: string } {
+  const f = picked ? layerById(root, picked) : null;
+  if (!f || !f.parent) return { in: `#${root.id}`, parent: root.id };
+  if (hasChildren(f.layer)) return { in: `#${f.layer.id}`, parent: f.layer.id };
+  return { in: `#${f.parent.id}`, at: f.index + 1, parent: f.parent.id, after: f.layer.name };
+}
+/**
+ * The move op for a layer dropped before, after or inside another, or null when it cannot go
+ * there (into itself, beside the page, inside what holds no layers) or would not move.
+ */
+export function moveOp(root: Layer, id: string, target: string, where: "before" | "after" | "inside"): LayerOp | null {
+  const a = layerById(root, id), t = layerById(root, target);
+  if (!a || !t || !a.parent || a.layer === t.layer || t.chain.includes(a.layer)) return null;
+  if (where === "inside") {
+    if (!hasChildren(t.layer)) return null;
+    if (a.parent === t.layer && a.index === t.layer.children.length - 1) return null;
+    return { op: "move", path: `#${id}`, in: `#${target}`, at: t.layer.children.length - (a.parent === t.layer ? 1 : 0) };
+  }
+  if (!t.parent) return null;
+  let at = t.index + (where === "after" ? 1 : 0);
+  if (a.parent === t.parent && a.index < at) at--;
+  if (a.parent === t.parent && at === a.index) return null;
+  return { op: "move", path: `#${id}`, in: `#${t.parent.id}`, at };
+}

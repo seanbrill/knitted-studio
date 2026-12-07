@@ -80,9 +80,19 @@ Your model can build a page out of layers instead of writing its code: rows and 
 
 - A page made of layers fits any width by itself. On a tablet a grid has two columns. On a phone a row becomes a column (a row of small things, such as links, wraps instead), a grid has one column, type and spacing get smaller, and buttons are at least 44 pixels tall.
 - When your model adds a page, its phone version comes beside it, 390 wide, named like *Home, mobile*. It shows the same page, so a change to the page shows there too. Select it to see whose version it is, and **Go to** that page.
-- Select a page to see **Its layers**, an outline of them by name. Ask your model to change one by its name, like "make Hero's headline shorter". You can still change the page's name, width, height and note yourself.
 - **Add phone version** is on any frame wider than a phone that has none yet, a page or a frame of code. It puts a frame at 390 beside it that follows it.
 - **Turn into code** gives you a page's HTML and CSS to change by hand. It stops being made of layers, and is a frame of code from then on. On a version, **Give it code of its own** stops it following its page. **Undo** takes either back.
+
+### Changing a page by hand
+
+- **Pick a layer.** Click a page made of layers to pick the top layer under the cursor, such as *Hero*. Double-click to go a level deeper, to *Hero/Words* and then *Headline*. Ctrl-click (Cmd-click on a Mac) picks the deepest layer there straight away, and Esc goes back up a level. The layer picked is outlined with its name, and the same layer is outlined on the page's versions.
+- **Type in place.** Double-click a picked text or button to write its words where they are. Enter or clicking away keeps them; Esc leaves them as they were.
+- **Change it in the pane.** The pane shows the layer picked in your brand's terms: its text style, colours from your Swatch, gaps and padding as steps of your spacing, how it lines up, its width and the rest. Each change shows at once, and **Undo** takes it back. Under them, the checks say what to look at, such as words that are hard to read on their fill.
+- **Only on a phone or a tablet**, at the bottom of the pane, changes the layer on one size alone. Choose **Phone** or **Tablet**, then change how it lines up, its style, whether it shows, or more. What is changed there is marked, and the arrow beside it puts it back to the page's. A phone has a tablet's changes too, unless it says otherwise.
+- **The Layers panel.** **Layers** on the board's bar, or Alt+L, shows the page as a tree, on the left of the board. Click a layer to pick it, and drag one to move it above, below or into another. The arrow keys move through the tree, Enter goes in and Esc goes out, F2 renames, Delete deletes and Ctrl+D (Cmd+D) duplicates. Each layer's **⋯** menu also has **Wrap in a stack** and **Copy path**, its name from the page down, to give your model. **Pin on the right**, at the top of the panel, moves it to the other side, and it stays there.
+- **Add**, on the board's bar, adds a layer to the page picked: a stack, a grid, text, a picture from Yarn, a button, a field, an icon, a divider, space, or a pattern or part from this project. It goes into the stack picked, or after the layer picked, and is picked once it is there.
+- **Ask your model** with a layer picked starts a chat about that layer, by its path. While your model changes a page, the layers it changes are outlined in its colour on the board and marked in the Layers panel.
+- **Rebuild with layers**, on a frame of code, asks your model to build the same page again beside it, as a page made of layers, named like *Home (layers)*. Nothing is changed by itself: delete the frame of code once the new page is right.
 
 ## Patterns, Yarn and parts on the sheet
 
@@ -126,6 +136,7 @@ The pane beside the board has two tabs, as a knit's does: **Frame**, for the fra
 - The pins stay on the board when the pane is closed, the same size at any zoom. Press one to pick its frame and open its comment. Pressing a comment in the pane brings its frame into view.
 - To see the design without them, press the eye beside **Comments** on the board's bar, or Shift+C. The pins are hidden on every sheet until you show them again, but the comments stay in the pane, and the one you are writing or have open there still shows on the board.
 - **Ask your model** under a frame starts a chat about that frame, so your model changes that one.
+- On a page made of layers, a comment knows the layer under its pin and says so, like *on Lead*. Pressing its pin picks that layer, and your model reads its path.
 
 A comment can be replied to, resolved, opened again or deleted. **Comments** on the bar shows how many are open, and so does the sheet's card in the list of designs.
 

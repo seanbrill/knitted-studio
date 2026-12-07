@@ -18,7 +18,7 @@ export const GET = route(async (req: Request) => {
 });
 
 const New = z.object({
-  knitId: z.string().optional(), designId: z.string().optional(), frameId: z.string().optional(),
+  knitId: z.string().optional(), designId: z.string().optional(), frameId: z.string().optional(), layer: z.string().max(40).optional(),
   x: z.number().min(0).max(1).optional(), y: z.number().min(0).max(1).optional(), timeMs: z.number().min(0).optional(),
   text: z.string().trim().min(1).max(4000),
 });

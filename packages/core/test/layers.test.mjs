@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { after } from "node:test";
 import {
-  applyDesignOps, checkLayers, compileLayers, editLayers, findLayer, inlineText, makeLayer, newPage, outlineLayers, pathsOf, sheetOf, tokensCss,
+  addPlace, applyDesignOps, checkLayers, compileLayers, editLayers, findLayer, inlineText, layerById, makeLayer, moveOp, newPage, outlineLayers, pathsOf, propsOn, sheetOf, tokensCss,
   DesignProblem, FALLBACK_SWATCH, LAYER_ICONS, LayerProblem,
 } from "../src/index.ts";
 import { changeDesign, createDesign, getDesign, getDesignMeta, getFrameCode, openStore, undoDesign } from "../src/node.ts";
@@ -212,6 +212,50 @@ test("on a sheet: a page and its phone version, kept in step; an edit by path; a
   assert.deepEqual(v.sections[0].frames.slice(1).map((f) => [f.name, f.of ?? null]), [["Home", null], ["Home, tablet", home.id], ["Home, mobile", home.id]]);
   const copied = applyDesignOps(b, [{ op: "copySection", section: "Pages", name: "Pages copy" }], "human", NOW).sections[1].frames;
   assert.equal(copied[2].of, copied[1].id);
+});
+
+test("for a person's hands: a layer by id with the layers it is in, what it is on a phone, where Add puts one, and where a drag drops one", () => {
+  const page = hero();
+  const id = (path) => findLayer(page, path).layer.id;
+  const names = (p, path) => findLayer(p, path).layer.children.map((c) => c.name);
+  // By id: its path, its place, and the chain from the page down.
+  const at = layerById(page, id("Hero/Row/Browse"));
+  assert.equal(at.path, "Hero/Row/Browse");
+  assert.equal(at.index, 0);
+  assert.deepEqual(at.chain.map((l) => l.name), [page.name, "Hero", "Row", "Browse"]);
+  assert.equal(layerById(page, "nope"), null);
+  // As it is on a device: the page's, then a tablet's, then a phone's.
+  const t = editLayers(page, [{ op: "set", path: "Hero/Headline", align: "center", device: "tablet" }, { op: "set", path: "Hero/Headline", style: "h1", device: "mobile" }]).root;
+  const h = findLayer(t, "Hero/Headline").layer;
+  assert.deepEqual([propsOn(h, null).align, propsOn(h, null).style], [undefined, "display"]);
+  assert.deepEqual([propsOn(h, "tablet").align, propsOn(h, "tablet").style], ["center", "display"]);
+  assert.deepEqual([propsOn(h, "mobile").align, propsOn(h, "mobile").style], ["center", "h1"]);
+  // Add: inside a stack picked, at its end; after a layer that holds none; at the end of the page with none picked.
+  assert.deepEqual(addPlace(page, null), { in: `#${page.id}`, parent: page.id });
+  assert.deepEqual(addPlace(page, id("Hero")), { in: `#${id("Hero")}`, parent: id("Hero") });
+  assert.deepEqual(addPlace(page, id("Hero/Lead")), { in: `#${id("Hero")}`, at: 3, parent: id("Hero"), after: "Lead" });
+  const added = editLayers(page, [{ op: "add", ...(({ in: i, at: a }) => ({ in: i, at: a }))(addPlace(page, id("Hero/Lead"))), layer: { text: "New words" } }]);
+  assert.deepEqual(names(added.root, "Hero"), ["Eyebrow", "Headline", "Lead", "Text", "Row"]);
+  assert.deepEqual(added.made, ["Hero/Text"]);
+  // A drag: before, after and inside, in its own stack or another, each op doing what the drop showed.
+  const drop = (path, target, where) => moveOp(page, id(path), id(target), where);
+  const moved = (op) => editLayers(page, [op]).root;
+  assert.deepEqual(names(moved(drop("Hero/Row", "Hero/Eyebrow", "before")), "Hero"), ["Row", "Eyebrow", "Headline", "Lead"]);
+  assert.deepEqual(names(moved(drop("Hero/Eyebrow", "Hero/Lead", "after")), "Hero"), ["Headline", "Lead", "Eyebrow", "Row"]);
+  assert.deepEqual(names(moved(drop("Hero/Eyebrow", "Hero/Headline", "after")), "Hero"), ["Headline", "Eyebrow", "Lead", "Row"]);
+  const across = moved(drop("Split/Heading", "Hero/Lead", "after"));
+  assert.deepEqual([names(across, "Hero"), names(across, "Split")], [["Eyebrow", "Headline", "Lead", "Heading", "Row"], ["Logo"]]);
+  assert.deepEqual(names(moved(drop("Hero/Eyebrow", "Hero/Row", "inside")), "Hero/Row"), ["Browse", "About", "Eyebrow"]);
+  assert.deepEqual(names(moved(drop("Hero/Eyebrow", "Hero", "inside")), "Hero"), ["Headline", "Lead", "Row", "Eyebrow"]);
+  // Where it cannot go, or would not move: no op.
+  assert.equal(drop("Hero/Eyebrow", "Hero/Eyebrow", "after"), null, "onto itself");
+  assert.equal(drop("Hero/Eyebrow", "Hero/Headline", "before"), null, "where it is");
+  assert.equal(drop("Hero/Row", "Hero/Lead", "after"), null, "where it is, from the other side");
+  assert.equal(drop("Hero/Row", "Hero/Row", "inside"), null, "into itself");
+  assert.equal(drop("Hero", "Hero/Row/Browse", "before"), null, "into what is inside it");
+  assert.equal(drop("Hero/Eyebrow", "Hero/Lead", "inside"), null, "inside words");
+  assert.equal(drop("Hero/Row", "Hero", "inside"), null, "already last there");
+  assert.equal(moveOp(page, id("Hero"), page.id, "before"), null, "beside the page");
 });
 
 const dir = mkdtempSync(join(tmpdir(), "knitted-layers-"));

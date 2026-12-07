@@ -475,4 +475,11 @@ export const MIGRATIONS: Migration[] = [
       );
     `,
   },
+  {
+    version: 22,
+    name: "comments on layers",
+    // A comment pinned on a page made of layers knows the layer under the pin, by its id in the page,
+    // so the person's pin picks it and their model reads its path.
+    sql: `alter table comments add column layer_id text;`,
+  },
 ];

@@ -1,5 +1,18 @@
 {
   "note": "Newest first. Each version's entry is added when main gives the app that version: what is under next, or else the commits that changed the app (docs/RELEASING.md).",
+  "next": {
+    "title": "Change a page of layers by hand",
+    "items": [
+      "Click a page made of layers to pick a layer, double-click to go a level deeper, and Ctrl-click (Cmd-click on a Mac) to pick the deepest one there. Esc goes back up. The layer picked is outlined with its name, on the page and on its phone version.",
+      "Double-click a picked text or button to type its words where they are.",
+      "The pane changes the layer picked in your brand's terms: its text style, colours from your Swatch, gaps and padding as steps of your spacing, how it lines up and its width. Each change shows at once, and Undo takes it back.",
+      "Only on a phone or a tablet, at the bottom of the pane, changes a layer on one size alone, with an arrow to put it back to the page's.",
+      "The Layers panel (Layers on the board's bar, or Alt+L) shows the page as a tree: pick, drag, rename, duplicate, wrap and delete layers there, with the keys too. It sits on the left of the board, or pin it on the right.",
+      "Add on the board's bar adds a stack, grid, text, picture, button, field, icon, divider, space, pattern or part to the page, where you picked.",
+      "A comment pinned on a page of layers knows the layer under it, and its pin picks that layer. Your model reads the layer's path, and the layers your model changes are outlined in its colour.",
+      "Rebuild with layers, on a frame of code, asks your model to build the same page beside it as a page made of layers."
+    ]
+  },
   "entries": [
     {
       "version": "0.1.64",

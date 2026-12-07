@@ -6,6 +6,7 @@
 import { getDesign } from "./designs.ts";
 import { newId } from "./ids.ts";
 import { getKnit } from "./knits.ts";
+import { layerById } from "./layers-pure.ts";
 import { NotFoundError, ValidationError, type Store } from "./store.ts";
 import type { CommentAuthor, CommentReply, CommentThread } from "./types.ts";
 
@@ -27,14 +28,18 @@ const fraction = (v: unknown, what: string) => {
 
 const reply = (r: Row): CommentReply => ({ id: r.id as string, text: r.body as string, author: r.author as CommentAuthor, createdAt: r.created_at as string, updatedAt: r.updated_at as string });
 
-/** What a thread is on, by name: the knit's label, or the frame and its sheet. */
-function onWhat(store: Store, r: Row): { label: string; frameName: string | null } {
-  if (r.knit_id) { try { return { label: getKnit(store, r.knit_id as string).label, frameName: null }; } catch { return { label: "a knit", frameName: null }; } }
+/** What a thread is on, by name: the knit's label, or the frame and its sheet, and on a page of layers the layer's path. */
+function onWhat(store: Store, r: Row): { label: string; frameName: string | null; layer: string | null } {
+  if (r.knit_id) { try { return { label: getKnit(store, r.knit_id as string).label, frameName: null, layer: null }; } catch { return { label: "a knit", frameName: null, layer: null }; } }
   try {
     const d = getDesign(store, r.design_id as string);
-    const f = d.sections.flatMap((s) => s.frames).find((x) => x.id === r.frame_id);
-    return { label: d.name, frameName: f?.name ?? null };
-  } catch { return { label: "a design", frameName: null }; }
+    const frames = d.sections.flatMap((s) => s.frames);
+    const f = frames.find((x) => x.id === r.frame_id);
+    // A version of a page shows its page's layers.
+    const page = f?.layers ? f : f?.of ? frames.find((x) => x.id === f.of) : undefined;
+    const at = r.layer_id && page?.layers ? layerById(page.layers, r.layer_id as string) : null;
+    return { label: d.name, frameName: f?.name ?? null, layer: at ? at.path : null };
+  } catch { return { label: "a design", frameName: null, layer: null }; }
 }
 
 function threads(store: Store, rows: Row[]): CommentThread[] {
@@ -50,11 +55,11 @@ function threads(store: Store, rows: Row[]): CommentThread[] {
     all.forEach((x, i) => numbers.set(x.id as string, i + 1));
   }
   return rows.map((r) => {
-    const { label, frameName } = onWhat(store, r);
+    const { label, frameName, layer } = onWhat(store, r);
     return {
       id: r.id as string, n: numbers.get(r.id as string) ?? 0, projectId: r.project_id as string,
       knitId: (r.knit_id as string) ?? null, designId: (r.design_id as string) ?? null, frameId: (r.frame_id as string) ?? null,
-      on: label, frameName,
+      on: label, frameName, layerId: (r.layer_id as string) ?? null, layer,
       x: (r.x as number) ?? null, y: (r.y as number) ?? null, timeMs: (r.time_ms as number) ?? null,
       text: r.body as string, author: r.author as CommentAuthor, createdAt: r.created_at as string, updatedAt: r.updated_at as string,
       resolvedAt: (r.resolved_at as string) ?? null,
@@ -63,7 +68,11 @@ function threads(store: Store, rows: Row[]): CommentThread[] {
   });
 }
 
-export interface NewComment { knitId?: string; designId?: string; frameId?: string; x?: number; y?: number; timeMs?: number; text: string }
+export interface NewComment {
+  knitId?: string; designId?: string; frameId?: string; x?: number; y?: number; timeMs?: number; text: string;
+  /** On a page made of layers, the id of the layer under the pin. */
+  layer?: string;
+}
 
 /** A new comment, pinned where it was put. On a design sheet it is on one frame, and a pin is within that frame. */
 export function addComment(store: Store, c: NewComment, author: CommentAuthor = "human"): CommentThread {
@@ -72,7 +81,7 @@ export function addComment(store: Store, c: NewComment, author: CommentAuthor = 
   const pinned = c.x != null || c.y != null;
   if (pinned && (c.x == null || c.y == null)) throw new ValidationError("A pin needs both x and y.");
   const x = pinned ? fraction(c.x, "x") : null, y = pinned ? fraction(c.y, "y") : null;
-  let projectId: string, timeMs: number | null = null, frameId: string | null = null, label: string;
+  let projectId: string, timeMs: number | null = null, frameId: string | null = null, layerId: string | null = null, label: string;
   if (c.knitId) {
     const k = getKnit(store, c.knitId);
     projectId = k.projectId; label = k.label;
@@ -90,12 +99,19 @@ export function addComment(store: Store, c: NewComment, author: CommentAuthor = 
       const f = d.sections.flatMap((s) => s.frames).find((x) => x.id === c.frameId);
       if (!f) throw new NotFoundError(`${d.name} has no frame ${c.frameId}. get_design lists its frames.`);
       frameId = f.id; label = `${f.name} in ${d.name}`;
+      if (c.layer != null) {
+        const page = f.layers ? f : f.of ? d.sections.flatMap((s) => s.frames).find((x) => x.id === f.of) : undefined;
+        if (!page?.layers) throw new ValidationError(`${f.name} is not a page made of layers: leave layer out.`);
+        if (typeof c.layer !== "string" || !layerById(page.layers, c.layer)) throw new NotFoundError(`${page.name} has no layer ${String(c.layer)}.`);
+        layerId = c.layer;
+      }
     } else if (pinned) throw new ValidationError("A pin on a design sheet is on a frame: give its frameId.");
+    if (c.layer != null && !frameId) throw new ValidationError("A layer is on a frame: give its frameId.");
   }
   const id = newId("cm"), t = now();
   store.write(() => {
-    store.db.prepare("insert into comments (id, project_id, knit_id, design_id, frame_id, x, y, time_ms, body, author, created_at, updated_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-      .run(id, projectId, c.knitId ?? null, c.designId ?? null, frameId, x, y, timeMs, text, author, t, t);
+    store.db.prepare("insert into comments (id, project_id, knit_id, design_id, frame_id, layer_id, x, y, time_ms, body, author, created_at, updated_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(id, projectId, c.knitId ?? null, c.designId ?? null, frameId, layerId, x, y, timeMs, text, author, t, t);
     store.logRow(projectId, author, "comment.added", label, { commentId: id, knitId: c.knitId ?? null, designId: c.designId ?? null, frameId });
   });
   return getComment(store, id);

@@ -15,7 +15,7 @@ import type { Platform } from "./social-pure.ts";
 import type { StockItem, StockKind, StockProvider, StockSource } from "./stock-pure.ts";
 import type { GenAspect, GenKind, GenProvider, GenQuality, GenSource } from "./gen-pure.ts";
 import type { Insights } from "./social-insights.ts";
-import type { Design, DesignLint, DesignMeta, DesignOp, FrameCode } from "./design-pure.ts";
+import type { Design, DesignLint, DesignMade, DesignMeta, DesignOp, FrameCode } from "./design-pure.ts";
 
 export interface ProjectSummary extends Project { counts: { patterns: number; yarn: number; knits: number; newKnits: number }; cover: { id: string; hash: string } | null; }
 export interface ActivityItem { id: string; projectId: string | null; actor: string; action: string; subject: string | null; detail: unknown; createdAt: string; }
@@ -128,7 +128,7 @@ export const api = {
   comments: {
     list: (q: { knit?: string; design?: string; frame?: string; project?: string; open?: boolean }) => call<CommentThread[]>("GET", `/api/comments?${new URLSearchParams(Object.entries({ ...q, open: q.open ? "1" : undefined }).filter(([, v]) => v) as [string, string][])}`),
     counts: (projectId: string) => call<Record<string, number>>("GET", `/api/comments?project=${encodeURIComponent(projectId)}&counts=1`),
-    add: (b: { knitId?: string; designId?: string; frameId?: string; x?: number; y?: number; timeMs?: number; text: string }) => call<CommentThread>("POST", "/api/comments", b),
+    add: (b: { knitId?: string; designId?: string; frameId?: string; layer?: string; x?: number; y?: number; timeMs?: number; text: string }) => call<CommentThread>("POST", "/api/comments", b),
     reply: (id: string, b: { text: string; resolve?: boolean }) => call<CommentThread>("POST", `/api/comments/${id}/replies`, b),
     update: (id: string, b: { text?: string; resolved?: boolean }) => call<CommentThread>("PATCH", `/api/comments/${id}`, b),
     remove: (id: string) => call<{ ok: true }>("DELETE", `/api/comments/${id}`),
@@ -145,7 +145,7 @@ export const api = {
     sizes: (id: string, sizes: Record<string, { rev: string; height: number }>) => call<{ kept: number }>("POST", `/api/designs/${id}/sizes`, { sizes }),
     measure: (id: string) => call<Record<string, { rev: string; height: number }>>("POST", `/api/designs/${id}/measure`),
     thumbUrl: (id: string, frameId: string, v: string) => `/api/designs/${id}/frames/${encodeURIComponent(frameId)}/thumb?v=${encodeURIComponent(v)}`,
-    change: (id: string, ops: DesignOp[]) => call<DesignMeta & { made: { sections: string[]; frames: string[]; tabs?: string[]; labels?: string[]; labelStyles?: string[] }; lint: Record<string, DesignLint[]> }>("PATCH", `/api/designs/${id}`, { ops }),
+    change: (id: string, ops: DesignOp[]) => call<DesignMeta & { made: DesignMade; lint: Record<string, DesignLint[]> }>("PATCH", `/api/designs/${id}`, { ops }),
     undo: (id: string) => call<DesignMeta>("PATCH", `/api/designs/${id}`, { undo: true }),
     restore: (id: string) => call<DesignMeta>("PATCH", `/api/designs/${id}`, { restore: true }),
     duplicate: (id: string) => call<DesignMeta>("POST", `/api/designs/${id}/duplicate`),

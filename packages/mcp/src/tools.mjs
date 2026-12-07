@@ -287,14 +287,14 @@ function designOp(c) {
 const COMMENT = str("The comment's id, like cm_01...");
 const clock = (ms) => `${Math.floor(ms / 60000)}:${((ms % 60000) / 1000).toFixed(1).padStart(4, "0")}`;
 const placeOf = (t) => t.x != null
-  ? `${Math.round(t.x * 100)}% across and ${Math.round(t.y * 100)}% down${t.frameName ? ` the frame ${t.frameName}` : ""}${t.timeMs != null ? `, at ${clock(t.timeMs)}` : ""}`
+  ? `${Math.round(t.x * 100)}% across and ${Math.round(t.y * 100)}% down${t.frameName ? ` the frame ${t.frameName}` : ""}${t.layer ? `, on the layer ${t.layer}` : ""}${t.timeMs != null ? `, at ${clock(t.timeMs)}` : ""}`
   : t.timeMs != null ? `at ${clock(t.timeMs)}` : t.frameName ? `the frame ${t.frameName} as a whole` : "the whole thing";
 const byWho = (a) => (a === "human" ? "the person" : "a model");
 /** A thread as a model reads it. */
 function commentOut(t) {
   return {
     id: t.id, n: t.n, ...(t.knitId ? { knitId: t.knitId, knit: t.on } : { designId: t.designId, design: t.on, ...(t.frameId ? { frameId: t.frameId, frame: t.frameName } : {}) }),
-    where: placeOf(t), ...(t.x != null ? { x: t.x, y: t.y } : {}), ...(t.timeMs != null ? { timeMs: t.timeMs } : {}),
+    where: placeOf(t), ...(t.layer ? { layer: t.layer } : {}), ...(t.x != null ? { x: t.x, y: t.y } : {}), ...(t.timeMs != null ? { timeMs: t.timeMs } : {}),
     by: byWho(t.author), text: t.text, resolved: !!t.resolvedAt,
     ...(t.replies.length ? { replies: t.replies.map((r) => ({ by: byWho(r.author), text: r.text })) } : {}),
   };
@@ -1018,7 +1018,7 @@ export const TOOLS = [
       const next = first ? ` ${nextStep(["set_design_frame", { designId, frameId: first.id, html: "...", css: "..." }, bad ? `to fix ${bad.id}, as named above` : "to change a frame"], !f && ["view_design", { designId, frameId: first.id }, "to look at one frame closer"])}` : "";
       return { __image: png.toString("base64"), mime: "image/png", caption: `This is ${what}, at version ${d.version}.${checks}${next}`, id: designId };
     } },
-  { name: "list_comments", description: "The person's comments: notes pinned to a spot on a knit (and a moment, in a video) or on a frame of a design sheet, saying what to change there. Each says where it is and what is under it can be seen with view_comment. Open ones only, unless open is false. Look at one with view_comment before you change anything, and answer it with reply_comment when it is done.", inputSchema: obj({ projectId: PROJECT, knitId: str("A knit's id, for its comments"), designId: DESIGN, frameId: str("With designId, one frame's comments"), open: { type: "boolean", description: "Only those not resolved yet. True unless said." } }),
+  { name: "list_comments", description: "The person's comments: notes pinned to a spot on a knit (and a moment, in a video) or on a frame of a design sheet, saying what to change there. Each says where it is and what is under it can be seen with view_comment. On a page made of layers, layer is the path of the layer it is pinned to, to change with edit_frame. Open ones only, unless open is false. Look at one with view_comment before you change anything, and answer it with reply_comment when it is done.", inputSchema: obj({ projectId: PROJECT, knitId: str("A knit's id, for its comments"), designId: DESIGN, frameId: str("With designId, one frame's comments"), open: { type: "boolean", description: "Only those not resolved yet. True unless said." } }),
     async handler({ projectId, knitId, designId, frameId, open = true }, { store }) {
       if (!projectId && !knitId && !designId) throw new Error("Say whose comments: a projectId, a knitId or a designId.");
       const list = listComments(store, { projectId, knitId, designId, frameId, open });
