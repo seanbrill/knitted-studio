@@ -1,17 +1,19 @@
 {
   "note": "Newest first. Each version's entry is added when main gives the app that version: what is under next, or else the commits that changed the app (docs/RELEASING.md).",
-  "next": {
-    "title": "Blocks and components for pages",
-    "items": [
-      "knitted has a library of blocks for pages: a header, four heroes, logos, features, cards, stats, steps, testimonials, pricing, a gallery, questions and answers, a call to action, a contact form, a newsletter sign-up, a footer, and a product card, cart, sign-in, app bar, tab bar and empty state. Each comes in its ways (Split, Centred and more) and is drawn only in your brand's type, colours and spacing.",
-      "A block has slots for what a page says: words, pictures, links and lists. A slot nobody has filled is a dashed box with its name on the sheet, and is left out of the page and of the download. Blocks never come with made-up words.",
-      "A sheet can have components of its own, like its Header and Footer, each drawn in a main frame in the Components section. Change a main frame and every page that uses it changes, on every tab, in one change that one Undo takes back. A component says what it says once (a header's links, say), and a page says otherwise only where it gives that slot itself.",
-      "Models build with them: list_blocks names the blocks, add_page makes a whole page of blocks in one call with the sheet's Header and Footer around it, edit_frame places, fills, swaps and detaches them, and edit_components copies a block in, makes a component from a layer of a page, writes a code component and changes it with find and replace. Removing a component a page uses is refused, and says which pages.",
-      "The screens for doing all this by hand come next. For now a placed component shows in the Layers panel with a diamond.",
-      "Fixed on pages of layers: on a phone, sections as wide as the page kept no room at the sides; a button's words took the colour of the text around it instead of the colour that reads on the button; and a header with its links hidden on a phone turned into a column with the logo stretched across. A text layer can now be a heading of another level than its style's (a card title that looks like h4 at level 3), or not a heading at all, so the checks for heading order hold."
-    ]
-  },
   "entries": [
+    {
+      "version": "0.1.68",
+      "date": "2026-12-06",
+      "title": "Blocks and components for pages",
+      "items": [
+        "knitted has a library of blocks for pages: a header, four heroes, logos, features, cards, stats, steps, testimonials, pricing, a gallery, questions and answers, a call to action, a contact form, a newsletter sign-up, a footer, and a product card, cart, sign-in, app bar, tab bar and empty state. Each comes in its ways (Split, Centred and more) and is drawn only in your brand's type, colours and spacing.",
+        "A block has slots for what a page says: words, pictures, links and lists. A slot nobody has filled is a dashed box with its name on the sheet, and is left out of the page and of the download. Blocks never come with made-up words.",
+        "A sheet can have components of its own, like its Header and Footer, each drawn in a main frame in the Components section. Change a main frame and every page that uses it changes, on every tab, in one change that one Undo takes back. A component says what it says once (a header's links, say), and a page says otherwise only where it gives that slot itself.",
+        "Models build with them: list_blocks names the blocks, add_page makes a whole page of blocks in one call with the sheet's Header and Footer around it, edit_frame places, fills, swaps and detaches them, and edit_components copies a block in, makes a component from a layer of a page, writes a code component and changes it with find and replace. Removing a component a page uses is refused, and says which pages.",
+        "The screens for doing all this by hand come next. For now a placed component shows in the Layers panel with a diamond.",
+        "Fixed on pages of layers: on a phone, sections as wide as the page kept no room at the sides; a button's words took the colour of the text around it instead of the colour that reads on the button; and a header with its links hidden on a phone turned into a column with the logo stretched across. A text layer can now be a heading of another level than its style's (a card title that looks like h4 at level 3), or not a heading at all, so the checks for heading order hold."
+      ]
+    },
     {
       "version": "0.1.67",
       "date": "2026-12-06",
