@@ -89,7 +89,7 @@ function touchSession(store: Store, id: string, client: string, at: string, last
 }
 
 /** A name a model gives itself, as the studio shows it: a few words on one line. */
-export const SESSION_NAME_MAX = 40;
+export const SESSION_NAME_MAX = 64;
 
 /**
  * A model names itself for the work it is doing, like "Mothership app redesign": the studio shows

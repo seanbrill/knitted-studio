@@ -15,6 +15,8 @@ export interface KnittedPaths {
   projectsDir: string;
   cacheDir: string;
   modelsDir: string;
+  /** Pictures saved for others to fetch: a design's frames, from export_design. */
+  exportsDir: string;
   projectDir(id: string): string;
   yarnDir(id: string): string;
   outDir(id: string): string;
@@ -29,6 +31,7 @@ export function paths(env: Record<string, string | undefined> = process.env): Kn
     projectsDir,
     cacheDir: join(root, "cache"),
     modelsDir: join(root, "models"),
+    exportsDir: join(root, "exports"),
     projectDir: (id) => join(projectsDir, id),
     yarnDir: (id) => join(projectsDir, id, "yarn"),
     outDir: (id) => join(projectsDir, id, "knits"),

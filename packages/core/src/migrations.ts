@@ -553,4 +553,12 @@ export const MIGRATIONS: Migration[] = [
       alter table knits add column review_note text;
     `,
   },
+  {
+    version: 25,
+    name: "draft sheets",
+    // A sheet made as a draft (by Mothership, for a proposal) is kept out of the project's Designs
+    // until it is committed into a sheet, or made one of its own; discarded, it waits in the Trash.
+    // { label, owner, createdAt, committedInto?, committedAt?, frames?, discardedAt? }
+    sql: `alter table designs add column draft text;`,
+  },
 ];

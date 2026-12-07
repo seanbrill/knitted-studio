@@ -25,6 +25,7 @@ import { PatternThumb, thumbContext, type ThumbContext } from "./PatternThumb";
 import { PartThumb } from "./editor/PartThumb";
 import { KnitDialog } from "./editor/KnitDialog";
 import { ModelPresence } from "./ModelPresence";
+import { DraftBar, draftsHref } from "./Drafts";
 import { ModelAtWork } from "./ModelAtWork";
 import { ModelMark } from "./ModelMark";
 import { leadOf, modelColor, placeOf, useAgent, useMarks, type Mark } from "@/lib/agent";
@@ -1500,16 +1501,20 @@ export function DesignBoard({ projectId, initial, swatch, initialTab }: { projec
   const showMap = ready && lay.w > 0 && (lay.w * z > viewW + 1 || lay.h * z > viewH + 1);
   useEffect(() => { if (showMap) mapSoon(); }, [showMap, lay]);
 
+  // An open draft is found in Designs with Drafts on: back goes there.
+  const openDraft = !!design.draft && !design.draft.committedAt && !design.draft.discardedAt;
+  const designsHref = openDraft ? draftsHref(design.projectId) : `${home}/designs`;
+
   return (
     <div className="design-page">
       <header className="editor-bar">
         <div className="editor-lead">
-        <Tip text={`Back to the designs in ${projectName}`}><Link href={`${home}/designs`} className="icon-btn" aria-label={`Back to the designs in ${projectName}`}><ArrowLeft size={16} /></Link></Tip>
+        <Tip text={`Back to the designs in ${projectName}`}><Link href={designsHref} className="icon-btn" aria-label={`Back to the designs in ${projectName}`}><ArrowLeft size={16} /></Link></Tip>
         <div className="editor-title">
           <nav aria-label="Breadcrumbs" className="editor-where body-sm">
             <Link href="/" className="editor-where-link">Projects</Link><ChevronRight size={12} aria-hidden />
             <Link href={home} className="editor-where-link" title={projectName}>{projectName}</Link><ChevronRight size={12} aria-hidden />
-            <Link href={`${home}/designs`} className="editor-where-link">Designs</Link>
+            <Link href={designsHref} className="editor-where-link">Designs</Link>
           </nav>
           <div className="editor-name">
             <input aria-label="Design name" aria-current="page" defaultValue={design.name} key={design.name} title={design.name} className="label editor-name-input" style={{ width: Math.max(8, design.name.length + 1) + "ch" }}
@@ -1575,6 +1580,7 @@ export function DesignBoard({ projectId, initial, swatch, initialTab }: { projec
         </div>
         </div>
       </header>
+      {openDraft && <DraftBar design={design} projectId={design.projectId} />}
 
       <div className="design-body">
         {panel.open && panel.side === "left" && layersPanel}

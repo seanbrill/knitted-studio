@@ -29,7 +29,7 @@ export function FollowBar() {
     : "waiting for its next step";
   return (
     <div className="follow-bar" role="status" aria-label={`Following ${label}`} style={{ "--model": modelColor(color) } as CSSProperties}>
-      <span className="follow-bar-what"><strong>Following {label}</strong>{": "}{what}</span>
+      <span className="follow-bar-what" title={`Following ${label}: ${what}`}><strong>Following {label}</strong>{": "}{what}</span>
       <button type="button" onClick={f.stop}>Stop</button>
     </div>
   );

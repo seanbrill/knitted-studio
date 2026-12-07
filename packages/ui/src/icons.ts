@@ -36,3 +36,4 @@ export { ListChecks } from "lucide-react";
 export { ShieldCheck } from "lucide-react";
 // Review: the queue of knits to approve or trash, and putting one back from the Trash.
 export { ArrowRight, Inbox, ArchiveRestore } from "lucide-react";
+export { GitMerge } from "lucide-react";

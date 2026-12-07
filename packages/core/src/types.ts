@@ -288,7 +288,7 @@ export type ActivityAction =
   | "project.created" | "project.renamed" | "project.picture" | "project.duplicated" | "project.deleted"
   | "pattern.created" | "pattern.duplicated" | "pattern.deleted" | "edit.refused"
   | "yarn.imported" | "yarn.changed" | "yarn.deleted" | "yarn.shared" | "swatch.created" | "part.created"
-  | "design.created" | "design.duplicated" | "design.deleted"
+  | "design.created" | "design.duplicated" | "design.deleted" | "design.drafted" | "design.committed" | "design.discarded"
   | "folder.created" | "folder.filed" | "folder.renamed" | "folder.deleted"
   | "brief.built" | "brief.changed" | "brief.synced"
   | "comment.added" | "comment.replied" | "comment.resolved"

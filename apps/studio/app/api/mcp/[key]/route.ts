@@ -48,7 +48,8 @@ const reconnect = (was: string) => `knitted was updated since you connected: it 
 const rpcError = (code: number, message: string, status: number) => Response.json({ jsonrpc: "2.0", id: null, error: { code, message } }, { status });
 
 export async function POST(req: Request, { params }: Ctx) {
-  if (!isMcpKey((await params).key)) return fail(404, "not_found", "There is nothing at this address. Copy the current one from Settings, Model.");
+  const { key } = await params;
+  if (!isMcpKey(key)) return fail(404, "not_found", "There is nothing at this address. Copy the current one from Settings, Model.");
   // A web page can send a request here but must not act through it: browsers say where
   // a request comes from, and only the studio's own pages may come from anywhere.
   const origin = req.headers.get("origin");
@@ -67,6 +68,8 @@ export async function POST(req: Request, { params }: Ctx) {
     store: s, client: clientOf(session) ?? clientLabel(g.__knittedMcpClient), ...(session ? { session } : {}), tools: only,
     // Tools from an older knitted have no set_session_name, so that session is not asked to name itself.
     stale: !!staleSince(session),
+    // export_design's files, fetched under the same key (exports/[...path]/route.ts).
+    exportsUrl: `http://${req.headers.get("host")}/api/mcp/${key}/exports`,
   }));
   const messages: unknown[] = Array.isArray(msg) ? msg : [msg];
   const replies: unknown[] = [];

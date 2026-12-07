@@ -153,6 +153,13 @@ export const api = {
     restore: (id: string) => call<DesignMeta>("PATCH", `/api/designs/${id}`, { restore: true }),
     duplicate: (id: string) => call<DesignMeta>("POST", `/api/designs/${id}/duplicate`),
     remove: (id: string) => call<{ ok: true }>("DELETE", `/api/designs/${id}`),
+    /** A project's drafts: open ones, and those discarded and still in the Trash. */
+    drafts: (projectId: string) => call<{ open: DesignMeta[]; discarded: { id: string; name: string; label: string; owner: string; discardedAt: string; until: string | null }[] }>("GET", `/api/projects/${projectId}/drafts`),
+    /** A draft into a sheet of its project (its id), or "new" for a sheet of its own. */
+    commit: (id: string, b: { into: string; tabs?: string[]; sections?: string[]; tab?: string }) => call<{ said: string; already: boolean; designId: string; frames: Record<string, string> }>("POST", `/api/designs/${id}/draft`, { commit: b }),
+    discard: (id: string) => call<{ said: string; until: string | null; already?: string }>("POST", `/api/designs/${id}/draft`, { discard: true }),
+    /** A discarded draft, deleted for good. */
+    forget: (id: string) => call<{ ok: true }>("POST", `/api/designs/${id}/draft`, { forget: true }),
     pictureUrl: (id: string, o: { section?: string; frame?: string; tab?: string; scale?: 1 | 2 } = {}) => `/api/designs/${id}/picture?${new URLSearchParams(Object.entries(o).filter(([, v]) => v != null).map(([k, v]) => [k, String(v)]))}`,
     codeUrl: (id: string, o: { section?: string } = {}) => `/api/designs/${id}/code${o.section ? `?section=${encodeURIComponent(o.section)}` : ""}`,
     bundleUrl: (id: string, o: { section?: string } = {}) => `/api/designs/${id}/bundle${o.section ? `?section=${encodeURIComponent(o.section)}` : ""}`,

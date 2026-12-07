@@ -3,7 +3,9 @@
 // One error shape for the whole API, in the product's voice: what happened and
 // the fix, in a line. Handlers throw core errors; this maps them to statuses.
 
-import { dailyBackup, emptyOldTrash, getStore, type Store } from "@knitted/core/node";
+import { rm } from "node:fs/promises";
+import { join } from "node:path";
+import { dailyBackup, emptyOldDrafts, emptyOldTrash, getStore, type Store } from "@knitted/core/node";
 import { explain } from "@knitted/core";
 import { ZodError, type ZodType } from "zod";
 
@@ -19,6 +21,8 @@ export function store(): Store {
     try { dailyBackup(s.db, s.paths.root); } catch { /* a failed backup must never stop the app opening */ }
     // What has been in the Trash longer than Settings, Storage says goes for good.
     emptyOldTrash(s).catch((e) => console.error(`Could not empty the Trash: ${(e as Error).message}`));
+    // Drafts discarded as long ago go too, with their exported pictures.
+    try { for (const id of emptyOldDrafts(s)) void rm(join(s.paths.exportsDir, "designs", id), { recursive: true, force: true }).catch(() => {}); } catch (e) { console.error(`Could not empty old drafts: ${(e as Error).message}`); }
   }
   return s;
 }

@@ -91,16 +91,17 @@ export function ModelPresence({ variant, patternId }: { variant: "rail" | "rail-
   );
   // The space between name and summary draws nothing, but keeps the words shown words of
   // the button's name, as a person using voice control says them (WCAG 2.5.3).
-  const name = <span style={{ fontWeight: 600, whiteSpace: "nowrap" }}>{who}</span>;
+  // A long name (up to 64 characters) ends in an ellipsis; the tooltip has it whole.
+  const name = <span style={{ fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", minWidth: 0 }}>{who}</span>;
   const trigger = variant === "rail-collapsed" ? (
     <button className="icon-btn" aria-label={label} title={label} style={{ width: 40, height: 36, display: "grid", placeItems: "center" }}>{dot}</button>
   ) : variant === "rail" ? (
-    <button aria-label={label} style={{ display: "grid", gridTemplateColumns: "8px 1fr", gap: "2px 10px", alignItems: "center", textAlign: "left", padding: "8px 12px", borderRadius: "var(--radius-md)", border: "1px solid rgba(246, 243, 239, 0.14)", background: "transparent", color: "var(--on-rail)", font: "inherit", fontSize: 13, cursor: "pointer", marginBottom: "var(--space-2)" }}>
+    <button aria-label={label} title={label} style={{ display: "grid", gridTemplateColumns: "8px minmax(0, 1fr)", gap: "2px 10px", alignItems: "center", textAlign: "left", padding: "8px 12px", borderRadius: "var(--radius-md)", border: "1px solid rgba(246, 243, 239, 0.14)", background: "transparent", color: "var(--on-rail)", font: "inherit", fontSize: 13, cursor: "pointer", marginBottom: "var(--space-2)" }}>
       {dot}{name}{" "}
       <span style={{ gridColumn: 2, fontSize: 12, color: "var(--on-rail-muted)", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{shown}</span>
     </button>
   ) : (
-    <button className="chip chip-button" aria-label={label} style={{ maxWidth: 380, borderColor: here ? modelColor(color) : undefined }}>
+    <button className="chip chip-button" aria-label={label} title={label} style={{ maxWidth: 380, borderColor: here ? modelColor(color) : undefined }}>
       {dot}{name}{" "}
       <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: "var(--ink-muted)" }}>{shown}</span>
     </button>
@@ -126,7 +127,7 @@ function AtWork({ list }: { list: Model[] }) {
         const on = follow.on && follow.who === w.who;
         return (
           <li key={w.who} style={{ "--model": modelColor(w.color) } as CSSProperties}>
-            <button disabled={!w.to} aria-pressed={on} aria-label={`${on ? "Following" : "Follow"} ${w.label}: ${w.what}`} title={w.what}
+            <button disabled={!w.to} aria-pressed={on} aria-label={`${on ? "Following" : "Follow"} ${w.label}: ${w.what}`} title={`${w.label}: ${w.what}`}
               onClick={() => { if (on) { follow.stop(); return; } start(w); }}
               style={{ width: "100%", display: "grid", gridTemplateColumns: "8px 1fr", gap: "0 10px", alignItems: "center", textAlign: "left", padding: "6px 12px", borderRadius: "var(--radius-md)", border: `1px solid ${on ? "var(--model)" : "rgba(246, 243, 239, 0.14)"}`, background: "transparent", color: "var(--on-rail)", font: "inherit", fontSize: 12, cursor: w.to ? "pointer" : "default" }}>
               <span aria-hidden className={w.running ? "working" : undefined} style={{ width: 8, height: 8, borderRadius: "50%", background: "var(--model)" }} />
@@ -158,7 +159,7 @@ export function FollowChoice({ s, now }: { s: AgentState; now: number }) {
       <ul className="follow-choose">
         {ms.map((m) => (
           <li key={m.who} style={{ "--model": modelColor(m.color) } as CSSProperties}>
-            <button type="button" disabled={!m.to} aria-label={`Follow ${m.label}: ${m.what}`} onClick={() => start(m)}>
+            <button type="button" disabled={!m.to} aria-label={`Follow ${m.label}: ${m.what}`} title={`${m.label}: ${m.what}`} onClick={() => start(m)}>
               <span aria-hidden className="follow-choose-dot" />
               <strong>{m.label}</strong>
               <span className="follow-choose-what">{m.what}</span>

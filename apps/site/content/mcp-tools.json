@@ -24,7 +24,7 @@
         "name": "name",
         "type": "string",
         "required": true,
-        "description": "A few words, up to 40 characters, for the work you are doing"
+        "description": "A few words, up to 64 characters, for the work you are doing"
       }
     ]
   },
@@ -1862,13 +1862,19 @@
   },
   {
     "name": "list_designs",
-    "summary": "A project's design sheets: whole sites on boards like a Figma file, in tabs of labelled sections of frames. Each frame is a screen or a piece of one, in HTML and CSS. Says each sheet's tabs and sections and how many frames each has: get_design reads one.",
+    "summary": "A project's design sheets: whole sites on boards like a Figma file, in tabs of labelled sections of frames. Each frame is a screen or a piece of one, in HTML and CSS. Says each sheet's tabs and sections and how many frames each has: get_design reads one. Drafts (create_design with draft) are listed only with drafts: true.",
     "params": [
       {
         "name": "projectId",
         "type": "string",
         "required": true,
         "description": "The project's id, like pj_01..., or its name"
+      },
+      {
+        "name": "drafts",
+        "type": "boolean",
+        "required": false,
+        "description": "The project's open drafts too, each saying what it is for and who made it"
       }
     ]
   },
@@ -1916,7 +1922,7 @@
   },
   {
     "name": "create_design",
-    "summary": "START a design sheet for a whole site. start \"brand\" (the default) begins with two tabs: Foundations (colours, type, buttons and fields, drawn with the brand's Swatch; and the Header and Footer, the sheet's own components, copied from blocks) and Pages (Home, made of blocks between them, on desktop and mobile, marked Draft). Its slots are empty, to fill from the Brief. \"blank\" begins with one empty Pages section. Then add pages with add_page, change them with edit_frame. Read get_guide designing first.",
+    "summary": "START a design sheet for a whole site. start \"brand\" (the default) begins with two tabs: Foundations (colours, type, buttons and fields, drawn with the brand's Swatch; and the Header and Footer, the sheet's own components, copied from blocks) and Pages (Home, made of blocks between them, on desktop and mobile, marked Draft). Its slots are empty, to fill from the Brief. \"blank\" begins with one empty Pages section. Then add pages with add_page, change them with edit_frame. Read get_guide designing first. With draft, it is a sheet for a proposal: out of the project's Designs (the person sees it with Drafts on) until commit_draft puts it into one of the project's sheets, or makes it a sheet of its own, and discard_draft sends it to the Trash.",
     "params": [
       {
         "name": "projectId",
@@ -1935,6 +1941,12 @@
         "type": "string",
         "required": false,
         "description": "One of brand, blank."
+      },
+      {
+        "name": "draft",
+        "type": "object",
+        "required": false,
+        "description": ""
       }
     ]
   },
@@ -2211,6 +2223,90 @@
         "type": "string",
         "required": false,
         "description": "A frame's id, for just that frame"
+      }
+    ]
+  },
+  {
+    "name": "export_design",
+    "summary": "SAVE a frame, or a whole section, as a picture file, to show or send: PNG, or WebP (lossless), at 1x, 2x or 3x, drawn as the person sees it on the sheet and never shrunk (view_design is for looking, and shrinks a big picture to what a model can take). Answers with the file's path on this computer and, over HTTP, a link on knitted's own address that works for a day. A draft's frames can be shown this way before it is committed.",
+    "params": [
+      {
+        "name": "designId",
+        "type": "string",
+        "required": true,
+        "description": "The design sheet's id, like ds_01..., or its name"
+      },
+      {
+        "name": "frameId",
+        "type": "string",
+        "required": false,
+        "description": "A frame's id or name, for that frame"
+      },
+      {
+        "name": "sectionId",
+        "type": "string",
+        "required": false,
+        "description": "A section's id or name, for the whole section in one picture"
+      },
+      {
+        "name": "scale",
+        "type": "number",
+        "required": false,
+        "description": "1 (the default), 2 or 3 times the frame's own size. One of 1, 2, 3."
+      },
+      {
+        "name": "format",
+        "type": "string",
+        "required": false,
+        "description": "png (the default) or webp, both lossless. One of png, webp."
+      }
+    ]
+  },
+  {
+    "name": "commit_draft",
+    "summary": "PUT a draft into the project, once the proposal it was for is approved. into a sheet of the project (its id or name): each of the draft's tabs becomes a tab there (tabs: only some of them), or the sections named go into one tab (tab, or a new one named for the draft). It is one change on that sheet, so Undo there takes it back whole, and the answer maps each draft frame's id to its id there. A page using the draft's own components keeps its look, detached from them. into \"new\": the draft becomes a sheet of its own, in Designs. Called again, it says what happened the first time and changes nothing.",
+    "params": [
+      {
+        "name": "designId",
+        "type": "string",
+        "required": true,
+        "description": "The draft's id or name"
+      },
+      {
+        "name": "into",
+        "type": "string",
+        "required": true,
+        "description": "A sheet of the same project, by id or name, or \"new\""
+      },
+      {
+        "name": "tabs",
+        "type": "string[]",
+        "required": false,
+        "description": "Only these of the draft's tabs, by id or name"
+      },
+      {
+        "name": "sections",
+        "type": "string[]",
+        "required": false,
+        "description": "Only these of the draft's sections, by id or name, into one tab"
+      },
+      {
+        "name": "tab",
+        "type": "string",
+        "required": false,
+        "description": "With sections: the sheet's tab they go into, by name. Left out, a new tab named for the draft"
+      }
+    ]
+  },
+  {
+    "name": "discard_draft",
+    "summary": "SEND a draft to the Trash, when the proposal it was for is rejected or dropped. The person can bring it back from the project's Designs, with Drafts on, until the Trash's days are up (Settings, Storage; 30 unless changed). A committed draft is the person's work and is not discarded. Called again, it says when it was discarded and changes nothing.",
+    "params": [
+      {
+        "name": "designId",
+        "type": "string",
+        "required": true,
+        "description": "The draft's id or name"
       }
     ]
   },

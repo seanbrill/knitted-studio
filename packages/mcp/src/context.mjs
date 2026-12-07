@@ -19,10 +19,11 @@ export async function loadEngine(store) {
  * told apart in the studio ("Claude Code 2") and Follow can keep to one of them. A session names
  * itself (set_session_name) before its first call. `stale`: its tools are an older knitted's,
  * without set_session_name, so it is not asked to.
- * @param {{ store?: import("@knitted/core/node").Store, limits?: { maxKnits?: number, knitted?: number }, client?: string, session?: string, stale?: boolean, tools?: { name: string }[] | null }} [o]
+ * `exportsUrl`: where export_design's files are fetched over HTTP, under the MCP key; none over stdio.
+ * @param {{ store?: import("@knitted/core/node").Store, limits?: { maxKnits?: number, knitted?: number }, client?: string, session?: string, stale?: boolean, tools?: { name: string }[] | null, exportsUrl?: string }} [o]
  */
-export async function toolContext({ store = getStore(), limits, client, session, stale, tools } = {}) {
-  return { store, engine: await loadEngine(store), limits, client, ...(session ? { session } : {}), ...(stale ? { stale } : {}), ...(tools ? { tools: tools.map((t) => t.name) } : {}) };
+export async function toolContext({ store = getStore(), limits, client, session, stale, tools, exportsUrl } = {}) {
+  return { store, engine: await loadEngine(store), limits, client, ...(session ? { session } : {}), ...(stale ? { stale } : {}), ...(tools ? { tools: tools.map((t) => t.name) } : {}), ...(exportsUrl ? { exportsUrl } : {}) };
 }
 
 // A model names itself for its work before anything else, so the person can tell it from other
@@ -38,7 +39,7 @@ const KNOWN = { "claude-code": "Claude Code", "claude-ai": "Claude", "claude des
 export function clientLabel(name) {
   const n = String(name ?? "").trim();
   if (!n) return "A model";
-  return KNOWN[n.toLowerCase()] ?? n.slice(0, 40);
+  return KNOWN[n.toLowerCase()] ?? n.slice(0, 64);
 }
 
 function missing(schema, args) {
@@ -88,7 +89,7 @@ async function runOne(name, args, ctx) {
   // Names made ids, and an id that is not there answered with what is, before anything runs. A
   // call that names nothing that exists is still shown in the studio, as failed, with that answer.
   let problem = null;
-  try { args = resolveArgs(tool.inputSchema, args ?? {}, { store, session: ctx.session }); }
+  try { args = resolveArgs(tool.inputSchema, args ?? {}, { store, session: ctx.session, tool: name }); }
   catch (e) { if (e?.kind !== "not_found") throw e; problem = e; args = args ?? {}; }
   const gone = problem ? [] : missing(tool.inputSchema, args);
   if (gone.length) throw new Error(`${name} needs ${gone.join(", ")}.`);

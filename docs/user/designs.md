@@ -138,6 +138,17 @@ The list of design sheets has **Download the code** and **Download everything** 
 
 Each section downloads on its own from its menu, in the same three ways: **Download as a picture**, **Download its code**, and **Download everything, with a style guide**. Everything for a section is a ZIP named for the sheet and the section, such as `website-pages.zip`. It has `section.png`, that section's frames as code, the fonts and pictures they use, and a style guide of just what that section is drawn with.
 
+## Drafts
+
+A model working for another app, such as one that plans tasks and waits for your yes, can make a **draft**: a sheet for one proposal, kept out of the project's Designs until it is approved. The project's Designs shows a **Drafts** switch while there are any. Turn it on to see them, first in the list and marked **Draft**, each saying what it is for and who made it.
+
+An open draft has a bar under the board's top bar: *A draft for* what it is for, *Not part of the project until it is committed.*
+
+- **Commit** puts it into one of the project's sheets: each of its tabs becomes a tab there (untick any you do not want). It is one change on that sheet, so **Undo** there takes all of it back. Or choose **A sheet of its own**, and the draft becomes a sheet in Designs as it is.
+- **Discard** sends it to the Trash. Discarded drafts are listed under the sheets, with Drafts on, saying how many days are left: **Bring back** makes one a draft again, and **Delete forever** deletes it now. Each is deleted for good when its days are up (Settings, Storage; 30 days unless you change it), when knitted next starts. They are not in the Knits Trash.
+
+The model that made a draft can commit or discard it too, when its app says so. It can also save a frame or section as a picture with `export_design`, to show in its own app.
+
 ## Comments
 
 The pane beside the board has two tabs, as a knit's does: **Frame**, for the frame you picked, and **Comments**, with how many are open. **Comments** on the board's bar opens it.
@@ -160,5 +171,7 @@ Your model uses `create_design`, `arrange_design`, `get_design` and `view_design
 On a big sheet, your model can add up to 50 frames in one go with `arrange_design`, then look at the section they are in once, instead of a picture for every frame. It can copy a section, with all its frames, from one of the project's sheets to another. Several models can work on one sheet at the same time: each change is kept whole, and each picture a model gets is of the frame it asked for.
 
 While it works, the frame it is designing or looking at is outlined on the board in your model's colour, with its name and what it is doing, and a panel in the corner says the same. Press **Follow** there, and the board glides to each frame it works on. Following it, the last frame it worked on stays outlined after it stops. When a model works on a frame out of sight, an arrow at the edge of the board points to it with the model's name; press the arrow to go there.
+
+Your model can make drafts for another app's proposals with `create_design`, then `commit_draft` or `discard_draft` them (see Drafts, above), and save a frame or a section as a PNG or WebP file at up to three times its size with `export_design`. A model connected over the MCP address also gets a link to the file that works for a day.
 
 Your model can name a sheet, a frame or a section instead of giving its id, where the name is unique, and each answer tells it the call that usually comes next. If it sends a whole web page as a frame, the sheet keeps what is inside the page's body, moves its styles into the frame's CSS, and tells your model so, rather than refusing it.

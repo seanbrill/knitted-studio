@@ -202,7 +202,25 @@ export interface Design {
   createdAt: string;
   updatedAt: string;
   deletedAt: string | null;
+  /** Set on a sheet made as a draft: out of the project's Designs until it is committed. */
+  draft: DesignDraft | null;
 }
+/**
+ * A draft sheet, made for a proposal (by Mothership, say): `owner` made it, `label` says what for.
+ * Committed, its tabs went into `committedInto` (its own id when it became a sheet of its own),
+ * `frames` mapping each of its frames to its copy there. Discarded, it waits in the Trash.
+ */
+export interface DesignDraft {
+  label: string;
+  owner: string;
+  createdAt: string;
+  committedInto?: string;
+  committedAt?: string;
+  frames?: Record<string, string>;
+  discardedAt?: string;
+}
+/** A draft not yet committed or discarded. */
+export const isOpenDraft = (d: Pick<Design, "draft">) => !!d.draft && !d.draft.committedAt && !d.draft.discardedAt;
 
 // A sheet takes as many sections and frames as it is given: the board loads only what is seen.
 /**

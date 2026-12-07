@@ -71,6 +71,9 @@ const SAY = {
   list_comments: () => "Reading the comments",
   view_comment: () => "Looking at a comment",
   reply_comment: (a) => (a.resolve ? "Answering a comment, and resolving it" : "Answering a comment"),
+  export_design: (a, c) => `Saving a picture of ${c.frame ? quote(c.frame) : a.sectionId ? "a section" : "a frame"}${c.design ? ` of ${quote(c.design)}` : ""}`,
+  commit_draft: (a, c) => `Committing the draft ${c.design ? quote(c.design) : ""}`.trim(),
+  discard_draft: (a, c) => `Discarding the draft ${c.design ? quote(c.design) : ""}`.trim(),
   view_design: (a, c) => `Looking at ${c.frame ? `${quote(c.frame)} on ` : a.frameId ? "a frame of " : a.sectionId ? "a section of " : ""}${c.design ? quote(c.design) : "a design"}`,
   view_sheet: (a) => `Looking at ${Array.isArray(a.yarnIds) ? `${a.yarnIds.length} pictures` : a.folder ? `the pictures in ${quote(a.folder)}` : a.tag ? `the pictures tagged ${a.tag}` : "pictures"} side by side`,
   share_yarn: (a, c) => `Moving ${c.yarn ? quote(c.yarn) : "a file"} ${a.library ? "into the Library, for every project" : "out of the Library"}`,
@@ -192,6 +195,9 @@ export function endOf(name, a, out, store) {
   if (name === "propose_swatch" && out?.id) where.swatchId = out.id;
   if (name === "create_part" && out?.id) where.partId = out.id;
   if (name === "create_design" && out?.id) where.designId = out.id;
+  // Committed, it is on the sheet it went into; discarded, there is nowhere to follow it to.
+  if (name === "commit_draft" && out?.designId) { where.designId = out.designId; where.frameIds = Object.values(out.frames ?? {}); }
+  if (name === "discard_draft") where.designId = undefined;
   // A frame it adds has its id only once it is made.
   if (name === "set_design_frame" && typeof out?.frameId === "string") where.frameIds = [out.frameId];
   if (name === "arrange_design" && Array.isArray(out?.made?.frames) && out.made.frames.length) where.frameIds = [...new Set([...framesOf(name, a), ...out.made.frames])];

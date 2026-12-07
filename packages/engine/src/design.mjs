@@ -425,6 +425,35 @@ export async function renderDesign(store, designId, { sectionId, frameId, tab, s
   } finally { await rm(file, { force: true }); if (!injected) await renderer.close(); }
 }
 
+// ── a frame or section as a picture file ──────────────────────────────────────
+/**
+ * A frame, or a section, drawn as renderDesign draws it for the person (never shrunk for a model)
+ * at 1x, 2x or 3x, saved as PNG or WebP (lossless, so the same pixels) in the library's exports
+ * folder, under the sheet's id. The name says what and which version, so an export is never
+ * mistaken for a later one. Bigger than 16,000 pixels a side, it is drawn smaller, and says so.
+ */
+export async function exportDesign(store, designId, { frameId, sectionId, scale = 1, format = "png", renderer } = {}) {
+  if (!frameId && !sectionId) throw new Error("Say which frame (frameId) or section (sectionId) to export.");
+  if (![1, 2, 3].includes(scale)) throw new Error("scale is 1, 2 or 3.");
+  if (!["png", "webp"].includes(format)) throw new Error('format is "png" or "webp".');
+  const design = getDesignRaw(store, designId);
+  const frame = frameId ? design.sections.flatMap((s) => s.frames).find((f) => f.id === frameId) : null;
+  if (frameId && !frame) throw new Error(`The sheet has no frame "${frameId}". get_design lists its frames.`);
+  const section = frame ? null : findSection(design.sections, sectionId, design.tabs);
+  const png = await renderDesign(store, designId, frame ? { frameId: frame.id, scale, renderer } : { sectionId: section.id, scale, renderer });
+  const out = format === "webp" ? await sharp(png).webp({ lossless: true }).toBuffer() : png;
+  const { width, height } = await sharp(out).metadata();
+  const what = frame ? frame.id : section.id;
+  const dir = join(store.paths.exportsDir, "designs", designId);
+  await mkdir(dir, { recursive: true });
+  const file = join(dir, `${what}-v${design.version}-${scale}x.${format}`);
+  await writeFile(file, out);
+  // The size it was drawn at: smaller than asked only past the largest side.
+  const own = frame ? frame.width : null;
+  const drawnScale = own ? Math.round((width / own) * 100) / 100 : scale;
+  return { file, name: frame ? frame.name : section.name, what: frame ? "frame" : "section", id: what, width, height, scale: drawnScale, asked: scale, format, version: design.version, bytes: out.length };
+}
+
 // ── what a model sees ─────────────────────────────────────────────────────────
 /** The most a model is shown of a picture, a side, and how forModel cuts a tall one into columns. */
 const MODEL_MAX = 2000;

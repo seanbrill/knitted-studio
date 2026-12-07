@@ -1,25 +1,30 @@
 "use client";
 
 // A project's design sheets: each a whole site on one board, in labelled sections. Start one
-// from the brand or blank, or ask the model to design one.
+// from the brand or blank, or ask the model to design one. With Drafts on (?drafts=1), the drafts
+// a model made for a proposal too, first and marked, and those discarded and still in the Trash.
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
 import { api } from "@knitted/core/client";
 import type { DesignMeta, Swatch } from "@knitted/core";
-import { Button, Dialog, EmptyState, Field, IconButton, Input, Menu, SkeletonSection, useToast, icons } from "@knitted/ui";
+import { Button, Dialog, EmptyState, Field, IconButton, Input, Menu, SkeletonSection, Switch, useToast, icons } from "@knitted/ui";
 import { timeAgo, useLive } from "@/lib/hooks";
 import { leadOf, useMarks } from "@/lib/agent";
 import { ModelMark } from "./ModelMark";
 import { brandKey, frameDoc, framePicUrl } from "@/lib/design";
 import { AskModelButton, aboutDesign } from "./AskModel";
+import { CommitDraft, DiscardedDrafts } from "./Drafts";
 
-const { Plus, MessageSquare, MoreHorizontal, Copy, Trash2, Download } = icons;
+const { Plus, MessageSquare, MoreHorizontal, Copy, Trash2, Download, GitMerge } = icons;
 const START = [
   { value: "brand", label: "From your brand", what: "Foundations, a Header and Footer every page shares, and a home page made of blocks, on a computer and a phone, drawn with your Swatch: its words and pictures are yours to fill in." },
   { value: "blank", label: "Blank", what: "One empty section, for you or your model to fill." },
 ] as const;
+
+/** A draft still open: made for a proposal, not committed or discarded. */
+const isDraft = (d: DesignMeta) => !!d.draft && !d.draft.committedAt && !d.draft.discardedAt;
 
 /** "4 sections, 10 frames", and the patterns, Yarn and parts placed beside them: ", 2 pieces". More than one tab leads: "2 tabs, ". */
 export const counts = (d: Pick<DesignMeta, "sections"> & { tabs?: unknown[] }) => {
@@ -31,7 +36,16 @@ export const counts = (d: Pick<DesignMeta, "sections"> & { tabs?: unknown[] }) =
 
 export function DesignsView({ projectId }: { projectId: string }) {
   const toast = useToast();
-  const { data: designs, refresh } = useLive(() => api.designs.list(projectId), [projectId]);
+  const router = useRouter();
+  const path = usePathname();
+  const withDrafts = useSearchParams().get("drafts") === "1";
+  const { data: sheets, refresh: refreshSheets } = useLive(() => api.designs.list(projectId), [projectId]);
+  const { data: drafts, refresh: refreshDrafts } = useLive(() => api.designs.drafts(projectId), [projectId]);
+  const refresh = async () => { await Promise.all([refreshSheets(), refreshDrafts()]); };
+  // Drafts first, marked, with the switch on; the switch shows while there are any.
+  const designs = sheets && (withDrafts ? [...(drafts?.open ?? []), ...sheets] : sheets);
+  const draftCount = (drafts?.open.length ?? 0) + (drafts?.discarded.length ?? 0);
+  const [committing, setCommitting] = useState<DesignMeta | null>(null);
   const { data: swatches } = useLive(() => api.swatches.list(projectId), [projectId]);
   const { data: project } = useLive(() => api.projects.get(projectId), [projectId]);
   const swatch = swatches?.find((s) => s.id === project?.swatchId) ?? swatches?.[0];
@@ -52,6 +66,12 @@ export function DesignsView({ projectId }: { projectId: string }) {
     <section aria-labelledby="designs-h">
       <div style={{ display: "flex", alignItems: "center", gap: "var(--space-3)", flexWrap: "wrap", marginBottom: "var(--space-4)" }}>
         <h2 id="designs-h" className="h2" style={{ margin: 0, flex: 1 }}>Designs</h2>
+        {(draftCount > 0 || withDrafts) && (
+          <label className="body-sm" style={{ display: "inline-flex", alignItems: "center", gap: "var(--space-2)", cursor: "pointer" }}>
+            <Switch checked={withDrafts} label={`Drafts${drafts?.open.length ? `, ${drafts.open.length} open` : ""}`} onCheckedChange={(on) => router.replace(on ? `${path}?drafts=1` : path)} />
+            Drafts{drafts?.open.length ? <span className="muted">{drafts.open.length}</span> : null}
+          </label>
+        )}
         <AskModelButton about={aboutDesign(projectId)} />
         <Button variant="primary" onClick={() => setCreating(true)}><Plus size={14} aria-hidden /> New design</Button>
       </div>
@@ -61,13 +81,17 @@ export function DesignsView({ projectId }: { projectId: string }) {
           <ul className="arrive-list" style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))", gap: "var(--space-4)" }}>
             {designs.map((d) => (
               <li key={d.id} className="card card-link" style={{ padding: "var(--space-3)", position: "relative" }}>
-                <Link href={`/projects/${projectId}/designs/${d.id}`} aria-label={`Open ${d.name}${noted(d.id) ? `, ${commentsWords(noted(d.id))}` : ""}`} style={{ position: "absolute", inset: 0, zIndex: 1, borderRadius: "var(--radius-md)" }} />
+                <Link href={`/projects/${projectId}/designs/${d.id}`} aria-label={`Open ${d.draft ? "the draft " : ""}${d.name}${noted(d.id) ? `, ${commentsWords(noted(d.id))}` : ""}`} style={{ position: "absolute", inset: 0, zIndex: 1, borderRadius: "var(--radius-md)" }} />
                 <ModelMark mark={marks.get(d.id)} lead={lead === d.id} />
                 <Preview design={d} swatch={swatch} projectId={projectId} />
-                <p className="label" style={{ margin: "var(--space-3) 0 0", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{d.name}</p>
+                <p className="label" style={{ margin: "var(--space-3) 0 0", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{isDraft(d) && <span className="draft-badge" style={{ marginRight: 8 }}>Draft</span>}{d.name}</p>
+                {isDraft(d) && <p className="body-sm" style={{ margin: "2px 0 0", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={`For ${d.draft!.label}, by ${d.draft!.owner}`}>For {d.draft!.label}, by {d.draft!.owner}</p>}
                 <p className="body-sm" style={{ margin: "2px 0 0", color: "var(--ink-muted)" }}>{counts(d)}, changed {timeAgo(d.updatedAt)}{noted(d.id) > 0 && <span className="comment-count" title={commentsWords(noted(d.id))} style={{ marginLeft: 8 }}><MessageSquare size={12} aria-hidden />{noted(d.id)}</span>}</p>
                 <span style={{ position: "absolute", top: 8, right: 8, zIndex: 2 }}>
-                  <Menu trigger={<IconButton label={`Actions for ${d.name}`}><MoreHorizontal size={16} /></IconButton>} items={[
+                  <Menu trigger={<IconButton label={`Actions for ${d.name}`}><MoreHorizontal size={16} /></IconButton>} items={isDraft(d) ? [
+                    { label: "Commit...", icon: <GitMerge size={14} />, onSelect: () => setCommitting(d) },
+                    { label: "Discard", icon: <Trash2 size={14} />, danger: true, onSelect: () => void act(() => api.designs.discard(d.id), `Discarded ${d.name}. It is in the Trash, below.`, () => api.designs.restore(d.id)) },
+                  ] : [
                     { label: "Make a copy", icon: <Copy size={14} />, onSelect: () => void act(() => api.designs.duplicate(d.id), `Copied ${d.name}`) },
                     { label: "Download the code", icon: <Download size={14} />, onSelect: () => { window.location.href = api.designs.codeUrl(d.id); } },
                     { label: "Download everything, with a style guide", icon: <Download size={14} />, onSelect: () => { window.location.href = api.designs.bundleUrl(d.id); } },
@@ -78,6 +102,8 @@ export function DesignsView({ projectId }: { projectId: string }) {
             ))}
           </ul>
         )}
+      {withDrafts && drafts && <DiscardedDrafts list={drafts.discarded} onChanged={refresh} />}
+      {committing && <CommitDraft draft={committing} projectId={projectId} open onOpenChange={(o) => !o && setCommitting(null)} />}
       <NewDesign projectId={projectId} open={creating} onOpenChange={setCreating} />
     </section>
   );

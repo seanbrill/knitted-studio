@@ -6,7 +6,7 @@
 // ds_... in Cosmic Comics: create_design makes one" puts it on the next step. So does taking a
 // name where one is unique ("Website", "Home"), which spares it carrying ids from call to call.
 
-import { NotFoundError, agentState, getDesign, listDesigns } from "@knitted/core/node";
+import { NotFoundError, agentState, draftDone, getDesign, listDesigns } from "@knitted/core/node";
 
 /** A problem with an id or a name: said to the model as it is, never as the studio says it to a person. */
 export class RefProblem extends Error { constructor(m) { super(m); this.kind = "not_found"; } }
@@ -21,6 +21,9 @@ const listOf = (xs, most = 8) => {
   return more > 0 ? `${shown.join(", ")} and ${more} more` : body;
 };
 const named = (x) => `${x.name} (${x.id})`;
+// A project's sheets as a model may name them: its drafts too, which only a draft's own work uses.
+const sheetsOf = (store, projectId) => listDesigns(store, projectId, { drafts: true });
+const sheetNamed = (x) => `${named(x)}${x.draft && !x.draft.committedAt ? ", a draft" : ""}`;
 // The id's own characters, without its kind: a model that makes up a design id often does it from the project's.
 const tail = (id) => String(id ?? "").replace(/^[a-z]{2}_/, "");
 
@@ -53,23 +56,29 @@ export function resolveProject(store, ref) {
 
 /** What a project's designs are, in words, and what to do when it has none. */
 function designsIn(store, p) {
-  const ds = listDesigns(store, p.id);
-  return ds.length ? `${p.name}'s designs: ${listOf(ds.map(named))}.` : `${p.name} (${p.id}) has no design sheet yet: create_design makes one.`;
+  const ds = sheetsOf(store, p.id);
+  return ds.length ? `${p.name}'s designs: ${listOf(ds.map(sheetNamed))}.` : `${p.name} (${p.id}) has no design sheet yet: create_design makes one.`;
 }
 
-/** A design by id, or by its name in the project (or in any project, when that name is only one's). */
-export function resolveDesign(store, ref, { projectId, session } = {}) {
+/**
+ * A design by id, or by its name in the project (or in any project, when that name is only one's).
+ * Drafts are found too. `closed`: a draft already committed or discarded is given by its id as it
+ * is, for commit_draft and discard_draft, which say what happened to it.
+ */
+export function resolveDesign(store, ref, { projectId, session, closed } = {}) {
   const d = tryGet(() => getDesign(store, ref));
   if (d && !d.deletedAt && (!projectId || d.projectId === projectId)) return d;
-  const pool = projectId ? listDesigns(store, projectId) : projects(store).flatMap((p) => listDesigns(store, p.id));
+  if (d?.deletedAt && d.draft && closed && (!projectId || d.projectId === projectId)) return d;
+  const pool = projectId ? sheetsOf(store, projectId) : projects(store).flatMap((p) => sheetsOf(store, p.id));
   const byName = pool.filter((x) => norm(x.name) === norm(ref));
   if (byName.length === 1) return byName[0];
   if (byName.length > 1) throw new RefProblem(`More than one design is called "${ref}": ${listOf(byName.map((x) => `${named(x)} in ${store.getProject(x.projectId).name}`))}. Give its id.`);
   if (d && projectId && d.projectId !== projectId) throw new RefProblem(`The design ${named(d)} is in ${store.getProject(d.projectId).name} (${d.projectId}), not in the project you named.`);
+  if (d?.deletedAt && d.draft) throw new RefProblem(`${named(d)} was a draft, and is closed. ${draftDone(store, d) ?? ""}${d.draft.discardedAt ? " The person can bring it back from the project's Designs, with Drafts on." : " Work on that sheet now."}`);
   if (d?.deletedAt) throw new RefProblem(`The design ${named(d)} was deleted${d.deletedAt ? ` on ${d.deletedAt.slice(0, 10)}` : ""}. The person can bring it back from Designs. ${designsIn(store, store.getProject(d.projectId))}`);
   const p = projectId ? store.getProject(projectId) : guessProject(store, { designId: ref }, session);
   if (p) throw new RefProblem(`No design ${JSON.stringify(String(ref))} in ${named(p)}. ${designsIn(store, p)}`);
-  const withDesigns = projects(store).map((x) => ({ x, n: listDesigns(store, x.id).length })).filter((y) => y.n);
+  const withDesigns = projects(store).map((x) => ({ x, n: sheetsOf(store, x.id).length })).filter((y) => y.n);
   throw new RefProblem(`No design ${JSON.stringify(String(ref))}. ${withDesigns.length ? `Projects with designs: ${listOf(withDesigns.map(({ x, n }) => `${named(x)}, ${n}`))}. list_designs lists a project's.` : "No project has a design sheet yet: create_design makes one."}`);
 }
 
@@ -104,12 +113,15 @@ export function resolvePattern(store, ref, { projectId, session } = {}) {
   throw new RefProblem(`No pattern ${JSON.stringify(String(ref))}. list_patterns lists a project's patterns.`);
 }
 
+/** The tools that answer for a draft already committed or discarded, by saying what happened. */
+const CLOSED_OK = new Set(["commit_draft", "discard_draft"]);
+
 /**
  * The arguments with every project, design, frame and pattern made an id, and a design filled in
  * when it was left out of a call that needs one and the project has only one. Throws a RefProblem
  * that says what exists when one is not there.
  */
-export function resolveArgs(schema, args, { store, session } = {}) {
+export function resolveArgs(schema, args, { store, session, tool } = {}) {
   const props = schema?.properties ?? {};
   const out = { ...args };
   const has = (k) => k in props && out[k] !== undefined && out[k] !== null && out[k] !== "";
@@ -119,13 +131,14 @@ export function resolveArgs(schema, args, { store, session } = {}) {
   const hint = !("projectId" in props) && out.projectId ? tryGet(() => resolveProject(store, out.projectId))?.id : undefined;
   const scope = has("projectId") ? out.projectId : hint;
   if (has("designId")) {
-    const d = resolveDesign(store, out.designId, { projectId: scope, session });
+    const d = resolveDesign(store, out.designId, { projectId: scope, session, closed: CLOSED_OK.has(tool) });
     out.designId = d.id;
     if (has("frameId")) out.frameId = resolveFrame(getDesign(store, d.id), out.frameId);
   } else if ("designId" in props && schema.required?.includes("designId")) {
     // Left out: the project's only design, or what to do next.
     const pj = scope ? store.getProject(scope) : guessProject(store, out, session);
-    const ds = pj ? listDesigns(store, pj.id) : [];
+    // A draft counts: with one open beside the sheet, which one is never guessed.
+    const ds = pj ? sheetsOf(store, pj.id) : [];
     if (ds.length === 1) { out.designId = ds[0].id; if (has("frameId")) out.frameId = resolveFrame(getDesign(store, ds[0].id), out.frameId); }
     else throw new RefProblem(`Say which design, by designId: its id or its name. ${pj ? designsIn(store, pj) : "list_designs lists a project's designs; create_design makes one."}`);
   }

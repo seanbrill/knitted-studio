@@ -219,6 +219,12 @@ Big sheets, and many frames at once:
 
 Pieces: a sheet can hold the project's own things beside its pages, such as a campaign's posts beside the landing page they go with. arrange_design addPiece puts a pattern, a Yarn picture or video, or a part in a section (kind pattern, yarn or part, and its id), drawn as it is now by the same renderer as the editor, at its own size or width pixels wide in its own shape. A piece is the thing itself, not a copy and not code: get_design lists it with its kind and id, set_design_frame will not take its HTML, and to change it you change the thing (a pattern with describe_pattern, then update_stitch or apply_batch; a part with edit_part). The sheet shows the change at once. A pattern can be shown at another of the sizes it knits at, laid out there, with size on addPiece or set_design_frame (own for its own): a campaign's Story beside its Post, from one pattern. That changes only the sheet; the pattern keeps its size.
 
+Drafts, for work that waits on someone's yes (a proposal, a task another app approves):
+- create_design with draft {label, owner} makes a sheet of its own that is not in the project's Designs: the person sees it only with Drafts on, marked as a draft for its label. Work on it with every tool, as on any sheet; list_designs lists it with drafts: true.
+- Approved: commit_draft into one of the project's sheets (each of its tabs becomes a tab there, in one change Undo takes back; tabs or sections for only some), or into "new" to make it a sheet of its own. Its answer maps each draft frame's id to the new one.
+- Rejected: discard_draft sends it to the Trash, where the person can bring it back. Committing or discarding again says what already happened and changes nothing.
+- To show a frame or section elsewhere: export_design saves it as a PNG or WebP at 1x, 2x or 3x, and answers with the file's path and, over HTTP, a link that works for a day.
+
 When you are done, say what you designed, section by section, and what the person should look at: copy to check, pictures still to choose.`,
 
   layers: `# Layers: every property of a page's layers

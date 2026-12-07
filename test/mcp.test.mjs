@@ -407,7 +407,8 @@ test("a model names itself for its work before anything else, and the studio cal
   await assert.rejects(runTool("list_projects", {}, one), /^Error: Name yourself first: call set_session_name with a few words for the work you are doing, like "Mothership app redesign".*Then call list_projects again\.$/);
   assert.ok((await runTool("get_studio_info", {}, one)).version);
   await assert.rejects(runTool("set_session_name", { name: "   " }, one), /Give a name of a few words/);
-  await assert.rejects(runTool("set_session_name", { name: "x".repeat(41) }, one), /keep it to 40/);
+  await assert.rejects(runTool("set_session_name", { name: "x".repeat(65) }, one), /keep it to 64/);
+  assert.equal((await runTool("set_session_name", { name: "Mothership: mothership/notifications/notification-center" }, await as("s-long"))).name.length, 56, "a Mothership name, project and task, fits");
   assert.deepEqual(await runTool("set_session_name", { name: "  Mothership   app redesign " }, one), { name: "Mothership app redesign", next: "Carry on: list_projects, if you do not know where to start." });
   assert.ok(Array.isArray(await runTool("list_projects", {}, one)));
   // A second of the same name is numbered, and told so.
@@ -469,7 +470,7 @@ test("the studio names a model by what its client said it is", async () => {
   assert.equal(clientLabel("notch-agent"), "notch-agent");
   assert.equal(clientLabel(""), "A model");
   assert.equal(clientLabel(undefined), "A model");
-  assert.equal(clientLabel("x".repeat(100)).length, 40);
+  assert.equal(clientLabel("x".repeat(100)).length, 64, "as long as a session's own name may be");
 });
 
 // ── Folders: a model sorts a project the way its person thinks of it ──
@@ -1404,4 +1405,55 @@ test("the same call refused the same way three times is told it is going round i
   // A call that works starts the count again.
   await tools.list_projects();
   assert.doesNotMatch(await again(), /third time/);
+});
+
+test("drafts: made for a proposal, out of Designs until committed, one change on the sheet it goes into, or discarded to the Trash; again says what happened", async () => {
+  const t = toolByName();
+  const pj = await tools.create_project({ name: "Draft house" });
+  const site = await tools.create_design({ projectId: pj.id, name: "App", start: "blank" });
+  await tools.set_design_frame({ designId: site.id, section: "Pages", name: "Home", html: "<h1>Home</h1>", css: "h1{margin:0}" });
+  const d = await tools.create_design({ projectId: pj.id, name: "Draft: Bell", start: "blank", draft: { label: "Notification bell", owner: "Mothership: mothership/bell" } });
+  assert.deepEqual([d.draft.label, d.draft.owner], ["Notification bell", "Mothership: mothership/bell"]);
+  assert.equal(lastCall().where.designId, d.id);
+  await tools.set_design_frame({ designId: "Draft: Bell", section: "Bell", name: "Bell open", html: "<h1>Bell</h1>", css: "h1{margin:0}" });
+  // Not in Designs, but counted; with drafts, listed as one.
+  const listed = await tools.list_designs({ projectId: pj.id });
+  assert.deepEqual([listed.designs.map((x) => x.name), listed.drafts], [["App"], "1 open draft is not listed: drafts: true lists it."]);
+  assert.deepEqual((await tools.list_designs({ projectId: pj.id, drafts: true })).designs.find((x) => x.id === d.id).draft.label, "Notification bell");
+  // With a draft open beside the sheet, which one is never guessed.
+  await assert.rejects(tools.get_design({ projectId: pj.id }), /Say which design.*Draft: Bell \(ds_\w+\), a draft/);
+
+  // Committed into the sheet, by name: the frames' new ids; again, the same answer and no change.
+  const c = await tools.commit_draft({ designId: d.id, into: "App" });
+  assert.match(c.said, /^Committed into "App" \(ds_\w+\): the frames are f\d+\. Undo on that sheet takes it back\.$/);
+  assert.equal(c.designId, site.id);
+  assert.deepEqual(Object.keys(c.frames).length, 1);
+  assert.equal(lastCall().summary, 'Committing the draft "Draft: Bell"');
+  assert.deepEqual(lastCall().where.frameIds, Object.values(c.frames), "the board outlines the frames it put there");
+  const again = await tools.commit_draft({ designId: d.id, into: "App" });
+  assert.equal(again.already, true);
+  assert.equal(again.version, c.version);
+  await assert.rejects(tools.get_design({ designId: d.id }), /was a draft, and is closed\. Already committed into "App" .*Work on that sheet now\./);
+  await assert.rejects(tools.commit_draft({ designId: site.id, into: "new" }), /is not a draft/);
+
+  // Discarded: to the Trash; again says when; read, it says where the person brings it back.
+  const e = await tools.create_design({ projectId: pj.id, name: "Draft: Feed", start: "blank", draft: { label: "Feed", owner: "Mothership: mothership/feed" } });
+  const x = await tools.discard_draft({ designId: "Draft: Feed" });
+  assert.match(x.said, /^Discarded: "Draft: Feed" is in the Trash until \d{4}-\d\d-\d\d, in the project's Designs with Drafts on/);
+  assert.equal(lastCall().where.designId, undefined, "nowhere to follow it to");
+  assert.match((await tools.discard_draft({ designId: e.id })).said, /^Already discarded at /);
+  await assert.rejects(tools.view_design({ designId: e.id }), /was a draft, and is closed\. Already discarded .* The person can bring it back from the project's Designs, with Drafts on\./);
+
+  // Exported: the file, and a link under the MCP key over HTTP; none over stdio. The engine's drawing is in test/e2e.
+  const asked = [];
+  const engine = { exportDesign: async (_s, id, o) => { asked.push({ id, ...o }); return { file: `/lib/exports/designs/${id}/f1-v3-2x.png`, what: "frame", id: "f1", name: "Home", width: 2880, height: 1800, scale: 2, asked: 2, format: "png", version: 3, bytes: 99 }; } };
+  const ex = await t.export_design.handler({ designId: site.id, frameId: "f1", scale: 2 }, { store, engine, exportsUrl: "http://127.0.0.1:1/api/mcp/k/exports" });
+  assert.deepEqual(asked, [{ id: site.id, frameId: "f1", sectionId: undefined, scale: 2, format: "png" }]);
+  assert.equal(ex.url, `http://127.0.0.1:1/api/mcp/k/exports/designs/${site.id}/f1-v3-2x.png`);
+  assert.ok(Date.parse(ex.until) > Date.now() + 86_000_000);
+  assert.match(ex.said, /^Saved the frame f1, "Home", at version 3 of the sheet: 2880 by 1800 pixels, PNG\. The link works for a day/);
+  assert.equal((await t.export_design.handler({ designId: site.id, sectionId: "Pages" }, { store, engine })).url, undefined);
+  await assert.rejects(t.export_design.handler({ designId: site.id }, { store, engine }), /Give frameId for one frame, or sectionId/);
+  const { READ_ONLY } = await import("@knitted/mcp/tools");
+  assert.ok(READ_ONLY.has("export_design") && !READ_ONLY.has("commit_draft") && !READ_ONLY.has("discard_draft"));
 });

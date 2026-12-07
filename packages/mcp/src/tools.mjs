@@ -20,7 +20,9 @@
 import { checkLayers, outlineLayers, componentFinder, blockLines, findBlock, slotsOf, slotWords, applyCommand, claimTexts, findSection, findTab, noSuchSection, sectionsOn, styleOf, frameSize, DESIGN_DEVICES, TOKEN_NAMES, instanceOf, joinFolder, motionLint, sceneChange, parentOf, partFromStitches, preflight, uniqueSlotName, checkPost, metricsLine, COLOR_ROLES, FOLDER_SECTIONS, PLATFORMS, PRESETS, SIZES, KNIT_SIZES, sizeNamed, CommandSchema } from "@knitted/core";
 import { GUIDE, GUIDE_TOPICS } from "./guide.mjs";
 import { LIBRARY_ID, briefDiff, describeAutomation, isLinkedInPage, unstyledClasses } from "@knitted/core";
-import { briefsWaiting, createAutomation, getRun, listAutomations, listRuns } from "@knitted/core/node";
+import { briefsWaiting, commitDraft, createAutomation, discardDraft, getRun, listAutomations, listDrafts, listRuns } from "@knitted/core/node";
+import { basename } from "node:path";
+import { resolveDesign } from "./resolve.mjs";
 import { nameSession, setYarnScope, activeSwatch, cancelPost, createPost, getAccount, getPost, listAccounts, listPosts, postInsights, validatePost, cleanFolder, cropToYarn, getBrief, pdfText, readWebsite, setProfile, viewVideo, viewYarn, createFolder, createPart, editPart, partUsage, createSwatch, createSwatchFromProposal, folderCounts, getKnit, getPart, getYarn, setKnitFavorite, setKnitPost, setKnitTags, importYarn, importYarnFromPath, importYarnFromUrl, searchStock, addStock, saveDrawing, drawSheet, planGeneration, startGeneration, createCopy, createDesign, changeDesign, codeHash, getDesign, listDesigns, withPieces, listComments, replyComment, knitPath, listFolders, listKnits, countKnits, changedSince, withVersions, listParts, listYarn, moveAllToFolder, proposeFromWebsite, renameFolder, setCopyText, uploadTempPath, updateYarn, ensureBuiltinParts, SUPPORTED } from "@knitted/core/node";
 
 const obj = (properties, required = []) => ({ type: "object", properties, required, additionalProperties: false });
@@ -60,13 +62,15 @@ function into(store, projectId, library, reference) {
   return LIBRARY_ID;
 }
 
-export const READ_ONLY = new Set(["get_guide", "get_studio_info", "set_session_name", "list_projects", "get_project", "list_yarn", "view_yarn", "get_brand_guidelines", "get_brief", "read_website", "list_patterns", "get_pattern", "describe_pattern", "list_parts", "list_presets", "list_voices", "preview_pattern", "check_pattern", "check_claims", "get_job", "list_knits", "list_folders", "list_social_accounts", "list_posts", "post_insights", "search_stock", "view_sheet", "list_designs", "get_design", "view_design", "list_comments", "view_comment", "list_blocks", "list_automations", "get_automation_run"]);
+export const READ_ONLY = new Set(["get_guide", "get_studio_info", "set_session_name", "list_projects", "get_project", "list_yarn", "view_yarn", "get_brand_guidelines", "get_brief", "read_website", "list_patterns", "get_pattern", "describe_pattern", "list_parts", "list_presets", "list_voices", "preview_pattern", "check_pattern", "check_claims", "get_job", "list_knits", "list_folders", "list_social_accounts", "list_posts", "post_insights", "search_stock", "view_sheet", "list_designs", "get_design", "view_design", "export_design", "list_comments", "view_comment", "list_blocks", "list_automations", "get_automation_run"]);
 
 // When the process answering started. A build made after it means an older copy is answering.
 const STARTED_AT = new Date(Date.now() - process.uptime() * 1000).toISOString();
 
 // ── design sheets ─────────────────────────────────────────────────────────────
 const DESIGN = str("The design sheet's id, like ds_01..., or its name");
+/** How long export_design's link works: a day, from the export. The studio's route checks the file's time. */
+export const EXPORT_LINK_MS = 86_400_000;
 const DEVICE = { type: "string", enum: ["desktop", "tablet", "mobile"], description: "desktop is 1440 wide, tablet 834, mobile 390. Or give width." };
 /** A piece as a model reads it: what it is, by id, and how to change it. */
 const pieceOut = (p) => ({ kind: p.kind, id: p.id, ...(p.size ? { size: p.size } : {}), ...(p.gone ? { gone: true } : {}),
@@ -134,6 +138,8 @@ export function nextStep(...steps) {
 }
 const firstFrame = (sections) => sections.flatMap((x) => x.frames).find((f) => !f.piece);
 
+/** A draft as a model reads it: what it is for, who made it, and that it is not the project's yet. */
+const draftOut = (x) => ({ label: x.label, owner: x.owner, since: x.createdAt, note: "A draft: not part of the project's Designs until commit_draft. Every change works on it as on any sheet." });
 function designOut(store, raw, { code = false, sectionId, page, tab } = {}) {
   const d = withPieces(store, raw);
   // One section, wherever it is; one tab, when named; or the whole sheet, tab by tab.
@@ -161,7 +167,7 @@ function designOut(store, raw, { code = false, sectionId, page, tab } = {}) {
     return { ...head, frameCount: s.frames.length, ...(on.length ? { frames: on.map((f) => frameOut(f, code, status.get(f.id), fo)) } : {}) };
   });
   return {
-    id: d.id, name: d.name, version: d.version, tabs: tabsOut(d), ...(t && d.tabs.length > 1 ? { tab: { id: t.id, name: t.name } } : {}), frameCount: total, sections: out,
+    id: d.id, name: d.name, version: d.version, ...(raw.draft && !raw.draft.committedAt ? { draft: draftOut(raw.draft) } : {}), tabs: tabsOut(d), ...(t && d.tabs.length > 1 ? { tab: { id: t.id, name: t.name } } : {}), frameCount: total, sections: out,
     ...(labels.length ? { labels } : {}), labelStyles: stylesLine(d), ...(d.components?.length ? { components: componentsLine(d) } : {}),
     ...(pages > 1 ? { page: n, pages, ...(n < pages ? { next: nextStep(["get_design", { designId: d.id, ...(sectionId ? { sectionId } : tab ? { tab: t.name } : {}), ...(code ? { code } : {}), page: n + 1 }, `for frames ${to + 1} to ${Math.min(total, to + per)} of ${total}`]) } : {}) } : {}),
   };
@@ -444,7 +450,7 @@ export const TOOLS = [
   { name: "get_studio_info", description: "Which knitted is answering you: its version, when the build that is running was made (builtAt, null when it runs from source) and when it started (startedAt), the folder its library is in (home), and how many tools it has. When the app on this computer was built after builtAt, an older copy is still running: ask the person to quit knitted and open it again.", inputSchema: obj({}),
     async handler(_, { store, tools }) { return { version: process.env.KNITTED_VERSION || "unknown", builtAt: process.env.KNITTED_BUILT_AT || null, startedAt: STARTED_AT, home: store.paths.root, toolCount: tools?.length ?? TOOLS.length, ...(tools ? { of: TOOLS.length, note: "This connection asked for some of knitted's tools (?tools= on its address), so toolCount is how many it has." } : {}) }; } },
 
-  { name: "set_session_name", description: "NAME yourself for the person, before anything else: a few words for the work you are doing, like \"Mothership app redesign\" or \"Spring launch posts\". The studio shows it on what you do and in Follow, so the person can tell you from other models at work and follow you. Other tools wait until you have. Call it again when your work changes.", inputSchema: obj({ name: str("A few words, up to 40 characters, for the work you are doing") }, ["name"]),
+  { name: "set_session_name", description: "NAME yourself for the person, before anything else: a few words for the work you are doing, like \"Mothership app redesign\" or \"Spring launch posts\". The studio shows it on what you do and in Follow, so the person can tell you from other models at work and follow you. Other tools wait until you have. Call it again when your work changes.", inputSchema: obj({ name: str("A few words, up to 64 characters, for the work you are doing") }, ["name"]),
     async handler({ name }, { store, session, client }) {
       if (!session) return { name: client ?? "A model", note: "This connection has no session of its own, so the studio shows the name of the app you are in." };
       const me = nameSession(store, session, client ?? "A model", name);
@@ -975,11 +981,12 @@ export const TOOLS = [
   // Each section of a project has folders of its own, which hold things and other folders.
   // Filing a thing changes nothing about it. There is no tool to delete a folder: a person
   // does that in the studio, and what was in it moves up, so nothing is lost either way.
-  { name: "list_designs", description: "A project's design sheets: whole sites on boards like a Figma file, in tabs of labelled sections of frames. Each frame is a screen or a piece of one, in HTML and CSS. Says each sheet's tabs and sections and how many frames each has: get_design reads one.", inputSchema: obj({ projectId: PROJECT }, ["projectId"]),
-    async handler({ projectId }, { store }) {
-      const designs = listDesigns(store, projectId).map((d) => ({ id: d.id, name: d.name, version: d.version, frameCount: frameTotal(d.sections), tabs: d.tabs.map((t) => t.name),
+  { name: "list_designs", description: "A project's design sheets: whole sites on boards like a Figma file, in tabs of labelled sections of frames. Each frame is a screen or a piece of one, in HTML and CSS. Says each sheet's tabs and sections and how many frames each has: get_design reads one. Drafts (create_design with draft) are listed only with drafts: true.", inputSchema: obj({ projectId: PROJECT, drafts: { type: "boolean", description: "The project's open drafts too, each saying what it is for and who made it" } }, ["projectId"]),
+    async handler({ projectId, drafts }, { store }) {
+      const designs = listDesigns(store, projectId, { drafts: !!drafts }).map((d) => ({ id: d.id, name: d.name, ...(d.draft && !d.draft.committedAt ? { draft: { label: d.draft.label, owner: d.draft.owner, since: d.draft.createdAt } } : {}), version: d.version, frameCount: frameTotal(d.sections), tabs: d.tabs.map((t) => t.name),
         sections: d.sections.map((s) => ({ id: s.id, name: s.name, ...(d.tabs.length > 1 ? { tab: d.tabs.find((t) => t.id === s.tab)?.name } : {}), frames: s.frames.length })), updatedAt: d.updatedAt }));
-      return { designs, next: designs.length
+      const hidden = drafts ? 0 : listDrafts(store, projectId).open.length;
+      return { designs, ...(hidden ? { drafts: `${hidden} open draft${hidden === 1 ? " is" : "s are"} not listed: drafts: true lists ${hidden === 1 ? "it" : "them"}.` } : {}), next: designs.length
         ? nextStep(["get_design", { designId: designs[0].id }, `to read ${designs[0].name}`], ["view_design", { designId: designs[0].id }, "to look at it"])
         : nextStep(["create_design", { projectId, name: "Website" }, "to start one: this project has no design sheet yet"]) };
     } },
@@ -1000,8 +1007,9 @@ export const TOOLS = [
           ? nextStep(["get_design", { designId: d.id, frameId: f.id }, "to read one frame's code"], ["view_design", { designId: d.id, ...look }, "to look at it"], other && ["get_design", { designId: d.id, tab: other.name }, `for the tab ${other.name}`])
           : nextStep(["set_design_frame", { designId: d.id, section: here[0]?.name ?? "Pages", name: "Home", html: "...", css: "..." }, "to add the first page"], other && ["get_design", { designId: d.id, tab: other.name }, `for the tab ${other.name}`])) };
     } },
-  { name: "create_design", description: "START a design sheet for a whole site. start \"brand\" (the default) begins with two tabs: Foundations (colours, type, buttons and fields, drawn with the brand's Swatch; and the Header and Footer, the sheet's own components, copied from blocks) and Pages (Home, made of blocks between them, on desktop and mobile, marked Draft). Its slots are empty, to fill from the Brief. \"blank\" begins with one empty Pages section. Then add pages with add_page, change them with edit_frame. Read get_guide designing first.", inputSchema: obj({ projectId: PROJECT, name: str("Like \"Website\" or \"Spring launch page\""), start: { type: "string", enum: ["brand", "blank"] } }, ["projectId", "name"]),
-    async handler({ projectId, name, start }, { store }) { const d = createDesign(store, projectId, { name, start }, "model"); const f = firstFrame(d.sections);
+  { name: "create_design", description: "START a design sheet for a whole site. start \"brand\" (the default) begins with two tabs: Foundations (colours, type, buttons and fields, drawn with the brand's Swatch; and the Header and Footer, the sheet's own components, copied from blocks) and Pages (Home, made of blocks between them, on desktop and mobile, marked Draft). Its slots are empty, to fill from the Brief. \"blank\" begins with one empty Pages section. Then add pages with add_page, change them with edit_frame. Read get_guide designing first. With draft, it is a sheet for a proposal: out of the project's Designs (the person sees it with Drafts on) until commit_draft puts it into one of the project's sheets, or makes it a sheet of its own, and discard_draft sends it to the Trash.", inputSchema: obj({ projectId: PROJECT, name: str("Like \"Website\" or \"Spring launch page\""), start: { type: "string", enum: ["brand", "blank"] },
+      draft: obj({ label: str("What the draft is for, like \"Notification center\". The person sees it on the draft"), owner: str("Who made it and for what, like \"Mothership: mothership/notifications\"") }, ["label", "owner"]) }, ["projectId", "name"]),
+    async handler({ projectId, name, start, draft }, { store }) { const d = createDesign(store, projectId, { name, start, ...(draft ? { draft } : {}) }, "model"); const f = firstFrame(d.sections);
       return { ...designOut(store, d), next: f
         ? `${nextStep(["view_design", { designId: d.id }, "to see it"], ["set_design_frame", { designId: d.id, frameId: f.id, html: "...", css: "..." }, `to make ${f.name} the business's own`])} Its frames' code is the starter's, and get_design marks it so: when you rewrite a frame's html, send its css too.`
         : nextStep(["set_design_frame", { designId: d.id, section: d.sections[0]?.name ?? "Pages", name: "Home", html: "...", css: "..." }, "to add the first page"]) }; } },
@@ -1120,6 +1128,29 @@ export const TOOLS = [
       const first = bad ?? f ?? firstFrame(s ? [s] : onTab);
       const next = first ? ` ${nextStep(["set_design_frame", { designId, frameId: first.id, html: "...", css: "..." }, bad ? `to fix ${bad.id}, as named above` : "to change a frame"], !f && ["view_design", { designId, frameId: first.id }, "to look at one frame closer"])}` : "";
       return { __image: png.toString("base64"), mime: "image/png", caption: `This is ${what}, at version ${d.version}.${checks}${next}`, id: designId };
+    } },
+  { name: "export_design", description: "SAVE a frame, or a whole section, as a picture file, to show or send: PNG, or WebP (lossless), at 1x, 2x or 3x, drawn as the person sees it on the sheet and never shrunk (view_design is for looking, and shrinks a big picture to what a model can take). Answers with the file's path on this computer and, over HTTP, a link on knitted's own address that works for a day. A draft's frames can be shown this way before it is committed.", inputSchema: obj({ designId: DESIGN, frameId: str("A frame's id or name, for that frame"), sectionId: str("A section's id or name, for the whole section in one picture"), scale: { type: "number", enum: [1, 2, 3], description: "1 (the default), 2 or 3 times the frame's own size" }, format: { type: "string", enum: ["png", "webp"], description: "png (the default) or webp, both lossless" } }, ["designId"]),
+    async handler({ designId, frameId, sectionId, scale = 1, format = "png" }, { store, engine, exportsUrl }) {
+      if (!frameId === !sectionId) throw new Error("Give frameId for one frame, or sectionId for a whole section: one of the two.");
+      const x = await engine.exportDesign(store, designId, { frameId, sectionId, scale: Number(scale), format });
+      const url = exportsUrl ? `${exportsUrl}/designs/${designId}/${basename(x.file)}` : null;
+      const smaller = x.scale < x.asked ? ` It is ${x.scale}x, not ${x.asked}x: at ${x.asked}x a side would pass 16,000 pixels.` : "";
+      return { said: `Saved the ${x.what} ${x.id}, "${x.name}", at version ${x.version} of the sheet: ${x.width} by ${x.height} pixels, ${x.format.toUpperCase()}.${smaller}${url ? " The link works for a day; export it again for a new one." : ""}`,
+        file: x.file, ...(url ? { url, until: new Date(Date.now() + EXPORT_LINK_MS).toISOString() } : { note: "No link: this connection is not over HTTP. The file is on this computer." }),
+        what: x.what, id: x.id, name: x.name, width: x.width, height: x.height, scale: x.scale, format: x.format, version: x.version, bytes: x.bytes };
+    } },
+  { name: "commit_draft", description: "PUT a draft into the project, once the proposal it was for is approved. into a sheet of the project (its id or name): each of the draft's tabs becomes a tab there (tabs: only some of them), or the sections named go into one tab (tab, or a new one named for the draft). It is one change on that sheet, so Undo there takes it back whole, and the answer maps each draft frame's id to its id there. A page using the draft's own components keeps its look, detached from them. into \"new\": the draft becomes a sheet of its own, in Designs. Called again, it says what happened the first time and changes nothing.", inputSchema: obj({ designId: str("The draft's id or name"), into: str("A sheet of the same project, by id or name, or \"new\""), tabs: { type: "array", items: { type: "string" }, description: "Only these of the draft's tabs, by id or name" }, sections: { type: "array", items: { type: "string" }, description: "Only these of the draft's sections, by id or name, into one tab" }, tab: str("With sections: the sheet's tab they go into, by name. Left out, a new tab named for the draft") }, ["designId", "into"]),
+    async handler({ designId, into, tabs, sections, tab }, { store }) {
+      const d = getDesign(store, designId);
+      const target = String(into).trim().toLowerCase() === "new" ? "new" : resolveDesign(store, into, { projectId: d.projectId }).id;
+      const r = commitDraft(store, d.id, { into: target, ...(tabs?.length ? { tabs } : {}), ...(sections?.length ? { sections } : {}), ...(tab ? { tab } : {}) }, "model");
+      return { said: r.said, ...(r.already ? { already: true } : {}), designId: r.design.id, name: r.design.name, version: r.design.version, frames: r.frames,
+        next: nextStep(["view_design", { designId: r.design.id }, "to see it there"]) };
+    } },
+  { name: "discard_draft", description: "SEND a draft to the Trash, when the proposal it was for is rejected or dropped. The person can bring it back from the project's Designs, with Drafts on, until the Trash's days are up (Settings, Storage; 30 unless changed). A committed draft is the person's work and is not discarded. Called again, it says when it was discarded and changes nothing.", inputSchema: obj({ designId: str("The draft's id or name") }, ["designId"]),
+    async handler({ designId }, { store }) {
+      const r = discardDraft(store, designId, "model");
+      return { said: r.said, ...(r.already ? { already: true } : {}), discardedAt: r.discardedAt, until: r.until };
     } },
   { name: "list_comments", description: "The person's comments: notes pinned to a spot on a knit (and a moment, in a video) or on a frame of a design sheet, saying what to change there. Each says where it is and what is under it can be seen with view_comment. On a page made of layers, layer is the path of the layer it is pinned to, to change with edit_frame. Open ones only, unless open is false. Look at one with view_comment before you change anything, and answer it with reply_comment when it is done.", inputSchema: obj({ projectId: PROJECT, knitId: str("A knit's id, for its comments"), designId: DESIGN, frameId: str("With designId, one frame's comments"), open: { type: "boolean", description: "Only those not resolved yet. True unless said." } }),
     async handler({ projectId, knitId, designId, frameId, open = true }, { store }) {
