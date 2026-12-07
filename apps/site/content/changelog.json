@@ -2,6 +2,21 @@
   "note": "Newest first. Each version's entry is added when main gives the app that version: what is under next, or else the commits that changed the app (docs/RELEASING.md).",
   "entries": [
     {
+      "version": "0.1.72",
+      "date": "2026-12-07",
+      "title": "Fixes and improvements",
+      "items": [
+        "Phase 5, part 1: a Trash and Review for knits, and the post plan",
+        "Phase 6, part 1: packages/local, what this computer has, what fits, the catalogue, downloads and the runtime",
+        "Phase 6, part 2: the studio side of models on this computer",
+        "Phase 7, part 1: knitted's own agent on a model on this computer",
+        "Phase 7, part 2: the trial, ready to run on real models",
+        "Phase 8a: automations, the scheduler and runs",
+        "view_comment works on frames wider than its picture",
+        "Phase 5, part 2: Review, Review these, the Trash and the post plan, in the studio"
+      ]
+    },
+    {
       "version": "0.1.71",
       "date": "2026-12-07",
       "title": "Fixes and improvements",
