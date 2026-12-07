@@ -1,16 +1,18 @@
 {
   "note": "Newest first. Each version's entry is added when main gives the app that version: what is under next, or else the commits that changed the app (docs/RELEASING.md).",
-  "next": {
-    "title": "A new sheet starts from blocks, and a smaller tool set for small models",
-    "items": [
-      "A design sheet started from your brand now has the Header and Footer as its own components, copied from knitted's blocks, and a Home page made of blocks between them, on a computer and a phone. Its words and pictures are dashed boxes with their names, to fill from your Brief: the only words knitted writes are your name and the year in the footer.",
-      "On a phone, a header stays one row: the logo and a menu button, with the links and button behind it. A logo slot nobody has filled is a short box, the shape of a logo.",
-      "The design tool set for a model on your own computer (?tools=design) is now 18 tools that build a site from blocks, each described in under 600 characters: about 4,200 tokens in all, half the words of the set before it. A whole page is one add_page call. The set for writing pages as code is ?tools=design-code.",
-      "Ask your model about a design now points it at blocks and add_page, not at writing each page as code.",
-      "Notes and callouts a model adds to the same frame now go one under another beside it, instead of on top of each other."
-    ]
-  },
   "entries": [
+    {
+      "version": "0.1.69",
+      "date": "2026-12-06",
+      "title": "A new sheet starts from blocks, and a smaller tool set for small models",
+      "items": [
+        "A design sheet started from your brand now has the Header and Footer as its own components, copied from knitted's blocks, and a Home page made of blocks between them, on a computer and a phone. Its words and pictures are dashed boxes with their names, to fill from your Brief: the only words knitted writes are your name and the year in the footer.",
+        "On a phone, a header stays one row: the logo and a menu button, with the links and button behind it. A logo slot nobody has filled is a short box, the shape of a logo.",
+        "The design tool set for a model on your own computer (?tools=design) is now 18 tools that build a site from blocks, each described in under 600 characters: about 4,200 tokens in all, half the words of the set before it. A whole page is one add_page call. The set for writing pages as code is ?tools=design-code.",
+        "Ask your model about a design now points it at blocks and add_page, not at writing each page as code.",
+        "Notes and callouts a model adds to the same frame now go one under another beside it, instead of on top of each other."
+      ]
+    },
     {
       "version": "0.1.68",
       "date": "2026-12-06",
