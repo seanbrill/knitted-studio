@@ -36,6 +36,7 @@ function stitchIdFor(p, ref) {
 // What each tool is doing, given its arguments and what was looked up for them.
 const SAY = {
   get_studio_info: () => "Checking which knitted this is",
+  set_session_name: (a) => `Naming itself ${quote(a.name)}`,
   list_projects: () => "Looking at your projects",
   create_project: (a) => `Making a project, ${quote(a.name)}`,
   get_project: (a, c) => `Reading ${c.project ?? "a project"}`,
@@ -53,12 +54,17 @@ const SAY = {
   list_designs: (a, c) => `Looking at ${possessive(c.project, "a project's")} designs`,
   get_design: (a, c) => `Reading the design ${c.design ? quote(c.design) : ""}`.trim(),
   create_design: (a) => `Starting a design, ${quote(a.name)}`,
-  set_design_frame: (a, c) => `${a.frameId ? "Designing" : "Adding"} ${a.name ? quote(a.name) : a.frameId ? `frame ${a.frameId}` : "a frame"}${c.design ? ` on ${quote(c.design)}` : ""}`,
+  set_design_frame: (a, c) => `${a.frameId ? "Designing" : "Adding"} ${a.name ? quote(a.name) : c.frame ? quote(c.frame) : "a frame"}${c.design ? ` on ${quote(c.design)}` : ""}`,
+  add_page: (a, c) => `Building the page ${quote(a.name)}${c.design ? ` on ${quote(c.design)}` : ""}`,
+  edit_frame: (a, c) => {
+    const ls = layersOf(a), page = c.frame ? quote(c.frame) : "a page";
+    return `Changing ${ls.length === 1 ? `${ls[0].split("/").pop()} on ${page}` : ls.length > 1 ? `${ls.length} layers of ${page}` : page}${c.design ? ` in ${quote(c.design)}` : ""}`;
+  },
   arrange_design: (a, c) => `Arranging ${c.design ? quote(c.design) : "a design"}`,
   list_comments: () => "Reading the comments",
   view_comment: () => "Looking at a comment",
   reply_comment: (a) => (a.resolve ? "Answering a comment, and resolving it" : "Answering a comment"),
-  view_design: (a, c) => `Looking at ${a.frameId ? `frame ${a.frameId} of ` : a.sectionId ? `a section of ` : ""}${c.design ? quote(c.design) : "a design"}`,
+  view_design: (a, c) => `Looking at ${c.frame ? `${quote(c.frame)} on ` : a.frameId ? "a frame of " : a.sectionId ? "a section of " : ""}${c.design ? quote(c.design) : "a design"}`,
   view_sheet: (a) => `Looking at ${Array.isArray(a.yarnIds) ? `${a.yarnIds.length} pictures` : a.folder ? `the pictures in ${quote(a.folder)}` : a.tag ? `the pictures tagged ${a.tag}` : "pictures"} side by side`,
   share_yarn: (a, c) => `Moving ${c.yarn ? quote(c.yarn) : "a file"} ${a.library ? "into the Library, for every project" : "out of the Library"}`,
   tag_yarn: (a, c) => `Tagging ${c.yarn ? quote(c.yarn) : "a file"}${Array.isArray(a.tags) && a.tags.length ? ` ${a.tags.join(", ")}` : ""}`,
@@ -116,6 +122,12 @@ function stitchesOf(name, a, p) {
   return [...new Set([...refs.map((r) => stitchIdFor(p, r)), ...added].filter((x) => typeof x === "string"))];
 }
 
+/** The layers an edit_frame call names by path (not by #id), each once, as the board outlines them. */
+function layersOf(a) {
+  const ops = Array.isArray(a.ops) ? a.ops : [];
+  return [...new Set(ops.flatMap((o) => [o?.path, ...(Array.isArray(o?.paths) ? o.paths : []), o?.in]).filter((x) => typeof x === "string" && x.trim() && !x.trim().startsWith("#")).map((x) => x.trim().replace(/^\/+|\/+$/g, "")))];
+}
+
 /** The frames of a design a call works on, by id: the one it designs or looks at, or those it moves. */
 function framesOf(name, a) {
   const ids = name === "arrange_design" ? (Array.isArray(a.changes) ? a.changes.map((c) => c?.frameId) : []) : [a.frameId];
@@ -136,6 +148,8 @@ export function describeCall(name, a, store) {
     project: projectId ? safe(() => store.getProject(projectId).name) : undefined,
     part: a.partId ? safe(() => getPart(store, a.partId).name) : undefined,
     design: design?.name,
+    // The frame by its name, as the person sees it on the sheet: never its id.
+    frame: design && a.frameId ? safe(() => design.sections.flatMap((s) => s.frames).find((f) => f.id === a.frameId)?.name) : undefined,
   };
   const summary = safe(() => SAY[name]?.(a, c)) ?? name.replace(/_/g, " ");
   const stitchIds = p ? stitchesOf(name, a, p) : [];
@@ -151,7 +165,7 @@ export function describeCall(name, a, store) {
   const folder = name === "move_to_folder" && path !== undefined ? path : name === "rename" && a.folder && path ? parentOf(path) : undefined;
   const thingIds = name === "move_to_folder" ? Object.keys(IDS_OF).flatMap((k) => (Array.isArray(a[k]) ? a[k] : [])) : [];
   // Changing a page of layers, the layers it names by path: the board outlines them in the model's colour.
-  const layers = name === "edit_frame" && Array.isArray(a.ops) ? [...new Set(a.ops.flatMap((o) => [o?.path, ...(Array.isArray(o?.paths) ? o.paths : []), o?.in]).filter((x) => typeof x === "string" && x.trim() && !x.startsWith("#")).map((x) => x.trim().replace(/^\/+|\/+$/g, "")))] : [];
+  const layers = name === "edit_frame" ? layersOf(a) : [];
   const where = Object.fromEntries(Object.entries({ projectId, patternId: p?.id, stitchIds: stitchIds.length ? stitchIds : undefined, yarnId: yarn?.id, partId: a.partId, designId: design?.id, frameIds: frameIds.length ? frameIds : undefined, layers: layers.length && frameIds.length === 1 ? layers : undefined, jobId: a.jobId, section, folders, folder, thingIds: thingIds.length ? thingIds : undefined }).filter(([, v]) => v !== undefined));
   return { summary, where };
 }

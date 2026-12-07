@@ -381,7 +381,7 @@ svg.menu-aside { padding-left: 0; margin-left: auto; box-sizing: content-box; }
 
 /* Toasts: bottom right, newest at the bottom, at most three. A problem wears the danger
  * colour and stays longer; each has the next thing to do as its button. */
-.toasts { position: fixed; right: var(--space-4); bottom: var(--space-4); z-index: 80; display: grid; gap: var(--space-2); width: min(380px, calc(100vw - 32px)); }
+.toasts { position: fixed; right: var(--space-4); bottom: calc(var(--space-4) + var(--floor, 0px)); z-index: 80; display: grid; gap: var(--space-2); width: min(380px, calc(100vw - 32px)); }
 /* Over a dialog, toasts come in at the top, clear of its buttons. */
 body:has(.dialog, .viewer) .toasts { top: var(--space-4); bottom: auto; }
 .toast { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: var(--space-3); align-items: center; background: var(--surface-raised); color: var(--ink); border: 1px solid var(--line-strong); padding: var(--space-3) var(--space-2) var(--space-3) var(--space-3); border-radius: var(--radius-md); box-shadow: var(--shadow-lift); font-size: 13px; line-height: 1.45; animation: arrive var(--t-arrive) var(--ease) both; }
@@ -599,7 +599,7 @@ body:has(.dialog, .viewer) .toasts { top: var(--space-4); bottom: auto; }
 .design-model-away { z-index: 6; max-width: 260px; }
 .design-model-away svg { flex-shrink: 0; }
 /* Following one model: who, and what it is doing where nothing on the page is outlined (FollowBar). */
-.follow-bar { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); z-index: 40; display: inline-flex; align-items: center; gap: 10px; max-width: min(560px, calc(100vw - 32px)); padding: 6px 6px 6px 12px; border-radius: var(--radius-pill); background: var(--model, var(--red)); color: var(--on-model, var(--on-red)); font-size: 13px; box-shadow: var(--shadow-lift); }
+.follow-bar { position: fixed; bottom: calc(16px + var(--floor, 0px)); left: 50%; transform: translateX(-50%); z-index: 40; display: inline-flex; align-items: center; gap: 10px; max-width: min(560px, calc(100vw - 32px)); padding: 6px 6px 6px 12px; border-radius: var(--radius-pill); background: var(--model, var(--red)); color: var(--on-model, var(--on-red)); font-size: 13px; box-shadow: var(--shadow-lift); }
 .follow-bar-what { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .follow-bar button { flex-shrink: 0; border: 0; border-radius: var(--radius-pill); padding: 4px 10px; background: var(--on-model, #fff); color: var(--model, var(--red)); font: inherit; font-weight: 600; cursor: pointer; }
 .follow-bar button:focus-visible { outline: 2px solid var(--on-model, #fff); outline-offset: 2px; }
@@ -1240,8 +1240,10 @@ body:has(.dialog, .viewer) .toasts { top: var(--space-4); bottom: auto; }
 .claims-backed .claim-quote { font-size: 12px; }
 .claims-backed .claim-text { color: var(--ink-muted); }
 
-/* Design sheets: tabs along the bottom of the board, like a workbook's. */
-.sheet-tabs { flex: none; height: 40px; display: flex; align-items: stretch; gap: var(--space-1); padding: 0 var(--space-2); background: var(--surface); border-top: 1px solid var(--line); font-size: 13px; z-index: 5; }
+/* Design sheets: tabs along the bottom of the board, like a workbook's. What floats at the
+   window's foot (Follow, the model at work, uploads, toasts) stands on them, never over them. */
+body:has(.sheet-tabs) { --floor: 40px; }
+.sheet-tabs { flex: none; height: var(--floor, 40px); display: flex; align-items: stretch; gap: var(--space-1); padding: 0 var(--space-2); background: var(--surface); border-top: 1px solid var(--line); font-size: 13px; z-index: 5; }
 .sheet-tabs > .icon-btn { align-self: center; flex: none; }
 .sheet-tabs-list { display: flex; align-items: stretch; gap: 2px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 .sheet-tab-slot { position: relative; display: flex; }

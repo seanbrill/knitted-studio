@@ -12,7 +12,7 @@
 
 import { tx } from "./db.ts";
 import { newId } from "./ids.ts";
-import type { Store } from "./store.ts";
+import { ValidationError, type Store } from "./store.ts";
 import { MODEL_COLORS, type AgentCall, type AgentLive, type AgentSession, type AgentState, type AgentWhere } from "./types.ts";
 
 const KEEP = 30;
@@ -59,27 +59,55 @@ function sessionsNow(store: Store): AgentSession[] {
 const held = (x: AgentSession, now: number) => now - Date.parse(x.lastAt) < SESSION_HOLD_MS;
 
 /**
- * The session a call comes in on, as it is after this call: made the first time, named
- * "Claude Code" or "Claude Code 2" by what others of that name hold now, and given the first
- * colour no other session holds. A session keeps its name and colour while it is at work.
+ * The session a call comes in on, as it is after this call: made the first time, named for its
+ * work when the model has named itself ("Mothership app redesign"), or else by its client
+ * ("Claude Code"), with a number while another of that name is at work ("Claude Code 2"), and
+ * given the first colour no other session holds. A session keeps its name and colour while it
+ * is at work; naming itself again keeps its colour.
  */
-function touchSession(store: Store, id: string, client: string, at: string, last?: AgentSession["last"]): AgentSession {
+function touchSession(store: Store, id: string, client: string, at: string, last?: AgentSession["last"], name?: string): AgentSession {
   const now = Date.parse(at);
   const all = sessionsNow(store);
   let me = all.find((x) => x.id === id);
   const others = all.filter((x) => x.id !== id && held(x, now));
   const taken = (label: string) => others.some((x) => x.label === label);
-  if (!me || (!held(me, now) && (taken(me.label) || others.some((x) => x.color === me!.color))) || me.client !== client) {
-    let label = client;
-    for (let n = 2; taken(label); n++) label = `${client} ${n}`;
+  const renamed = name !== undefined && !!me && name !== me.name;
+  if (!me || renamed || (!held(me, now) && (taken(me.label) || others.some((x) => x.color === me!.color))) || me.client !== client) {
+    const named = name ?? me?.name;
+    const base = named ?? client;
+    let label = base;
+    for (let n = 2; taken(label); n++) label = `${base} ${n}`;
     let color = 0;
-    while (color < MODEL_COLORS - 1 && others.some((x) => x.color === color)) color++;
-    me = { id, client, label, color, firstAt: me?.firstAt ?? at, lastAt: at };
+    if (renamed && !others.some((x) => x.color === me!.color)) color = me!.color;
+    else while (color < MODEL_COLORS - 1 && others.some((x) => x.color === color)) color++;
+    me = { id, client, ...(named ? { name: named } : {}), label, color, firstAt: me?.firstAt ?? at, lastAt: at };
   }
   me = { ...me, lastAt: at, ...(last ? { last } : {}) };
   const rest = all.filter((x) => x.id !== id).sort((a, b) => Date.parse(b.lastAt) - Date.parse(a.lastAt)).slice(0, SESSIONS_KEPT - 1);
   put(store, "agent.sessions", JSON.stringify([me, ...rest]));
   return me;
+}
+
+/** A name a model gives itself, as the studio shows it: a few words on one line. */
+export const SESSION_NAME_MAX = 40;
+
+/**
+ * A model names itself for the work it is doing, like "Mothership app redesign": the studio shows
+ * that instead of what its app is called, on what it does and in Follow, with a number while
+ * another at work has the same name. Named again, it keeps its colour.
+ */
+export function nameSession(store: Store, id: string, client: string, name: unknown): AgentSession {
+  const clean = String(name ?? "").replace(/\s+/g, " ").trim();
+  if (!clean) throw new ValidationError('Give a name of a few words for the work you are doing, like "Mothership app redesign".');
+  if (clean.length > SESSION_NAME_MAX) throw new ValidationError(`That name is ${clean.length} characters: keep it to ${SESSION_NAME_MAX}, a few words the person can read at a glance.`);
+  let me!: AgentSession;
+  tx(store.db, () => { me = touchSession(store, id, client, new Date().toISOString(), undefined, clean); });
+  return me;
+}
+
+/** The name a session gave itself, or null while it has given none. */
+export function sessionName(store: Store, id: string): string | null {
+  return sessionsNow(store).find((x) => x.id === id)?.name ?? null;
 }
 
 /** Where a call works, if it is somewhere the studio can go: a project at least. */

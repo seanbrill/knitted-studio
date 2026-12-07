@@ -19,3 +19,5 @@ A project, design sheet, frame or pattern can be named instead of given by id, w
 ## Sessions
 
 Over HTTP, each `initialize` answers with an `Mcp-Session-Id`. A client that sends it back on each request is shown in the studio as a model of its own, with its own colour, and two of the same kind are told apart ("Claude Code", "Claude Code 2"). Over stdio, each server process is one session.
+
+A session names itself for its work with `set_session_name` before anything else, like "Mothership app redesign": the studio shows that name instead of its app's, on what it does and in Follow. Until it has, any other call (but `get_studio_info`) is answered with what to call, and nothing is done. Two sessions that choose the same name are numbered ("Mothership app redesign 2"). It can name itself again when its work changes, and keeps its colour. A session that never sends its id back, the studio's own Ask, and a session whose tools came from an older knitted are not asked.

@@ -17,6 +17,18 @@
     "params": []
   },
   {
+    "name": "set_session_name",
+    "summary": "NAME yourself for the person, before anything else: a few words for the work you are doing, like \"Mothership app redesign\" or \"Spring launch posts\". The studio shows it on what you do and in Follow, so the person can tell you from other models at work and follow you. Other tools wait until you have. Call it again when your work changes.",
+    "params": [
+      {
+        "name": "name",
+        "type": "string",
+        "required": true,
+        "description": "A few words, up to 40 characters, for the work you are doing"
+      }
+    ]
+  },
+  {
     "name": "list_projects",
     "summary": "List the projects in this studio: id, name and how many patterns each has. Start here when you do not know a project id.",
     "params": []

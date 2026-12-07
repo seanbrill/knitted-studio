@@ -26,7 +26,10 @@ export function ModelAtWork({ right = 16 }: { right?: number } = {}) {
   const c = current(s, followed);
   if (!c) return null;
   const who = c.client ?? "Your model";
-  const color = s.sessions?.find((x) => x.id === whoOf(c))?.color ?? c.color ?? 0;
+  const session = s.sessions?.find((x) => x.id === whoOf(c));
+  const color = session?.color ?? c.color ?? 0;
+  // A model named for its work ("Mothership app redesign") says which app it is in, quietly.
+  const app = session?.name ? session.client : null;
   const running = c.state === "running" && !s.paused;
   const what = s.paused ? "Paused, its changes wait for you" : `${c.summary}${c.state === "failed" ? ", failed" : c.state === "refused" ? ", refused" : ""}`;
   const note = (s.live ?? []).filter((l) => !l.ended && l.text.trim()).at(-1)?.text.trim().split("\n").filter(Boolean).at(-1);
@@ -36,15 +39,15 @@ export function ModelAtWork({ right = 16 }: { right?: number } = {}) {
 
   if (small) return (
     <button className="chip chip-button floating" onClick={() => setSmall(false)} aria-label={`${who}: ${what}. Show more.`}
-      style={{ position: "fixed", right, bottom: 16, zIndex: 39, maxWidth: 360, gap: 8 }}>
+      style={{ position: "fixed", right, bottom: "calc(16px + var(--floor, 0px))", zIndex: 39, maxWidth: 360, gap: 8 }}>
       {dot}<span style={{ fontWeight: 600, whiteSpace: "nowrap" }}>{who}</span>
       <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: "var(--ink-muted)" }}>{what}</span>
     </button>
   );
   return (
-    <section className="panel floating" aria-label={`What ${who} is doing`} style={{ position: "fixed", right, bottom: 16, zIndex: 39, width: 340, padding: "var(--space-3)", display: "grid", gap: 6 }}>
+    <section className="panel floating" aria-label={`What ${who} is doing`} style={{ position: "fixed", right, bottom: "calc(16px + var(--floor, 0px))", zIndex: 39, width: 340, padding: "var(--space-3)", display: "grid", gap: 6 }}>
       <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-        {dot}<strong className="label" style={{ flex: 1 }}>{who}{running ? " is working" : ""}</strong>
+        {dot}<strong className="label" style={{ flex: 1 }}>{who}{running ? " is working" : ""}{app && <span style={{ fontWeight: 400, color: "var(--ink-muted)" }}> · {app}</span>}</strong>
         <IconButton label="Make smaller" onClick={() => setSmall(true)}><Minimize2 size={14} aria-hidden /></IconButton>
       </div>
       <p className="body-sm" role="status" aria-live="polite" style={{ margin: 0 }}>{what}</p>

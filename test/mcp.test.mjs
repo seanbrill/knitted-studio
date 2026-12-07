@@ -26,6 +26,8 @@ const pattern = store.createPattern(project.id, {
 });
 const ids = { projectId: project.id, patternId: pattern.id };
 const saved = () => store.getPattern(pattern.id);
+// This process is one session, which names itself before its first call, as every model does.
+await tools.set_session_name({ name: "The tests" });
 
 test("a free slot is filled", async () => {
   const r = await tools.fill_slots({
@@ -316,7 +318,7 @@ const lastCall = () => agentState(store).calls.at(-1);
 test("each call is shown in words while it runs, pointing at the stitches it works on", async () => {
   await tools.fill_slots({ patternId: pattern.id, slots: { headline: "Watched" } });
   const c = lastCall();
-  assert.deepEqual([c.client, c.tool, c.summary, c.edits, c.state], ["A model", "fill_slots", "Filling headline on Story", true, "done"]);
+  assert.deepEqual([c.client, c.tool, c.summary, c.edits, c.state], ["The tests", "fill_slots", "Filling headline on Story", true, "done"]);
   assert.deepEqual(c.where, { projectId: project.id, patternId: pattern.id, stitchIds: ["a"] });
   // Partly refused, it still did the rest: the canvas marks what it changed, never the locked stitch.
   await tools.fill_slots({ patternId: pattern.id, slots: { headline: "Again", eyebrow: "no" } });
@@ -394,6 +396,52 @@ test("changing a page of layers says which layers, by path, so the board outline
   const [c] = (await tools.list_comments({ designId: d.id })).comments;
   assert.equal(c.layer, "Hero/Lead");
   assert.match(c.where, /down the frame Home, on the layer Hero\/Lead$/);
+});
+
+test("a model names itself for its work before anything else, and the studio calls it that, numbered when two share a name", async () => {
+  const { runTool, toolContext } = await import("../packages/mcp/src/context.mjs");
+  const { agentState } = await import("@knitted/core/node");
+  const as = async (session, more = {}) => toolContext({ store, client: "Claude Code", session, ...more });
+  const one = await as("s-one"), two = await as("s-two");
+  // Unnamed, a call is answered with what to do; which knitted this is can be asked first.
+  await assert.rejects(runTool("list_projects", {}, one), /^Error: Name yourself first: call set_session_name with a few words for the work you are doing, like "Mothership app redesign".*Then call list_projects again\.$/);
+  assert.ok((await runTool("get_studio_info", {}, one)).version);
+  await assert.rejects(runTool("set_session_name", { name: "   " }, one), /Give a name of a few words/);
+  await assert.rejects(runTool("set_session_name", { name: "x".repeat(41) }, one), /keep it to 40/);
+  assert.deepEqual(await runTool("set_session_name", { name: "  Mothership   app redesign " }, one), { name: "Mothership app redesign", next: "Carry on: list_projects, if you do not know where to start." });
+  assert.ok(Array.isArray(await runTool("list_projects", {}, one)));
+  // A second of the same name is numbered, and told so.
+  const second = await runTool("set_session_name", { name: "Mothership app redesign" }, two);
+  assert.deepEqual([second.name, second.note], ["Mothership app redesign 2", 'Another model at work is called "Mothership app redesign", so you are "Mothership app redesign 2".']);
+  const sessions = () => agentState(store).sessions;
+  const mine = (id) => sessions().find((x) => x.id === id);
+  assert.deepEqual([mine("s-one").label, mine("s-one").name, mine("s-one").client], ["Mothership app redesign", "Mothership app redesign", "Claude Code"]);
+  assert.notEqual(mine("s-one").color, mine("s-two").color);
+  // Named again for new work, it keeps its colour, and its calls say the new name.
+  const color = mine("s-two").color;
+  assert.equal((await runTool("set_session_name", { name: "Spring launch posts" }, two)).name, "Spring launch posts");
+  assert.equal(mine("s-two").color, color);
+  await runTool("list_projects", {}, two);
+  assert.equal(lastCall().client, "Spring launch posts");
+  assert.equal(agentState(store).calls.findLast((c) => c.tool === "set_session_name").summary, 'Naming itself "Spring launch posts"');
+  // Not asked: a session whose tools are an older knitted's, which has no set_session_name, and a call with no session (the studio's own Ask).
+  assert.ok(Array.isArray(await runTool("list_projects", {}, await as("s-old", { stale: true }))));
+  assert.ok(Array.isArray(await runTool("list_projects", {}, await toolContext({ store, client: "knitted" }))));
+});
+
+test("a call on a sheet names its frame as the person sees it, never by id, and says which layers it changes", async () => {
+  const { changeDesign } = await import("@knitted/core/node");
+  const { describeCall } = await import("../packages/mcp/src/activity.mjs");
+  const d = await tools.create_design({ projectId: project.id, name: "Mothership app", start: "blank" });
+  const home = changeDesign(store, d.id, [{ op: "addPage", section: d.sections[0].id, name: "Home", layers: [{ stack: "column", name: "Hero", children: [{ text: "Hi", style: "h1" }, { text: "Words", style: "lead" }] }] }]).made.frames[0];
+  const say = (tool, a) => describeCall(tool, { designId: d.id, ...a }, store).summary;
+  assert.equal(say("view_design", { frameId: home }), 'Looking at "Home" on "Mothership app"');
+  assert.equal(say("view_design", {}), 'Looking at "Mothership app"');
+  assert.equal(say("set_design_frame", { frameId: home }), 'Designing "Home" on "Mothership app"');
+  assert.equal(say("add_page", { name: "Pricing" }), 'Building the page "Pricing" on "Mothership app"');
+  assert.equal(say("edit_frame", { frameId: home, ops: [{ op: "text", path: "Hero/Headline", text: "x" }] }), 'Changing Headline on "Home" in "Mothership app"');
+  assert.equal(say("edit_frame", { frameId: home, ops: [{ op: "text", path: "Hero/Headline", text: "x" }, { op: "remove", path: "Hero/Lead" }] }), 'Changing 2 layers of "Home" in "Mothership app"');
+  assert.equal(say("edit_frame", { frameId: home, ops: [{ op: "set", path: "#L2", gap: 4 }] }), 'Changing "Home" in "Mothership app"');
 });
 
 test("filing and renaming say which folder, and what moves, so the studio outlines them and Follow opens the folder", async () => {
@@ -999,7 +1047,7 @@ test("a smaller set of tools, for a model that pays for every tool's words: ?too
   const design = toolsFor("design");
   assert.ok(design.length < TOOLS.length / 2);
   assert.ok(["create_design", "set_design_frame", "view_design", "propose_swatch", "get_brief", "get_studio_info"].every((n) => design.some((x) => x.name === n)));
-  assert.deepEqual(toolsFor("list_patterns").map((x) => x.name), ["get_studio_info", "list_patterns"], "with get_studio_info, which says how many there are");
+  assert.deepEqual(toolsFor("list_patterns").map((x) => x.name), ["get_studio_info", "set_session_name", "list_patterns"], "with get_studio_info, which says how many there are, and set_session_name, which comes first");
   assert.equal(toolsFor(""), null);
   assert.equal(toolsFor("all"), null);
   assert.throws(() => toolsFor("desgin"), /tools=desgin is not a set .* The sets are design/);
@@ -1209,7 +1257,8 @@ test("a whole HTML page sent as a frame is taken apart and saved, with a note, n
 test("the instructions lead with the first step and fit any client", async () => {
   const { INSTRUCTIONS } = await import("../packages/mcp/src/protocol.mjs");
   assert.ok(INSTRUCTIONS.length < 1000, `${INSTRUCTIONS.length} characters`);
-  assert.ok(INSTRUCTIONS.startsWith("First call list_projects"));
+  assert.ok(INSTRUCTIONS.startsWith("First name yourself with set_session_name"));
+  assert.match(INSTRUCTIONS, /Then call list_projects/);
   assert.match(INSTRUCTIONS, /list_designs, or create_design/);
   const { TOOLS } = await import("@knitted/mcp/context");
   for (const n of ["arrange_design", "set_design_frame"]) assert.ok(TOOLS.find((t) => t.name === n).description.length < 1200, `${n} is short`);

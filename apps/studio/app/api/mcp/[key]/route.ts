@@ -65,6 +65,8 @@ export async function POST(req: Request, { params }: Ctx) {
   const clientOf = (id: string | null) => (id && (sessions.get(id) ?? agentState(s).sessions?.find((x) => x.id === id)?.client)) || null;
   const call = async (name: string, args: Record<string, unknown>) => runTool(name, args, await toolContext({
     store: s, client: clientOf(session) ?? clientLabel(g.__knittedMcpClient), ...(session ? { session } : {}), tools: only,
+    // Tools from an older knitted have no set_session_name, so that session is not asked to name itself.
+    stale: !!staleSince(session),
   }));
   const messages: unknown[] = Array.isArray(msg) ? msg : [msg];
   const replies: unknown[] = [];

@@ -90,7 +90,7 @@ function UploadTray({ items, onCancel, onClear }: { items: UploadItem[]; onCance
   if (!items.length) return null;
   const active = items.filter((i) => i.status === "uploading" || i.status === "queued").length;
   return (
-    <div className="panel floating" role="region" aria-label="Uploads" style={{ position: "fixed", right: 16, bottom: 16, width: 340, maxHeight: 360, overflow: "auto", padding: "var(--space-3)", zIndex: 40 }}>
+    <div className="panel floating" role="region" aria-label="Uploads" style={{ position: "fixed", right: 16, bottom: "calc(16px + var(--floor, 0px))", width: 340, maxHeight: 360, overflow: "auto", padding: "var(--space-3)", zIndex: 40 }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "var(--space-2)" }}>
         <span className="label">{active ? `Uploading ${active}` : "Uploads done"}</span>
         {!active && <button className="btn btn-ghost btn-sm" onClick={onClear}>Clear</button>}

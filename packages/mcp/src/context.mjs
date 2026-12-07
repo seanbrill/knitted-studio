@@ -2,7 +2,7 @@
 // listing projects does not pull in a renderer), per-session limits, and which model
 // is calling, so the studio can say who is at work.
 
-import { agentBegin, agentEnd, agentState, getStore } from "@knitted/core/node";
+import { agentBegin, agentEnd, agentState, getStore, sessionName } from "@knitted/core/node";
 import { TOOLS, toolByName, READ_ONLY } from "./tools.mjs";
 import { describeCall, endOf } from "./activity.mjs";
 import { notFoundForModel, resolveArgs } from "./resolve.mjs";
@@ -16,12 +16,21 @@ export async function loadEngine(store) {
 
 /**
  * `session`: the connection the calls come in on (an MCP session), so two models of one name are
- * told apart in the studio ("Claude Code 2") and Follow can keep to one of them.
- * @param {{ store?: import("@knitted/core/node").Store, limits?: { maxKnits?: number, knitted?: number }, client?: string, session?: string, tools?: { name: string }[] | null }} [o]
+ * told apart in the studio ("Claude Code 2") and Follow can keep to one of them. A session names
+ * itself (set_session_name) before its first call. `stale`: its tools are an older knitted's,
+ * without set_session_name, so it is not asked to.
+ * @param {{ store?: import("@knitted/core/node").Store, limits?: { maxKnits?: number, knitted?: number }, client?: string, session?: string, stale?: boolean, tools?: { name: string }[] | null }} [o]
  */
-export async function toolContext({ store = getStore(), limits, client, session, tools } = {}) {
-  return { store, engine: await loadEngine(store), limits, client, ...(session ? { session } : {}), ...(tools ? { tools: tools.map((t) => t.name) } : {}) };
+export async function toolContext({ store = getStore(), limits, client, session, stale, tools } = {}) {
+  return { store, engine: await loadEngine(store), limits, client, ...(session ? { session } : {}), ...(stale ? { stale } : {}), ...(tools ? { tools: tools.map((t) => t.name) } : {}) };
 }
+
+// A model names itself for its work before anything else, so the person can tell it from other
+// models at work and follow it. Checking which knitted this is comes first for some, so it is free.
+const NAME_FREE = new Set(["set_session_name", "get_studio_info"]);
+const nameFirst = (name) => `Name yourself first: call set_session_name with a few words for the work you are doing, like "Mothership app redesign" or "Spring launch posts". The person sees it in the studio, to tell you from other models and follow you. Then call ${name} again.`;
+/** Whether this call waits for its session to be named: a session of ours, whose tools have set_session_name. */
+const mustName = (name, ctx) => !!ctx.session && !ctx.stale && !NAME_FREE.has(name) && (!ctx.tools || ctx.tools.includes("set_session_name")) && !quietly(() => sessionName(ctx.store, ctx.session));
 
 // What an MCP client calls itself in initialize, as a person would say it.
 const KNOWN = { "claude-code": "Claude Code", "claude-ai": "Claude", "claude desktop": "Claude", cursor: "Cursor", "cursor-vscode": "Cursor", vscode: "VS Code", "visual studio code": "VS Code", windsurf: "Windsurf", zed: "Zed" };
@@ -75,6 +84,7 @@ async function runOne(name, args, ctx) {
   const tool = toolByName[name];
   if (!tool) throw new Error(`There is no tool called "${name}". The tools are: ${TOOLS.map((t) => t.name).join(", ")}.`);
   const { store } = ctx;
+  if (mustName(name, ctx)) throw new Error(nameFirst(name));
   // Names made ids, and an id that is not there answered with what is, before anything runs. A
   // call that names nothing that exists is still shown in the studio, as failed, with that answer.
   let problem = null;

@@ -20,7 +20,7 @@
 import { checkLayers, outlineLayers, applyCommand, claimTexts, findSection, findTab, noSuchSection, sectionsOn, styleOf, frameSize, DESIGN_DEVICES, TOKEN_NAMES, instanceOf, joinFolder, motionLint, sceneChange, parentOf, partFromStitches, preflight, uniqueSlotName, checkPost, metricsLine, COLOR_ROLES, FOLDER_SECTIONS, PLATFORMS, PRESETS, SIZES, KNIT_SIZES, sizeNamed, CommandSchema } from "@knitted/core";
 import { GUIDE, GUIDE_TOPICS } from "./guide.mjs";
 import { LIBRARY_ID, isLinkedInPage, unstyledClasses } from "@knitted/core";
-import { setYarnScope, activeSwatch, cancelPost, createPost, getAccount, getPost, listAccounts, listPosts, postInsights, validatePost, cleanFolder, cropToYarn, getBrief, pdfText, readWebsite, setProfile, viewVideo, viewYarn, createFolder, createPart, editPart, partUsage, createSwatch, createSwatchFromProposal, folderCounts, getKnit, getPart, getYarn, setKnitFavorite, setKnitPost, setKnitTags, importYarn, importYarnFromPath, importYarnFromUrl, searchStock, addStock, saveDrawing, drawSheet, planGeneration, startGeneration, createCopy, createDesign, changeDesign, codeHash, getDesign, listDesigns, withPieces, listComments, replyComment, knitPath, listFolders, listKnits, countKnits, changedSince, withVersions, listParts, listYarn, moveAllToFolder, proposeFromWebsite, renameFolder, setCopyText, uploadTempPath, updateYarn, ensureBuiltinParts, SUPPORTED } from "@knitted/core/node";
+import { nameSession, setYarnScope, activeSwatch, cancelPost, createPost, getAccount, getPost, listAccounts, listPosts, postInsights, validatePost, cleanFolder, cropToYarn, getBrief, pdfText, readWebsite, setProfile, viewVideo, viewYarn, createFolder, createPart, editPart, partUsage, createSwatch, createSwatchFromProposal, folderCounts, getKnit, getPart, getYarn, setKnitFavorite, setKnitPost, setKnitTags, importYarn, importYarnFromPath, importYarnFromUrl, searchStock, addStock, saveDrawing, drawSheet, planGeneration, startGeneration, createCopy, createDesign, changeDesign, codeHash, getDesign, listDesigns, withPieces, listComments, replyComment, knitPath, listFolders, listKnits, countKnits, changedSince, withVersions, listParts, listYarn, moveAllToFolder, proposeFromWebsite, renameFolder, setCopyText, uploadTempPath, updateYarn, ensureBuiltinParts, SUPPORTED } from "@knitted/core/node";
 
 const obj = (properties, required = []) => ({ type: "object", properties, required, additionalProperties: false });
 const str = (description) => ({ type: "string", description });
@@ -59,7 +59,7 @@ function into(store, projectId, library, reference) {
   return LIBRARY_ID;
 }
 
-export const READ_ONLY = new Set(["get_guide", "get_studio_info", "list_projects", "get_project", "list_yarn", "view_yarn", "get_brand_guidelines", "get_brief", "read_website", "list_patterns", "get_pattern", "describe_pattern", "list_parts", "list_presets", "list_voices", "preview_pattern", "check_pattern", "check_claims", "get_job", "list_knits", "list_folders", "list_social_accounts", "list_posts", "post_insights", "search_stock", "view_sheet", "list_designs", "get_design", "view_design", "list_comments", "view_comment"]);
+export const READ_ONLY = new Set(["get_guide", "get_studio_info", "set_session_name", "list_projects", "get_project", "list_yarn", "view_yarn", "get_brand_guidelines", "get_brief", "read_website", "list_patterns", "get_pattern", "describe_pattern", "list_parts", "list_presets", "list_voices", "preview_pattern", "check_pattern", "check_claims", "get_job", "list_knits", "list_folders", "list_social_accounts", "list_posts", "post_insights", "search_stock", "view_sheet", "list_designs", "get_design", "view_design", "list_comments", "view_comment"]);
 
 // When the process answering started. A build made after it means an older copy is answering.
 const STARTED_AT = new Date(Date.now() - process.uptime() * 1000).toISOString();
@@ -411,6 +411,13 @@ export const TOOLS = [
     async handler({ topic = "start" }) { return `${GUIDE[topic] ?? GUIDE.start}\n\n(Other topics: ${GUIDE_TOPICS.filter((t) => t !== topic).join(", ")}.)`; } },
   { name: "get_studio_info", description: "Which knitted is answering you: its version, when the build that is running was made (builtAt, null when it runs from source) and when it started (startedAt), the folder its library is in (home), and how many tools it has. When the app on this computer was built after builtAt, an older copy is still running: ask the person to quit knitted and open it again.", inputSchema: obj({}),
     async handler(_, { store, tools }) { return { version: process.env.KNITTED_VERSION || "unknown", builtAt: process.env.KNITTED_BUILT_AT || null, startedAt: STARTED_AT, home: store.paths.root, toolCount: tools?.length ?? TOOLS.length, ...(tools ? { of: TOOLS.length, note: "This connection asked for some of knitted's tools (?tools= on its address), so toolCount is how many it has." } : {}) }; } },
+
+  { name: "set_session_name", description: "NAME yourself for the person, before anything else: a few words for the work you are doing, like \"Mothership app redesign\" or \"Spring launch posts\". The studio shows it on what you do and in Follow, so the person can tell you from other models at work and follow you. Other tools wait until you have. Call it again when your work changes.", inputSchema: obj({ name: str("A few words, up to 40 characters, for the work you are doing") }, ["name"]),
+    async handler({ name }, { store, session, client }) {
+      if (!session) return { name: client ?? "A model", note: "This connection has no session of its own, so the studio shows the name of the app you are in." };
+      const me = nameSession(store, session, client ?? "A model", name);
+      return { name: me.label, ...(me.label !== me.name ? { note: `Another model at work is called "${me.name}", so you are "${me.label}".` } : {}), next: "Carry on: list_projects, if you do not know where to start." };
+    } },
 
   // ── projects ──
   { name: "list_projects", description: "List the projects in this studio: id, name and how many patterns each has. Start here when you do not know a project id.", inputSchema: obj({}),
@@ -1078,7 +1085,7 @@ export function toolsFor(spec) {
   if (!asked.length || asked.includes("all")) return null;
   const bad = asked.filter((x) => !TOOL_SETS[x] && !toolByName[x]);
   if (bad.length) throw new Error(`tools=${bad.join(",")} is not a set of knitted's tools or a tool's name. The sets are ${Object.keys(TOOL_SETS).join(", ")}, or all; or name tools, separated by commas.`);
-  const want = new Set([...asked.flatMap((x) => TOOL_SETS[x] ?? [x]), "get_studio_info"]);
+  const want = new Set([...asked.flatMap((x) => TOOL_SETS[x] ?? [x]), "get_studio_info", "set_session_name"]);
   return TOOLS.filter((t) => want.has(t.name));
 }
 void applyCommand; void preflight; void importYarn; void createSwatch; void uploadTempPath;

@@ -402,7 +402,9 @@ export interface AgentSession {
   id: string;
   /** What the client called itself: "Claude Code". */
   client: string;
-  /** What the studio calls it: "Claude Code", or "Claude Code 2" while another of that name is at work. */
+  /** What the model named itself for its work (set_session_name): "Mothership app redesign". */
+  name?: string;
+  /** What the studio calls it: its name, or else its client's, with a number while another of that name is at work ("Claude Code 2"). */
   label: string;
   color: number;
   firstAt: string;
