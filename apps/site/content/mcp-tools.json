@@ -1765,6 +1765,90 @@
     ]
   },
   {
+    "name": "list_automations",
+    "summary": "A project's automations: each says in a sentence what it does and when, whether it is on, when it runs next, and what its last run made. Only the person turns one on or off. A Brief change an automation made that waits for the person is listed too.",
+    "params": [
+      {
+        "name": "projectId",
+        "type": "string",
+        "required": true,
+        "description": "The project's id, like pj_01..., or its name"
+      }
+    ]
+  },
+  {
+    "name": "get_automation_run",
+    "summary": "One run of an automation (runId), or its last (automationId): what it made, what waits in Review and why, what it cost, and its notes. Its conversation is a chat the person can read and answer.",
+    "params": [
+      {
+        "name": "automationId",
+        "type": "string",
+        "required": false,
+        "description": "The automation, for its last run"
+      },
+      {
+        "name": "runId",
+        "type": "string",
+        "required": false,
+        "description": "The run"
+      }
+    ]
+  },
+  {
+    "name": "draft_automation",
+    "summary": "Draft an automation for the person: a job that runs on a schedule and keeps the Brief up to date from the website, makes posts, or both. It is saved off, and the studio asks them to check it and turn it on: only they do. Say what you drafted, in their words. schedule: every (day, weekdays, week, 2weeks, month), days (0 Sunday to 6 Saturday), date (day of month), time (\"09:00\"), tz (left out: this computer's). plan: count, kinds (image, video), sizes (Story, Post, Square, Landscape), patterns {from: any|chosen|folder, ids, folder}, about {from: brief|topics|new, topics}, extras {text, music}, stock, generate. output: to (review, folder, post), folder, brief (apply, ask). model: use (claude, local, local-then-claude), model (auto or a Claude model). limits: knits, spendRun, spendMonth (dollars), minutes, pauseAfter.",
+    "params": [
+      {
+        "name": "projectId",
+        "type": "string",
+        "required": true,
+        "description": "The project's id, like pj_01..., or its name"
+      },
+      {
+        "name": "name",
+        "type": "string",
+        "required": true,
+        "description": "A few words, such as Weekly posts"
+      },
+      {
+        "name": "does",
+        "type": "object",
+        "required": false,
+        "description": ""
+      },
+      {
+        "name": "schedule",
+        "type": "object",
+        "required": false,
+        "description": ""
+      },
+      {
+        "name": "plan",
+        "type": "object",
+        "required": false,
+        "description": ""
+      },
+      {
+        "name": "output",
+        "type": "object",
+        "required": false,
+        "description": ""
+      },
+      {
+        "name": "model",
+        "type": "object",
+        "required": false,
+        "description": ""
+      },
+      {
+        "name": "limits",
+        "type": "object",
+        "required": false,
+        "description": ""
+      }
+    ]
+  },
+  {
     "name": "cancel_post",
     "summary": "Stop a draft or scheduled post from going out. One already posted stays on its platform.",
     "params": [

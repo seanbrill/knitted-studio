@@ -19,7 +19,8 @@
 
 import { checkLayers, outlineLayers, componentFinder, blockLines, findBlock, slotsOf, slotWords, applyCommand, claimTexts, findSection, findTab, noSuchSection, sectionsOn, styleOf, frameSize, DESIGN_DEVICES, TOKEN_NAMES, instanceOf, joinFolder, motionLint, sceneChange, parentOf, partFromStitches, preflight, uniqueSlotName, checkPost, metricsLine, COLOR_ROLES, FOLDER_SECTIONS, PLATFORMS, PRESETS, SIZES, KNIT_SIZES, sizeNamed, CommandSchema } from "@knitted/core";
 import { GUIDE, GUIDE_TOPICS } from "./guide.mjs";
-import { LIBRARY_ID, isLinkedInPage, unstyledClasses } from "@knitted/core";
+import { LIBRARY_ID, briefDiff, describeAutomation, isLinkedInPage, unstyledClasses } from "@knitted/core";
+import { briefsWaiting, createAutomation, getRun, listAutomations, listRuns } from "@knitted/core/node";
 import { nameSession, setYarnScope, activeSwatch, cancelPost, createPost, getAccount, getPost, listAccounts, listPosts, postInsights, validatePost, cleanFolder, cropToYarn, getBrief, pdfText, readWebsite, setProfile, viewVideo, viewYarn, createFolder, createPart, editPart, partUsage, createSwatch, createSwatchFromProposal, folderCounts, getKnit, getPart, getYarn, setKnitFavorite, setKnitPost, setKnitTags, importYarn, importYarnFromPath, importYarnFromUrl, searchStock, addStock, saveDrawing, drawSheet, planGeneration, startGeneration, createCopy, createDesign, changeDesign, codeHash, getDesign, listDesigns, withPieces, listComments, replyComment, knitPath, listFolders, listKnits, countKnits, changedSince, withVersions, listParts, listYarn, moveAllToFolder, proposeFromWebsite, renameFolder, setCopyText, uploadTempPath, updateYarn, ensureBuiltinParts, SUPPORTED } from "@knitted/core/node";
 
 const obj = (properties, required = []) => ({ type: "object", properties, required, additionalProperties: false });
@@ -59,7 +60,7 @@ function into(store, projectId, library, reference) {
   return LIBRARY_ID;
 }
 
-export const READ_ONLY = new Set(["get_guide", "get_studio_info", "set_session_name", "list_projects", "get_project", "list_yarn", "view_yarn", "get_brand_guidelines", "get_brief", "read_website", "list_patterns", "get_pattern", "describe_pattern", "list_parts", "list_presets", "list_voices", "preview_pattern", "check_pattern", "check_claims", "get_job", "list_knits", "list_folders", "list_social_accounts", "list_posts", "post_insights", "search_stock", "view_sheet", "list_designs", "get_design", "view_design", "list_comments", "view_comment", "list_blocks"]);
+export const READ_ONLY = new Set(["get_guide", "get_studio_info", "set_session_name", "list_projects", "get_project", "list_yarn", "view_yarn", "get_brand_guidelines", "get_brief", "read_website", "list_patterns", "get_pattern", "describe_pattern", "list_parts", "list_presets", "list_voices", "preview_pattern", "check_pattern", "check_claims", "get_job", "list_knits", "list_folders", "list_social_accounts", "list_posts", "post_insights", "search_stock", "view_sheet", "list_designs", "get_design", "view_design", "list_comments", "view_comment", "list_blocks", "list_automations", "get_automation_run"]);
 
 // When the process answering started. A build made after it means an older copy is answering.
 const STARTED_AT = new Date(Date.now() - process.uptime() * 1000).toISOString();
@@ -829,6 +830,8 @@ export const TOOLS = [
       projectId = patternIn(store, patternId, projectId).projectId;
       const n = (params.rows?.length || 1) * (params.sizes?.length || 1);
       if (limits?.maxKnits && n > limits.maxKnits) throw new Error(`That would make ${n} files, and this session is limited to ${limits.maxKnits} at a time. Ask the person to raise the limit in Settings, or knit fewer.`);
+      // An automation's run: at most its limit of files in all.
+      if (limits?.cap && (limits.knitted ?? 0) + n > limits.cap) throw new Error(`That would make ${n} files, and this run may make ${Math.max(0, limits.cap - (limits.knitted ?? 0))} more: its automation's limit is ${limits.cap} in all. Knit fewer, or stop here.`);
       if (limits) limits.knitted = (limits.knitted ?? 0) + n;
       if (limits?.maxKnits && limits.knitted > limits.maxKnits * 4) throw new Error("This conversation has already made a lot of files. Ask the person before making more.");
       const job = engine.startKnitJob(store, { projectId, patternId, params });
@@ -932,6 +935,33 @@ export const TOOLS = [
         })),
         ...(r.posts.length > 40 ? { more: `${r.posts.length - 40} older posts left out.` } : {}),
       };
+    } },
+  // ── automations: read, and drafted for the person to turn on ──
+  { name: "list_automations", description: "A project's automations: each says in a sentence what it does and when, whether it is on, when it runs next, and what its last run made. Only the person turns one on or off. A Brief change an automation made that waits for the person is listed too.", inputSchema: obj({ projectId: PROJECT }, ["projectId"]),
+    async handler({ projectId }, { store }) {
+      projectId = store.getProject(projectId).id;
+      const out = listAutomations(store, projectId).map((a) => {
+        const last = listRuns(store, a.id, { limit: 1 })[0];
+        return { id: a.id, name: a.name, on: a.enabled, does: describeAutomation(a), ...(a.by === "model" ? { drafted: "by a model, for the person to check" } : {}), nextRun: a.nextRunAt, failures: a.failures,
+          ...(last ? { lastRun: { id: last.id, state: last.state, started: last.startedAt, summary: last.summary, knits: last.knitIds.length } } : {}) };
+      });
+      const waiting = briefsWaiting(store, projectId);
+      return { automations: out, ...(waiting.length ? { briefChangesWaiting: waiting.map((r) => ({ runId: r.id, at: r.brief.at })) } : {}) };
+    } },
+  { name: "get_automation_run", description: "One run of an automation (runId), or its last (automationId): what it made, what waits in Review and why, what it cost, and its notes. Its conversation is a chat the person can read and answer.", inputSchema: obj({ automationId: str("The automation, for its last run"), runId: str("The run") }),
+    async handler({ automationId, runId }, { store }) {
+      const r = runId ? getRun(store, runId) : automationId ? listRuns(store, automationId, { limit: 1 })[0] : null;
+      if (!r) throw new Error(runId || automationId ? "It has not run yet." : "Give automationId, for its last run, or runId.");
+      const knits = r.knitIds.flatMap((id) => { try { const k = getKnit(store, id); return [{ id, label: k.label, review: k.review === "waiting" ? `waiting for the person${k.reviewNote ? `: ${k.reviewNote}` : ""}` : k.review === "approved" ? `approved, to ${k.approvedTo}` : "not sent to Review", ...(k.folder ? { folder: k.folder } : {}) }]; } catch { return []; } });
+      return { id: r.id, automationId: r.automationId, state: r.state, late: r.late, started: r.startedAt, ended: r.endedAt, summary: r.summary, notes: r.notes, cost: Math.round(r.cost * 100) / 100, chatId: r.chatId, knits,
+        ...(r.brief ? { brief: { state: r.brief.state, ...briefDiff(r.brief.before, r.brief.after) } } : {}) };
+    } },
+  { name: "draft_automation", description: "Draft an automation for the person: a job that runs on a schedule and keeps the Brief up to date from the website, makes posts, or both. It is saved off, and the studio asks them to check it and turn it on: only they do. Say what you drafted, in their words. schedule: every (day, weekdays, week, 2weeks, month), days (0 Sunday to 6 Saturday), date (day of month), time (\"09:00\"), tz (left out: this computer's). plan: count, kinds (image, video), sizes (Story, Post, Square, Landscape), patterns {from: any|chosen|folder, ids, folder}, about {from: brief|topics|new, topics}, extras {text, music}, stock, generate. output: to (review, folder, post), folder, brief (apply, ask). model: use (claude, local, local-then-claude), model (auto or a Claude model). limits: knits, spendRun, spendMonth (dollars), minutes, pauseAfter.", inputSchema: obj({ projectId: PROJECT, name: str("A few words, such as Weekly posts"), does: { type: "object", properties: { brief: { type: "boolean" }, posts: { type: "boolean" } } }, schedule: { type: "object" }, plan: { type: "object" }, output: { type: "object" }, model: { type: "object" }, limits: { type: "object" } }, ["projectId", "name"]),
+    async handler({ projectId, name, does, schedule = {}, plan, output, model, limits }, { store }) {
+      projectId = store.getProject(projectId).id;
+      const tz = schedule.tz ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+      const a = createAutomation(store, projectId, { name, does, schedule: { ...schedule, tz }, plan, output, model, limits }, { by: "model" });
+      return { id: a.id, on: false, does: describeAutomation(a), note: "Saved off. The person checks it in the project's Automations and turns it on there." };
     } },
   { name: "cancel_post", description: "Stop a draft or scheduled post from going out. One already posted stays on its platform.", inputSchema: obj({ postId: str("The post, by id from list_posts") }, ["postId"]),
     async handler({ postId }, { store }) {

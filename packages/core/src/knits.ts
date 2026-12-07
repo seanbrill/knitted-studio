@@ -55,6 +55,8 @@ export interface KnitRecord {
   reviewedAt: string | null;
   /** Approved to keep where it is, or to post at the next free time. */
   approvedTo: "keep" | "post" | null;
+  /** Why an automation kept it in Review instead of posting it: no words, a claim it can't back. */
+  reviewNote: string | null;
   /** The automation, and its run, that made it (phase 8). */
   automationId: string | null; runId: string | null;
   /** Set by a listing: its pattern was saved after it was made, so it may be out of date. */
@@ -71,7 +73,7 @@ const toKnit = (r: Row): KnitRecord => ({
   durationMs: r.duration_ms == null ? null : Number(r.duration_ms), hash: r.hash as string, report: JSON.parse(r.report as string), folder: (r.folder as string) ?? "", tags: JSON.parse((r.tags as string) ?? "[]"), post: JSON.parse((r.post as string) ?? "{}"), seenAt: (r.seen_at as string) ?? null, favorite: r.favorite_at != null, createdAt: r.created_at as string,
   unit: (r.unit as string) ?? null, look: (r.look as string) ?? null, scale: Number(r.scale ?? 1) || 1, chosenAt: (r.chosen_at as string) ?? null, head: r.head == null ? true : Number(r.head) === 1,
   trashedAt: (r.trashed_at as string) ?? null, trashedAs: (r.trashed_as as KnitRecord["trashedAs"]) ?? null, review: (r.review as KnitRecord["review"]) ?? null, reviewedAt: (r.reviewed_at as string) ?? null,
-  approvedTo: (r.approved_to as KnitRecord["approvedTo"]) ?? null, automationId: (r.automation_id as string) ?? null, runId: (r.run_id as string) ?? null,
+  approvedTo: (r.approved_to as KnitRecord["approvedTo"]) ?? null, reviewNote: (r.review_note as string) ?? null, automationId: (r.automation_id as string) ?? null, runId: (r.run_id as string) ?? null,
 });
 /** A video's frame rate is part of which file it is: 60 fps is another format of the same version. */
 const formatOf = (k: KnitRecord): KnitFormat => ({ id: k.id, kind: k.kind, format: k.format, scale: k.scale, width: k.width, height: k.height, bytes: k.bytes, ...(k.kind === "video" && k.report?.fps && k.report.fps !== 30 ? { fps: k.report.fps } : {}) });
@@ -125,7 +127,7 @@ export async function ensureKnitPoster(store: Store, k: KnitRecord): Promise<str
 let lastAt = 0;
 const madeAt = () => { lastAt = Math.max(Date.now(), lastAt + 1); return new Date(lastAt).toISOString(); };
 
-type NewKnit = Omit<KnitRecord, "id" | "createdAt" | "folder" | "tags" | "post" | "seenAt" | "favorite" | "unit" | "look" | "scale" | "chosenAt" | "head" | "trashedAt" | "trashedAs" | "review" | "reviewedAt" | "approvedTo" | "automationId" | "runId"> & { unit?: string | null; look?: string | null; scale?: number };
+type NewKnit = Omit<KnitRecord, "id" | "createdAt" | "folder" | "tags" | "post" | "seenAt" | "favorite" | "unit" | "look" | "scale" | "chosenAt" | "head" | "trashedAt" | "trashedAs" | "review" | "reviewedAt" | "approvedTo" | "reviewNote" | "automationId" | "runId"> & { unit?: string | null; look?: string | null; scale?: number };
 /**
  * A file a knit made. A new version, or a new format, of a knit there is already is filed with
  * it: in its folder, with its tags, its caption and its star, and shown in its place when it is

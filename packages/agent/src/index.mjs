@@ -13,7 +13,7 @@
 //   - A chat is one conversation over many runs. Each run sends all of it back as it
 //     was and adds to the end, never edits it (packages/core/src/chats.ts says why).
 
-import { activeSwatch, addChatRun, agentLive, createChat, getChat, getSecret, imageForModel, recordUsage, saveChatMessages, spendCheck } from "@knitted/core/node";
+import { activeSwatch, addChatRun, agentLive, createChat, getChat, getKnit, getSecret, imageForModel, recordUsage, saveChatMessages, spendCheck } from "@knitted/core/node";
 import { agentTools, describeCall, runTool, toolByName, toolContext, TOOLS } from "@knitted/mcp/context";
 import { READ_ONLY } from "@knitted/mcp/tools";
 import { costOf } from "./prices.mjs";
@@ -26,6 +26,7 @@ export { AUTO, concrete, nameOf } from "./auto.mjs";
 export { AgentError } from "./errors.mjs";
 export { API_VERSION, anthropicProvider, failure } from "./providers/anthropic.mjs";
 export { openaiProvider } from "./providers/openai-compatible.mjs";
+export { cancelAutomationRun, postsPrompt, postsTools, runAutomation, startAutomations } from "./automations.mjs";
 
 export const MODELS = [
   { id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5 (fast, good all round)" },
@@ -164,7 +165,7 @@ function revisionsSince(store, patternId, rev) {
  * conversation so far, which this adds to in place, so a run that is stopped keeps what it
  * said. Returns what happened; throws AgentError with a one-line fix when it cannot run.
  */
-export async function runAgent({ store, projectId = null, patternId, prompt, mode = "edit", apiKey, model = DEFAULT_MODEL, baseUrl = "https://api.anthropic.com", maxTurns = 25, maxKnits = 24, signal, onEvent = () => {}, onLive = () => {}, fetchImpl = fetch, history = [], system, note, chatId = null, last = null, choose, provider, toolSet, now = new Date() }) {
+export async function runAgent({ store, projectId = null, patternId, prompt, mode = "edit", apiKey, model = DEFAULT_MODEL, baseUrl = "https://api.anthropic.com", maxTurns = 25, maxKnits = 24, signal, onEvent = () => {}, onLive = () => {}, fetchImpl = fetch, history = [], system, note, chatId = null, last = null, choose, provider, toolSet, now = new Date(), fixedTools = false, onlyProject = null, budget, knitCap }) {
   if (!provider && !apiKey) throw new AgentError("Add your Anthropic key in Settings first, then ask again.", "config");
   if (!String(prompt ?? "").trim()) throw new AgentError("Say what you would like done.", "config");
   // Claude on the person's key, unless another model was given: one on this computer, say.
@@ -180,7 +181,7 @@ export async function runAgent({ store, projectId = null, patternId, prompt, mod
   if (mode === "suggest" && patternId) { suggestion = store.duplicatePattern(patternId, "model"); workId = suggestion.id; }
   const baseline = workId ? store.revisions(workId, 1)[0]?.id ?? null : null;
 
-  const ctx = await toolContext({ store, limits: { maxKnits, knitted: 0 }, client: CLIENT });
+  const ctx = await toolContext({ store, limits: { maxKnits, knitted: 0, ...(knitCap ? { cap: knitCap } : {}) }, client: CLIENT });
   // What it writes, as it writes it: a note (its thinking, shown as "updates") or its answer,
   // all of it so far each time. A note that so far reads as the stand-in for cut-off work is
   // held back until it is plainly not that.
@@ -190,7 +191,8 @@ export async function runAgent({ store, projectId = null, patternId, prompt, mod
     onLive({ kind: type === "thinking" ? "note" : "text", text: t, done: false });
   };
   // A small model's tools are one task's: the pattern's, the sheet's, or finding the way. It can ask for another by name.
-  let tools = small ? agentTools(toolSet ?? (workId ? "patterns" : "start")) : TOOLS;
+  // An automation's run (`fixedTools`) has its set on any model, and no other: none is given on asking.
+  let tools = small || fixedTools ? agentTools(toolSet ?? (workId ? "patterns" : "start")) : TOOLS;
   if (small) { system = smallInstructions(store, projectId, { now, tools }); maxTurns = MAX_ROUNDS; }
   system ??= instructions(store, projectId);
   const messages = history;
@@ -230,6 +232,8 @@ export async function runAgent({ store, projectId = null, patternId, prompt, mod
   // Each pattern the run changes, and its revision from before: what Undo all puts back. Null for one it made.
   const before = new Map(workId ? [[workId, baseline]] : []);
   const knitIn = new Set();
+  // The knit jobs it started, so what they make can be found: an automation's run files them.
+  const knitJobs = [];
   let cutShort = 0;
   // For a small model: the nudge given, the same call in a row, the notes it was given, and how many characters make a token.
   let nudged = false, circles = false, summary = null, fitted = null, perToken = 3;
@@ -242,6 +246,9 @@ export async function runAgent({ store, projectId = null, patternId, prompt, mod
       let check = { ok: true };
       try { check = spendCheck(store, usage.cost); } catch { /* no ledger */ }
       if (!check.ok) { trace.stopped = "limit"; onEvent({ type: "stopped", why: check.why }); break; }
+      // The caller's own limit: an automation's dollars a run and a month.
+      const over = budget?.(usage.cost);
+      if (over) { trace.stopped = "limit"; onEvent({ type: "stopped", why: over }); break; }
     }
     trace.turns = turn;
     if (turn > 1 && claude) {
@@ -326,6 +333,8 @@ export async function runAgent({ store, projectId = null, patternId, prompt, mod
       // A small model's call, made right before it is run: arguments that were not JSON, a tool
       // outside its set (given to it, to call again), numbers and flags sent as words, the same call in a row.
       let rep = null;
+      if (fixedTools && !tools.some((t) => t.name === b.name)) { since.failed++; refuse(b, `${b.name} is not one of this task's tools. They are ${tools.map((t) => t.name).join(", ")}.`); continue; }
+      if (onlyProject) { const other = elsewhere(store, b.input ?? {}, onlyProject); if (other) { since.failed++; refuse(b, other); continue; } }
       if (small) {
         if (data.badArgs?.[b.id]) { since.failed++; refuse(b, data.badArgs[b.id]); continue; }
         if (!tools.some((t) => t.name === b.name)) {
@@ -349,7 +358,7 @@ export async function runAgent({ store, projectId = null, patternId, prompt, mod
         const refused = Array.isArray(out?.refused) ? out.refused : [];
         for (const r of refused) { trace.refusals.push({ tool: b.name, ...r }); onEvent({ type: "refusal", slot: r.slot, why: r.why }); }
         if ((b.name === "create_pattern" || b.name === "duplicate_pattern") && out?.id) before.set(out.id, null);
-        if (b.name === "knit_pattern") { try { knitIn.add(store.getPattern(pid).projectId); } catch { /* it said why */ } }
+        if (b.name === "knit_pattern") { try { knitIn.add(store.getPattern(pid).projectId); } catch { /* it said why */ } if (out?.jobId) knitJobs.push(out.jobId); }
         onEvent({ type: "tool_result", name: b.name, summary: refused.length ? `${refused.length} refused` : "ok" });
         const answer = await toolContent(out);
         results.push({ type: "tool_result", tool_use_id: b.id, content: rep ? repeats.done(rep, true, answer) : answer });
@@ -373,7 +382,23 @@ export async function runAgent({ store, projectId = null, patternId, prompt, mod
     try { const p = store.getPattern(id); const count = revisionsSince(store, id, rev); return count || rev === null ? [{ patternId: id, projectId: p.projectId, name: p.name, baselineRevisionId: rev, count, made: rev === null }] : []; }
     catch { return []; }
   });
-  return { text: finalText, model, models, context, window: claude ? null : provider.context ?? null, turns: trace.turns, toolCalls: trace.toolCalls, refusals: trace.refusals, stopped: trace.stopped, declined, usage: priceless(usage), patternId: workId, originalPatternId: patternId, suggestion: suggestion?.id ?? null, baselineRevisionId: baseline, changedCount: workId ? revisionsSince(store, workId, baseline) : 0, changed, knitIn: [...knitIn] };
+  return { text: finalText, model, models, context, window: claude ? null : provider.context ?? null, turns: trace.turns, toolCalls: trace.toolCalls, refusals: trace.refusals, stopped: trace.stopped, declined, usage: priceless(usage), patternId: workId, originalPatternId: patternId, suggestion: suggestion?.id ?? null, baselineRevisionId: baseline, changedCount: workId ? revisionsSince(store, workId, baseline) : 0, changed, knitIn: [...knitIn], knitJobs };
+}
+
+/** Why a call reaches outside the one project a run may work in, or null when it does not. */
+function elsewhere(store, input, projectId) {
+  const not = "That is another project's: this task works in its own project only.";
+  if (typeof input.projectId === "string" && input.projectId !== projectId) {
+    const p = store.listProjects().find((x) => x.id === input.projectId || x.name.toLowerCase() === input.projectId.toLowerCase());
+    if (!p || p.id !== projectId) return not;
+  }
+  for (const [key, of] of [["patternId", (id) => store.getPattern(id).projectId], ["knitId", (id) => getKnit(store, id).projectId]]) {
+    if (typeof input[key] !== "string") continue;
+    let owner = null;
+    try { owner = of(input[key]); } catch { /* a name, or none such: the tool finds it in the project, or says so */ }
+    if (owner && owner !== projectId) return not;
+  }
+  return null;
 }
 
 /**

@@ -40,6 +40,10 @@ export function monthStart(now = new Date()): Date { return new Date(now.getFull
 export function spentSince(store: Store, since: Date): number {
   return Number((store.db.prepare("select coalesce(sum(cost), 0) as n from usage where at >= ?").get(since.toISOString()) as { n: number }).n);
 }
+/** What one conversation cost: an automation's run is one, its Brief and its claims checks too. */
+export function spentInChat(store: Store, chatId: string): number {
+  return Number((store.db.prepare("select coalesce(sum(cost), 0) as n from usage where chat_id = ?").get(chatId) as { n: number }).n);
+}
 
 export interface UsageSummary {
   month: number; today: number; limits: SpendLimits;

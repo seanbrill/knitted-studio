@@ -261,12 +261,12 @@ export function startSync(store, o) {
             const prompt = profilePrompt({ site, reference: ref.text, writeUp, notes: brief.notes, current: brief.profile, mode: how });
             if (!provider) mayAsk(store);
             const out = await writeProfile({ prompt, apiKey: key, model, baseUrl, provider, signal: ctl.signal, fetchImpl, onText: (t) => { text = t; report(); } });
-            spend(store, { kind: "profile", model: out.model, projectId, usage: out.raw });
+            spend(store, { kind: "profile", model: out.model, projectId, chatId: o.chatId ?? null, usage: out.raw });
             const said = [...(site?.notes ?? []), ...(out.cutOff ? ["It ran past the longest a reply may be, so the end of it may be missing."] : [])];
-            setProfile(store, projectId, out.profile, {
-              actor: "model", built: true,
-              source: { kind: site ? "site" : "written", ...(site ? { url: site.url, pages: site.pages.map((p) => ({ url: p.url, title: p.title })) } : {}), model: provider ? provider.id : concrete(model, DEFAULT_MODEL), ...(said.length ? { notes: said } : {}), ...(ref.used.length ? { reference: ref.used } : {}) },
-            });
+            // An automation's sync is handed the profile, to apply or to put in Review (automations.mjs).
+            const source = { kind: site ? "site" : "written", ...(site ? { url: site.url, pages: site.pages.map((p) => ({ url: p.url, title: p.title })) } : {}), model: provider ? provider.id : concrete(model, DEFAULT_MODEL), ...(said.length ? { notes: said } : {}), ...(ref.used.length ? { reference: ref.used } : {}) };
+            if (o.onProfile) await o.onProfile(out.profile, source);
+            else setProfile(store, projectId, out.profile, { actor: "model", built: true, source });
             step("profile", "done", out.cutOff ? "Written, but it ran long and the end may be missing." : "Written.");
           }
         } catch (e) {

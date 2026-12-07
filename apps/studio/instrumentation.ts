@@ -1,5 +1,5 @@
 // Runs once when the studio's server starts. The scheduler that posts to social accounts at
-// their time starts here, and a model on this computer left running by a crash is stopped. In the desktop app it is also where the browser knitting draws
+// their time starts here, and the automations' scheduler, and a model on this computer left running by a crash is stopped. In the desktop app it is also where the browser knitting draws
 // with starts downloading, if this computer does not have it yet, so it is there by the
 // time anyone knits (packages/engine/src/renderer.mjs).
 
@@ -16,6 +16,11 @@ export async function register() {
       const [{ bootLocal }, { getStore }] = await Promise.all([import("./lib/local"), import("@knitted/core/node")]);
       bootLocal(getStore()).catch((e) => console.error("Models on this computer:", (e as Error).message));
     } catch (e) { console.error("Models on this computer:", (e as Error).message); }
+    // Automations run when they are due, one at a time, while the studio runs (packages/agent/src/automations.mjs).
+    try {
+      const [{ startAutomations }, { getStore }, { automationDeps }] = await Promise.all([import("@knitted/agent"), import("@knitted/core/node"), import("./lib/automations")]);
+      startAutomations(getStore(), automationDeps());
+    } catch (e) { console.error("Automations did not start:", (e as Error).message); }
     if (!process.env.KNITTED_DESKTOP) return;
     const { ensureBrowser } = await import("@knitted/engine");
     // Not awaited: the window opens while it downloads. A failure is kept for Settings and the Knit dialog to show.

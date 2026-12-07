@@ -25,6 +25,7 @@ export * from "./chats.ts";
 export * from "./usage.ts";
 export * from "./social.ts";
 export * from "./review.ts";
+export * from "./automations.ts";
 export * from "./stock.ts";
 export * from "./draw.ts";
 export * from "./generate.ts";

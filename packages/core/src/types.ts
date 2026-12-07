@@ -162,6 +162,8 @@ export interface BriefSource {
   notes?: string[];
   /** Reference files it read as well, by name. */
   reference?: string[];
+  /** The automation, and its run, that brought it up to date. */
+  automation?: { id: string; name: string; runId: string };
 }
 
 export type StitchKind = "text" | "image" | "shape" | "video" | "audio" | "part";
@@ -289,7 +291,8 @@ export type ActivityAction =
   | "design.created" | "design.duplicated" | "design.deleted"
   | "folder.created" | "folder.filed" | "folder.renamed" | "folder.deleted"
   | "brief.built" | "brief.changed" | "brief.synced"
-  | "comment.added" | "comment.replied" | "comment.resolved";
+  | "comment.added" | "comment.replied" | "comment.resolved"
+  | "automation.created" | "automation.on" | "automation.off" | "automation.deleted";
 
 /** Who wrote a comment or a reply. */
 export type CommentAuthor = "human" | "model";

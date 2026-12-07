@@ -6,7 +6,7 @@
 // One request, not a chat, like the caption writer (post.mjs): the person waits for it with
 // the pattern open.
 
-import { getBrief, ValidationError } from "@knitted/core/node";
+import { getBrief, getSecret, ValidationError } from "@knitted/core/node";
 import { CLAIM_VERDICTS, claimTexts, claimWords, placeQuote } from "@knitted/core";
 import { untrusted } from "@knitted/mcp/tools";
 import { AgentError, API_VERSION, DEFAULT_MODEL, failure, mayAsk, spend } from "./index.mjs";
@@ -130,6 +130,35 @@ export async function checkClaims(store, patternId, { apiKey, model = DEFAULT_MO
   if (msg.stop_reason === "max_tokens") throw new AgentError("The answer ran too long and was cut off. Try again.", "empty");
   const text = (msg.content ?? []).filter((b) => b.type === "text").map((b) => b.text).join("");
   return done(readClaims(text, words), msg.model ?? model);
+}
+
+/**
+ * Check words that are not a pattern's own against a project's Brief: a knit's caption, and its
+ * words as knitted, a row's slots filled. An automation does, before a knit goes out on its own.
+ * Its key is the person's when none is given; `chatId` is the conversation the cost is part of.
+ * @param {any} store @param {string} projectId @param {{ id?: string, slot?: string, text: string }[]} texts
+ * @param {{ apiKey?: string | null, model?: string, baseUrl?: string, signal?: AbortSignal, fetchImpl?: typeof fetch, provider?: any, chatId?: string | null }} [o]
+ */
+export async function checkTexts(store, projectId, texts, { apiKey, model = DEFAULT_MODEL, baseUrl = "https://api.anthropic.com", signal, fetchImpl = fetch, provider, chatId = null } = {}) {
+  model = provider ? provider.id : concrete(model, DEFAULT_MODEL);
+  const key = provider ? null : apiKey ?? (await getSecret("anthropic", store.paths.root));
+  if (!provider && !key) throw new AgentError("Add your Anthropic key in Settings first, then check the claims again.", "config");
+  const brief = getBrief(store, projectId);
+  const profile = brief.profile.trim(), notes = brief.notes.trim();
+  if (!profile && !notes) throw new AgentError("The Brief is empty, so there is nothing to check the claims against yet.", "nobrief");
+  const list = texts.filter((t) => t.text?.trim()).map((t, i) => ({ ...t, id: t.id || `t${i}` }));
+  const words = Object.fromEntries(list.map((t) => [t.id, t.text]));
+  if (!list.length) return { claims: [], words, model };
+  if (!provider?.free) mayAsk(store);
+  const content = claimsPrompt({ profile, notes, texts: list });
+  const msg = provider
+    ? await provider.ask({ system: CLAIMS_SYSTEM, messages: [{ role: "user", content }], tools: [], signal, schema: CLAIMS_SCHEMA, thinking: false })
+    : await fromClaude({ model, content, apiKey: key, baseUrl, signal, fetchImpl });
+  spend(store, { kind: "claims", model: msg.model ?? model, projectId, chatId, usage: msg.usage });
+  if (msg.stop_reason === "refusal") throw new AgentError("The model declined to check this.", "refusal");
+  if (msg.stop_reason === "max_tokens") throw new AgentError("The answer ran too long and was cut off.", "empty");
+  const text = (msg.content ?? []).filter((b) => b.type === "text").map((b) => b.text).join("");
+  return { claims: readClaims(text, words), words, model: msg.model ?? model };
 }
 
 /** The answer from Claude, with the schema unless this address turned it down before. */

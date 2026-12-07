@@ -14,7 +14,7 @@ import { copyFile, mkdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import sharp from "sharp";
-import { applyCommand, fontFor, hasErrors, overflowIssues, posterMs, postflight, preflight, resolveStyle, safeZoneIssues, SIZES, videoFps } from "@knitted/core";
+import { applyCommand, claimTexts, fontFor, hasErrors, overflowIssues, posterMs, postflight, preflight, resolveStyle, safeZoneIssues, SIZES, videoFps } from "@knitted/core";
 import { activeSwatch, chooseKnit, findKnitByHash, getPart, insertKnit, jobPreviewPath, knitPath, knitPosterPath, listYarn, savePoster, unitKey, versionsOf } from "@knitted/core/node";
 import { fontFaceCss, fontPath, manifest as fontManifest } from "@knitted/fonts";
 import { familiesUsed, pageFor } from "@knitted/render";
@@ -417,7 +417,8 @@ export async function runKnit(store, { jobId, projectId, patternId, params = {},
           post = postflight({ kind: "image", width: m.width, height: m.height, expectW: unit.size.w * scale, expectH: unit.size.h * scale, blank: await isBlank(outFile, unit.pattern, swatch) });
         }
         issues.push(...post.issues);
-        report = { ...report, issues, checks: post.checks };
+        // Its words as knitted, a row's slots filled: what a claims check of this knit reads (an automation's).
+        report = { ...report, issues, checks: post.checks, words: claimTexts(unit.pattern).map((w) => ({ ...(w.id ? { id: w.id } : {}), ...(w.slot ? { slot: w.slot } : {}), text: w.text.slice(0, 2000) })) };
         if (hasErrors(post.issues)) { await rm(outFile, { force: true }); entry.status = "failed"; entry.issues = issues; continue; }
 
         const st = await stat(outFile);

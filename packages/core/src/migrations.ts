@@ -505,4 +505,52 @@ export const MIGRATIONS: Migration[] = [
       );
     `,
   },
+  {
+    version: 24,
+    name: "automations",
+    // A project's recurring jobs, which keep the Brief up to date and make posts on a schedule, and
+    // each run of one: its chat, the knits it made, what it cost, and a Brief change waiting in
+    // Review. A knit an automation keeps in Review says why (review_note).
+    sql: `
+      create table automations (
+        id text primary key,
+        project_id text not null references projects(id) on delete cascade,
+        name text not null,
+        enabled integer not null default 0,
+        does text not null,
+        schedule text not null,
+        model text not null,
+        plan text not null,
+        output text not null,
+        limits text not null,
+        by text not null default 'human',
+        next_run_at text,
+        last_run_at text,
+        failures integer not null default 0,
+        profile_seen text,
+        created_at text not null,
+        updated_at text not null,
+        deleted_at text
+      );
+      create index automations_due on automations (enabled, next_run_at);
+      create table automation_runs (
+        id text primary key,
+        automation_id text not null references automations(id) on delete cascade,
+        project_id text not null,
+        chat_id text,
+        job_id text,
+        started_at text not null,
+        ended_at text,
+        state text not null,
+        late integer not null default 0,
+        summary text,
+        knit_ids text not null default '[]',
+        cost real not null default 0,
+        notes text not null default '[]',
+        brief text
+      );
+      create index automation_runs_of on automation_runs (automation_id, started_at);
+      alter table knits add column review_note text;
+    `,
+  },
 ];

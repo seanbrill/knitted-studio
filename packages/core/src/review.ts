@@ -62,16 +62,19 @@ function filesOfKnit(store: Store, k: KnitRecord): string[] {
   if (!k.unit) return [k.id];
   return (store.db.prepare("select id from knits where project_id = ? and unit = ? and trashed_at is null").all(k.projectId, k.unit) as Row[]).map((r) => r.id as string);
 }
-function setReview(store: Store, ids: string[], review: KnitRecord["review"], approvedTo: KnitRecord["approvedTo"], at: string | null) {
-  const set = store.db.prepare("update knits set review = ?, approved_to = ?, reviewed_at = ? where id = ?");
-  for (const id of ids) set.run(review, approvedTo, at, id);
+function setReview(store: Store, ids: string[], review: KnitRecord["review"], approvedTo: KnitRecord["approvedTo"], at: string | null, note: string | null = null) {
+  const set = store.db.prepare("update knits set review = ?, approved_to = ?, reviewed_at = ?, review_note = ? where id = ?");
+  for (const id of ids) set.run(review, approvedTo, at, note, id);
 }
 
-/** Send knits to Review, to wait for the person: an automation's run does, and Review these does for knits already made. */
-export function markForReview(store: Store, ids: string[], o: { automationId?: string; runId?: string } = {}): number {
+/**
+ * Send knits to Review, to wait for the person: an automation's run does, and Review these does for
+ * knits already made. `note`: why an automation kept it back instead of posting it.
+ */
+export function markForReview(store: Store, ids: string[], o: { automationId?: string; runId?: string; note?: string } = {}): number {
   const all = [...new Set(ids.flatMap((id) => filesOfKnit(store, getKnit(store, id))))];
   store.write(() => {
-    setReview(store, all, "waiting", null, null);
+    setReview(store, all, "waiting", null, null, o.note?.trim() || null);
     if (o.automationId || o.runId) { const set = store.db.prepare("update knits set automation_id = coalesce(?, automation_id), run_id = coalesce(?, run_id) where id = ?"); for (const id of all) set.run(o.automationId ?? null, o.runId ?? null, id); }
   });
   return ids.length;
@@ -95,6 +98,8 @@ export type ReviewTo = "trash" | "keep" | "post" | "waiting";
 export interface ReviewWas {
   id: string; files: string[];
   review: KnitRecord["review"]; approvedTo: KnitRecord["approvedTo"]; reviewedAt: string | null;
+  /** Why an automation kept it in Review, put back with it. */
+  note?: string | null;
   trashed: string[]; posts: string[];
 }
 export interface ReviewResult {
@@ -120,7 +125,7 @@ export function reviewKnits(store: Store, ids: string[], to: ReviewTo, o: { now?
     const k = getKnit(store, id);
     if (k.trashedAt) { out.refused.push({ id, why: `${k.label} is in the Trash.` }); continue; }
     const files = filesOfKnit(store, k);
-    const was: ReviewWas = { id, files, review: k.review, approvedTo: k.approvedTo, reviewedAt: k.reviewedAt, trashed: [], posts: [] };
+    const was: ReviewWas = { id, files, review: k.review, approvedTo: k.approvedTo, reviewedAt: k.reviewedAt, note: k.reviewNote, trashed: [], posts: [] };
     const t = now.toISOString();
     if (to === "trash") {
       was.trashed = trashKnitFiles(store, id, "all").ids;
@@ -175,7 +180,7 @@ export function undoReview(store: Store, was: ReviewWas[]): { undone: number; no
     }
     if (w.trashed.length) restoreKnits(store, w.trashed);
     const live = w.files.filter((id) => store.db.prepare("select 1 from knits where id = ?").get(id));
-    store.write(() => setReview(store, live, w.review, w.approvedTo, w.reviewedAt));
+    store.write(() => setReview(store, live, w.review, w.approvedTo, w.reviewedAt, w.note ?? null));
     undone++;
   }
   return { undone, notes };
