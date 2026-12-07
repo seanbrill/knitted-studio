@@ -440,9 +440,12 @@ export async function runKnit(store, { jobId, projectId, patternId, params = {},
       }
     }
     const failed = progress.units.filter((u) => u.status === "failed").length;
+    // The picture of the file being drawn goes before the knit says it is done, not after the browser closes.
+    await rm(preview, { force: true });
     store.updateJob(jobId, { status: failed === units.length ? "failed" : "done", progress, result: { knitIds: results.map((r) => r.id), failed }, error: failed === units.length ? "Nothing could be knitted. Open the report to see why." : null });
     return { knits: results, progress };
   } catch (e) {
+    await rm(preview, { force: true }).catch(() => {});
     if (e instanceof Cancelled || e?.kind === "cancelled") {
       store.updateJob(jobId, { status: "cancelled", progress, result: { knitIds: results.map((r) => r.id) }, error: "Cancelled." });
       return { knits: results, progress, cancelled: true };
