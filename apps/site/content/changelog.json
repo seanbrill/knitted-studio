@@ -1,12 +1,14 @@
 {
   "note": "Newest first. Each version's entry is added when main gives the app that version: what is under next, or else the commits that changed the app (docs/RELEASING.md).",
-  "next": {
-    "title": "The top bar in a narrow window",
-    "items": [
-      "Fixed: in a narrow window, what your model is doing was laid over the sheet's name at the top of a design sheet. Now the name, the trail and your model come first, and when the controls do not fit beside them they go to a second row. The pattern editor's bar does the same. Tidy up is always on a design sheet's bar now, greyed until a section is moved, so the controls stay where they are."
-    ]
-  },
   "entries": [
+    {
+      "version": "0.1.64",
+      "date": "2026-12-06",
+      "title": "The top bar in a narrow window",
+      "items": [
+        "Fixed: in a narrow window, what your model is doing was laid over the sheet's name at the top of a design sheet. Now the name, the trail and your model come first, and when the controls do not fit beside them they go to a second row. The pattern editor's bar does the same. Tidy up is always on a design sheet's bar now, greyed until a section is moved, so the controls stay where they are."
+      ]
+    },
     {
       "version": "0.1.63",
       "date": "2026-12-06",
