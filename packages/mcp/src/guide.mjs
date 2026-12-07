@@ -15,7 +15,7 @@ knitted makes social posts, ads and web graphics from patterns: a layout set onc
 
 The order that works:
 1. list_projects, then get_project for the one you are working in. A new brand: create_project, then propose_swatch from its website.
-   To design a site rather than posts, read the designing topic: list_designs, or create_design, then set_design_frame for each page.
+   To design a site rather than posts, read the designing topic: list_designs, or create_design, then add_page for each page, made of blocks.
 2. get_brief: what the business is, offers and sounds like. Never write what it does not say.
 3. get_brand_guidelines before you write a word: the voice, the do and do-not lists.
 4. describe_pattern before you change one. get_pattern only when you need every stitch's numbers.
@@ -168,12 +168,12 @@ After:
 
   designing: `# Designing a site: design sheets
 
-A design sheet is a whole site's UI on one board, like a Figma file: labelled sections of frames. A frame is a page, a screen or a piece of one (a header, a pricing card), written as HTML and CSS at a device's width. The person sees the board change as you save each frame, and can undo any change.
+A design sheet is a whole site's UI on one board, like a Figma file: labelled sections of frames. A frame is a page, a screen or a piece of one (a header, a pricing card), at a device's width: made of blocks and layers, or written as HTML and CSS. The person sees the board change as you save each frame, and can undo any change.
 
 Before designing:
 1. get_brief for what the business does, offers and says, and get_brand_guidelines for its voice. Every word on a page is the business's own, from the brief: never "Lorem ipsum", never a feature it does not have.
 2. list_yarn for its pictures: the logo, products, the team, the place. A design with the real photos is the design; grey boxes are a sketch. Find more with search_stock, or make them (get_guide making), only when asked.
-3. list_designs: change the sheet the person means. A new one: create_design with start "brand", which already has two tabs: Foundations, with the sections Foundations (colours, type, buttons and fields) and Components (header and footer), and Pages (a home page on a computer and a phone, marked Draft), all in the brand. view_design to see where you start.
+3. list_designs: change the sheet the person means. A new one: create_design with start "brand", which already has two tabs: Foundations, with the sections Foundations (colours, type, buttons and fields) and Components (the Header and Footer, copied from blocks), and Pages (Home, made of blocks between them, on a computer and a phone, marked Draft), all in the brand. Its slots are empty: fill the Header's and Footer's with edit_components set, and Home's with edit_frame slots, from the brief. view_design to see where you start.
 
 Sections: Foundations for the brand's colours, type and controls; Components for what pages share; then Pages, or a section per part of the site ("Home", "Shop", "Checkout") when there are many pages. Name frames for what they are: "Home", "Home, mobile", "Pricing card".
 
@@ -192,7 +192,7 @@ Pages are made of blocks and layers (add_page, edit_frame): get_guide layers has
 - Each answer has the checks by path: fix each one it names.
 
 Components: the parts every page shares.
-- Copy the header and footer blocks into the sheet first (edit_components copy): they become the sheet's Header and Footer, each drawn in a main frame in the Components section, and add_page puts them at the top and bottom of every page made of blocks. Say what they say once, on the component: edit_components set {"component": "Header", "slots": {"links": [{"label": "Shop", "link": "/shop"}, ...], "logo": {"src": "yarn:logo", "alt": "the brand's name"}}}. A page says otherwise only where it gives that slot itself. Change a main frame (edit_frame on it) and every page that uses it changes, on every tab, in one change.
+- A sheet started from the brand has them. On another, copy the header and footer blocks in first (edit_components copy): they become the sheet's Header and Footer, each drawn in a main frame in the Components section, and add_page puts them at the top and bottom of every page made of blocks. Say what they say once, on the component: edit_components set {"component": "Header", "slots": {"links": [{"label": "Shop", "link": "/shop"}, ...], "logo": {"src": "yarn:logo", "alt": "the brand's name"}}}. A page says otherwise only where it gives that slot itself. Change a main frame (edit_frame on it) and every page that uses it changes, on every tab, in one change.
 - A part repeated on several pages, made by hand: edit_components make, from a layer of a page; it stays in its place, now placed from the component.
 - On a page: edit_frame place puts a block or component in, swap changes it for another, detach makes it plain layers of that page alone.
 

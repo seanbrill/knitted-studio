@@ -1054,7 +1054,7 @@ export interface Compiled {
   paths: Record<string, string>;
 }
 /** How a slot no page has filled is drawn on the sheet: dashed, in its layer's place. A page put to use hides it (EMPTY_HIDE). */
-const EMPTY_CSS = "[data-empty]{outline:2px dashed color-mix(in srgb,currentColor 40%,transparent)!important;outline-offset:-2px;color:color-mix(in srgb,currentColor 60%,transparent)!important;background:color-mix(in srgb,currentColor 5%,transparent)!important;box-shadow:none!important}div[data-empty]{display:flex!important;align-items:center;justify-content:center;min-height:120px;font:600 14px/1.3 var(--font-body)}";
+const EMPTY_CSS = "[data-empty]{outline:2px dashed color-mix(in srgb,currentColor 40%,transparent)!important;outline-offset:-2px;color:color-mix(in srgb,currentColor 60%,transparent)!important;background:color-mix(in srgb,currentColor 5%,transparent)!important;box-shadow:none!important}div[data-empty]{display:flex!important;align-items:center;justify-content:center;min-height:120px;font:600 14px/1.3 var(--font-body)}div[data-empty][data-short]{min-height:48px}";
 /** For a page put to use (the download): what a page left empty is not there. */
 export const EMPTY_HIDE = "[data-empty]{display:none!important}";
 const TABLET = "@media (max-width:1024px)";
@@ -1109,7 +1109,9 @@ export function compileLayers(root: Layer, o: { pieceSrc?: (p: PieceLayer) => st
     const hole = holes.get(l.id);
     if (hole != null) {
       const tag = l.type === "text" ? textTag(l) : l.type === "button" ? "span" : "div";
-      return `<${tag}${k} data-empty="${escAttr(hole)}">${escHtml(hole)}</${tag}>`;
+      // A picture of no set shape, like a logo, is a short box: a page has not given it a shape yet.
+      const short = l.type === "image" && (l.ratio ?? "auto") === "auto" ? " data-short" : "";
+      return `<${tag}${k} data-empty="${escAttr(hole)}"${short}>${escHtml(hole)}</${tag}>`;
     }
     switch (l.type) {
       case "stack": {

@@ -873,29 +873,29 @@ test("design sheets: the model starts one from the brand, designs a frame and se
 
   const r = await t.set_design_frame.handler({ designId: d.id, section: "Pricing", name: "Pricing", device: "mobile", html: '<h1>Plans</h1><img src="yarn:logo">', css: "h1{color:var(--color-primary)}" }, { store, engine });
   assert.equal(r.mime, "image/png");
-  assert.match(r.caption, /^Added Pricing \(f9\) in Pricing \(s4\), Mobile 390\. There was no section "Pricing", so it is a new one, on the tab Pages\. If you meant another, .*removeSection s4\. A picture has no alt text/);
-  assert.match(r.caption, /This is f9 as saved, at version \d+ of the sheet, drawn\./, "it names the frame and the version it drew");
-  assert.deepEqual(drawn.at(-1), { id: d.id, frameId: "f9" });
+  assert.match(r.caption, /^Added Pricing \(f8\) in Pricing \(s4\), Mobile 390\. There was no section "Pricing", so it is a new one, on the tab Pages\. If you meant another, .*removeSection s4\. A picture has no alt text/);
+  assert.match(r.caption, /This is f8 as saved, at version \d+ of the sheet, drawn\./, "it names the frame and the version it drew");
+  assert.deepEqual(drawn.at(-1), { id: d.id, frameId: "f8" });
   await assert.rejects(t.set_design_frame.handler({ designId: d.id, section: "s9", name: "X", html: "" }, { store, engine }), /no section "s9"/);
   await assert.rejects(t.set_design_frame.handler({ designId: d.id, section: "Pages", name: "X", html: "<script>1</script>" }, { store, engine }), /<script> does not run/);
   // One frame is that frame, not the sheet with it.
-  const one = await tools.get_design({ designId: d.id, frameId: "f9" });
-  assert.deepEqual([one.section, one.frame.id, one.frame.html, one.sections], [{ id: "s4", name: "Pricing" }, "f9", '<h1>Plans</h1><img src="yarn:logo">', undefined]);
+  const one = await tools.get_design({ designId: d.id, frameId: "f8" });
+  assert.deepEqual([one.section, one.frame.id, one.frame.html, one.sections], [{ id: "s4", name: "Pricing" }, "f8", '<h1>Plans</h1><img src="yarn:logo">', undefined]);
   assert.ok(one.tokens.includes("--color-on-primary"));
   // A note alone comes back in words, not drawn; asked, it is drawn small.
   const n = drawn.length;
-  const noted = await t.set_design_frame.handler({ designId: d.id, frameId: "f9", note: "Check the prices" }, { store, engine });
-  assert.match(noted.saved, /^Saved Pricing \(f9\) in Pricing \(s4\)/);
+  const noted = await t.set_design_frame.handler({ designId: d.id, frameId: "f8", note: "Check the prices" }, { store, engine });
+  assert.match(noted.saved, /^Saved Pricing \(f8\) in Pricing \(s4\)/);
   assert.equal(drawn.length, n, "nothing drawn for a note");
   assert.equal(noted.__image, undefined);
-  const small = await t.set_design_frame.handler({ designId: d.id, frameId: "f9", css: "h1{color:var(--color-accent)}", draw: "small" }, { store, engine });
+  const small = await t.set_design_frame.handler({ designId: d.id, frameId: "f8", css: "h1{color:var(--color-accent)}", draw: "small" }, { store, engine });
   assert.match(small.caption, /drawn small\./);
   assert.equal(drawn.length, n + 1);
 
-  const a = await tools.arrange_design({ designId: d.id, changes: [{ op: "moveSection", section: "Pricing", to: 0 }, { op: "duplicateFrame", frameId: "f9", name: "Pricing, annual" }] });
+  const a = await tools.arrange_design({ designId: d.id, changes: [{ op: "moveSection", section: "Pricing", to: 0 }, { op: "duplicateFrame", frameId: "f8", name: "Pricing, annual" }] });
   // What it did, not the whole sheet: the section it moved and copied in, where it is now on its tab.
   assert.deepEqual(a.sections, [{ id: "s4", name: "Pricing", tab: "Pages", index: 0, frames: 2 }]);
-  assert.deepEqual(a.made.frames, ["f10"]);
+  assert.deepEqual(a.made.frames, ["f9"]);
   assert.equal(a.total.sections, 4);
   assert.deepEqual((await tools.get_design({ designId: d.id })).sections.map((s) => s.name), ["Foundations", "Components", "Pricing", "Pages"]);
   await assert.rejects(tools.arrange_design({ designId: d.id, changes: [{ op: "setFrame", section: "s1" }] }), /not a change arrange_design makes\. Its changes are .*addFrame/);
@@ -914,7 +914,7 @@ test("tabs and labels: a model adds a tab, moves a section to it, labels a page 
   const engine = { renderDesign: async (_s, id, { checks: _c, ...o }) => { drawn.push({ id, ...o }); return Buffer.from("png"); }, forModel: async (b) => b };
   const t = toolByName();
   const d = await tools.create_design({ projectId: project.id, name: "Tabbed" });
-  assert.deepEqual(d.tabs.map((x) => [x.name, x.sections, x.frames]), [["Foundations", 2, 6], ["Pages", 1, 2]]);
+  assert.deepEqual(d.tabs.map((x) => [x.name, x.sections, x.frames]), [["Foundations", 2, 5], ["Pages", 1, 2]]);
   assert.deepEqual(d.sections.map((x) => [x.name, x.tab]), [["Foundations", "Foundations"], ["Components", "Foundations"], ["Pages", "Pages"]]);
   assert.deepEqual(d.sections[2].frames.map((f) => f.status), ["Draft", "Draft"], "a page's status is said on it");
   assert.match(d.labelStyles, /Status \(status: Draft, In review, Approved\)/);
@@ -933,12 +933,12 @@ test("tabs and labels: a model adds a tab, moves a section to it, labels a page 
   const shop = await tools.get_design({ designId: d.id, tab: "Shop" });
   assert.deepEqual([shop.tab.name, shop.sections.map((x) => x.name)], ["Shop", ["Checkout", "Components"]]);
   assert.deepEqual(shop.labels.map((l) => [l.style, l.text, l.on]), [["Title", "Shop", "s4"]]);
-  assert.equal((await tools.get_design({ designId: d.id, frameId: "f7" })).frame.status, "In review");
+  assert.equal((await tools.get_design({ designId: d.id, frameId: "Home" })).frame.status, "In review");
   await assert.rejects(tools.arrange_design({ designId: d.id, changes: [{ op: "addLabel", text: "x", section: "Nowhere" }] }), /no section "Nowhere"\. The sections are on Foundations: Foundations \(s1\); on Pages: Pages \(s3\); on Shop: Checkout \(s4\), Components \(s2\)\./);
   await assert.rejects(tools.arrange_design({ designId: d.id, changes: [{ op: "removeLabelStyle", labelStyle: "Status" }] }), /four styles every sheet has/);
 
   const v = await t.view_design.handler({ designId: d.id, tab: "Shop" }, { store, engine });
-  assert.match(v.caption, /^This is Tabbed, the tab Shop: Checkout \(empty\); Components \(Header, Header, mobile, Footer\)\. Its other tabs: Foundations \(3 frames\), Pages \(2 frames\)/);
+  assert.match(v.caption, /^This is Tabbed, the tab Shop: Checkout \(empty\); Components \(Header, With a button, Footer, Simple\)\. Its other tabs: Foundations \(3 frames\), Pages \(2 frames\)/);
   assert.equal(drawn.at(-1).tab, "t3");
   await assert.rejects(t.view_design.handler({ designId: d.id, tab: "Blog" }, { store, engine }), /There is no tab "Blog"\. The tabs are Foundations \(t1\), Pages \(t2\), Shop \(t3\)/);
 });
@@ -997,7 +997,7 @@ test("pages of layers: a page built in five small calls, changed by path, with i
 test("blocks and components: a whole page from blocks in one call, the sheet's Header on it, its slots filled by path, and a component changed once for every page", async () => {
   const engine = { renderDesign: async () => Buffer.from("png"), forModel: async (b) => b };
   const t = toolByName();
-  const d = await tools.create_design({ projectId: project.id, name: "Blocks" });
+  const d = await tools.create_design({ projectId: project.id, name: "Blocks", start: "blank" });
   const list = await t.list_blocks.handler({}, { store });
   assert.ok(list.blocks.some((l) => /^block:hero \(Hero\): .*Ways: Centred, Split, Picture behind, With a form\. Slots: eyebrow \(text\), headline \(text\)/.test(l)));
   const hero = await t.list_blocks.handler({ block: "hero" }, { store });
@@ -1049,7 +1049,8 @@ test("a model that reads only words is told in words what is off in a frame, and
   const t = toolByName();
   const d = await tools.create_design({ projectId: project.id, name: "Text only" });
   const start = await tools.get_design({ designId: d.id });
-  assert.ok(start.sections.flatMap((s) => s.frames).every((f) => f.starter.join() === "html,css"), "get_design marks the starter's code");
+  assert.ok(start.sections[0].frames.every((f) => f.starter.join() === "html,css"), "get_design marks the starter's code");
+  assert.ok(start.sections[2].frames.every((f) => !f.starter), "pages of blocks have no code of the starter's: their empty slots say what is left");
   assert.equal(start.sections[0].frames[0].by, undefined);
 
   // Its own classes, and no css: as the local model did.
@@ -1071,30 +1072,91 @@ test("a model that reads only words is told in words what is off in a frame, and
   assert.equal((await tools.get_design({ designId: d.id, frameId: "f1" })).frame.starter, undefined);
 
   // A batch says the same, as warnings.
-  const a = await tools.arrange_design({ designId: d.id, changes: [{ op: "updateFrame", frameId: "f7", html: '<section class="hero-section"><h1>Hi</h1></section>' }] });
-  assert.match(a.warnings.f7.join(" "), /kept the CSS it had, the starter's.*No CSS rule names the class hero-section/);
+  const a = await tools.arrange_design({ designId: d.id, changes: [{ op: "updateFrame", frameId: "f2", html: '<section class="hero-section"><h1>Hi</h1></section>' }] });
+  assert.match(a.warnings.f2.join(" "), /kept the CSS it had, the starter's.*No CSS rule names the class hero-section/);
 
   // view_design says it for each frame, with what was measured drawing it.
-  measure = { f7: { width: 1440, height: 900, fixed: null, wide: [["p.wide", 1800]], flat: [], empty: false } };
-  const v = await t.view_design.handler({ designId: d.id, frameId: "f7" }, { store, engine });
-  assert.match(v.caption, /Checked in words: f7 "Home", 1440 wide, 900 tall: reaching past its right edge \(1440\): p\.wide to 1800; no CSS rule names hero-section; its CSS is still the starter's\./);
+  measure = { f2: { width: 1440, height: 900, fixed: null, wide: [["p.wide", 1800]], flat: [], empty: false } };
+  const v = await t.view_design.handler({ designId: d.id, frameId: "f2" }, { store, engine });
+  assert.match(v.caption, /Checked in words: f2 "Type", 1440 wide, 900 tall: reaching past its right edge \(1440\): p\.wide to 1800; no CSS rule names hero-section; its CSS is still the starter's\./);
   measure = {};
   const pages = await t.view_design.handler({ designId: d.id, tab: "Pages" }, { store, engine });
-  assert.match(pages.caption, /^This is Text only, the tab Pages: Pages \(Home, Home, mobile\)\. Its other tabs: Foundations \(6 frames\)/);
-  assert.match(pages.caption, /f7 "Home": no CSS rule names hero-section; its CSS is still the starter's\./);
-  // Left out, the tab is the first, and only its frames are checked.
+  assert.match(pages.caption, /^This is Text only, the tab Pages: Pages \(Home, Home, mobile\)\. Its other tabs: Foundations \(5 frames\)/);
+  assert.doesNotMatch(pages.caption, /f2 "Type"/, "only the tab's frames are checked");
+  // Left out, the tab is the first.
   const sheet = await t.view_design.handler({ designId: d.id }, { store, engine });
-  assert.doesNotMatch(sheet.caption, /f7 "Home"/);
-  assert.match(sheet.caption, /f2 "Type": its code is still the starter's\./);
+  assert.match(sheet.caption, /f2 "Type": no CSS rule names hero-section; its CSS is still the starter's\./);
+  assert.match(sheet.caption, /f3 "Buttons and fields": its code is still the starter's\./);
   assert.doesNotMatch(sheet.caption, /f1 "Colours"/, "a frame with nothing to fix is counted, not listed");
+});
+
+test("the write-up's checks: with the design set alone, a three-page site sharing one Header in a few small calls, the Header changed once for every page, and a code component on two pages", async () => {
+  const { toolsFor } = await import("@knitted/mcp/tools");
+  const set = new Set(toolsFor("design").map((x) => x.name));
+  const engine = { renderDesign: async () => Buffer.from("png"), forModel: async (b) => b };
+  const t = toolByName();
+  const sizes = [];
+  const call = async (name, args) => {
+    assert.ok(set.has(name), `${name} is in the design set`);
+    sizes.push(JSON.stringify(args).length);
+    return t[name].handler(args, { store, engine });
+  };
+  const p = store.createProject({ name: "Cosmic Comics" });
+  // As a small model goes: what is there, what is true, a sheet from the brand, its pages, a look.
+  await call("list_projects", {});
+  await call("get_brief", { projectId: p.id });
+  const d = await call("create_design", { projectId: p.id, name: "Cosmic Comics site" });
+  await call("edit_components", { designId: d.id, ops: [{ op: "set", component: "Header", slots: { links: [{ label: "Shop", link: "/shop" }, { label: "About", link: "/about" }], button: { text: "Visit us", href: "/visit" } } }] });
+  await call("edit_frame", { designId: d.id, frameId: "Home", draw: "none", ops: [
+    { op: "slots", path: "Hero", slots: { headline: "Comics, new every Wednesday", body: "Two floors of new issues and back issues on Main Street.", button: { text: "See what is new", href: "/shop" } } },
+    { op: "slots", path: "Features", slots: { title: "Why readers come back", items: [{ title: "New issues", body: "On the shelf every Wednesday." }, { title: "Back issues", body: "Boxes of them, sorted by series." }] } },
+  ] });
+  await call("add_page", { designId: d.id, name: "Shop", draw: "none", blocks: [{ block: "hero", way: "Centred", slots: { headline: "This week's issues" } }, { block: "cards", slots: { title: "New this week", items: [{ title: "Issue 12", body: "The finale." }] } }] });
+  await call("add_page", { designId: d.id, name: "About", draw: "none", blocks: [{ block: "hero", way: "Centred", slots: { headline: "About the shop" } }, { block: "faq", slots: { title: "Questions", items: [{ question: "Do you hold issues?", answer: "Yes, for a month." }] } }] });
+  const look = await call("view_design", { designId: d.id, tab: "Pages" });
+  assert.match(look.caption, /Pages \(Home, Home, mobile, Shop, Shop, mobile, About, About, mobile\)/);
+  assert.ok(sizes.length <= 8, `${sizes.length} calls`);
+  assert.ok(sizes.every((n) => n / 4 < 1000), "no call over about 1,000 tokens of arguments");
+
+  // One Header on every page: the words said once, on it, are on all three.
+  const page = async (name) => (await tools.get_design({ designId: d.id, frameId: name, code: true })).frame;
+  const header = d.components ?? (await tools.get_design({ designId: d.id })).components;
+  assert.match(String(header), /Header \(c1\)/);
+  for (const name of ["Home", "Shop", "About"]) {
+    const f = await page(name);
+    assert.equal(f.layers.children[0].component, "c1", `${name} places the Header`);
+    assert.match(f.html, />Visit us</, `${name} says what the Header says`);
+  }
+  // Changed in one call, it changes on every page.
+  await call("edit_components", { designId: d.id, ops: [{ op: "set", component: "Header", slots: { button: { text: "Find the shop", href: "/visit" } } }] });
+  for (const name of ["Home", "Shop", "About"]) assert.match((await page(name)).html, />Find the shop</, name);
+
+  // A design that is not there is answered with the project's designs.
+  await assert.rejects(tools.get_design({ designId: "ds_01MADEUPMADEUPMADEUPMADE" }), /Cosmic Comics site/);
+
+  // A code component on two pages: one edit to it changes both.
+  await call("edit_components", { designId: d.id, ops: [{ op: "add", name: "Panel", html: '<div class="panel"><h2 class="t" data-slot="title"></h2></div>', css: ".panel{padding:var(--space-6);background:var(--color-neutral)}.t{font:var(--text-h3)/1.2 var(--font-display)}" }] });
+  for (const name of ["Shop", "About"]) await call("edit_frame", { designId: d.id, frameId: name, draw: "none", ops: [{ op: "place", component: "Panel", slots: { title: `On ${name}` } }] });
+  await call("edit_components", { designId: d.id, ops: [{ op: "replace", component: "Panel", find: "padding:var(--space-6)", with: "padding:var(--space-8)", in: "css" }] });
+  for (const name of ["Shop", "About"]) {
+    const f = await page(name);
+    assert.match(f.css, /padding:var\(--space-8\)/, name);
+    assert.match(f.html, new RegExp(`On ${name}`));
+  }
 });
 
 test("a smaller set of tools, for a model that pays for every tool's words: ?tools=design, or tools by name", async () => {
   const { toolsFor, TOOLS } = await import("@knitted/mcp/tools");
   const { answer } = await import("@knitted/mcp/protocol");
   const design = toolsFor("design");
-  assert.ok(design.length < TOOLS.length / 2);
-  assert.ok(["create_design", "set_design_frame", "view_design", "propose_swatch", "get_brief", "get_studio_info"].every((n) => design.some((x) => x.name === n)));
+  // The design set: 16 tools that build a site from blocks, and the two every connection has.
+  assert.deepEqual(design.map((x) => x.name).sort(), ["add_page", "arrange_design", "create_design", "create_project", "edit_components", "edit_frame", "get_brand_guidelines", "get_brief", "get_design", "get_guide", "get_project", "get_studio_info", "list_blocks", "list_designs", "list_projects", "list_yarn", "set_session_name", "view_design"]);
+  for (const t of design) assert.ok(t.description.length < 600, `${t.name}: ${t.description.length} characters`);
+  // Its words are its own; the same tool in the whole list keeps its longer ones, and takes the same inputs.
+  assert.ok(toolsFor("add_page").find((x) => x.name === "add_page").description.length > design.find((x) => x.name === "add_page").description.length);
+  assert.equal(design.find((x) => x.name === "add_page").handler, TOOLS.find((x) => x.name === "add_page").handler);
+  // The set before blocks, for pages written as code.
+  assert.ok(["create_design", "set_design_frame", "view_design", "propose_swatch", "get_brief", "list_comments"].every((n) => toolsFor("design-code").some((x) => x.name === n)));
   assert.deepEqual(toolsFor("list_patterns").map((x) => x.name), ["get_studio_info", "set_session_name", "list_patterns"], "with get_studio_info, which says how many there are, and set_session_name, which comes first");
   assert.equal(toolsFor(""), null);
   assert.equal(toolsFor("all"), null);
@@ -1103,6 +1165,9 @@ test("a smaller set of tools, for a model that pays for every tool's words: ?too
   assert.equal(listed.result.tools.length, design.length);
   const all = await answer({ jsonrpc: "2.0", id: 1, method: "tools/list" }, null);
   assert.ok(JSON.stringify(listed.result).length < JSON.stringify(all.result).length / 2, "less than half the words");
+  // Under 4,500 tokens as a client sends it, counting 3.2 characters a token, about what tokenizers give for lists like these.
+  const chars = JSON.stringify(listed.result.tools).length;
+  assert.ok(chars / 3.2 < 4500, `the design set is about ${Math.round(chars / 3.2)} tokens`);
   const init = await answer({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} }, null, { tools: design });
   assert.match(init.result.instructions, new RegExp(`This connection has ${design.length} of knitted's ${TOOLS.length} tools`));
   const info = await toolByName().get_studio_info.handler({}, { store, tools: design.map((x) => x.name) });

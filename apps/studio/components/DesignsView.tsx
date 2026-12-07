@@ -17,7 +17,7 @@ import { AskModelButton, aboutDesign } from "./AskModel";
 
 const { Plus, MessageSquare, MoreHorizontal, Copy, Trash2, Download } = icons;
 const START = [
-  { value: "brand", label: "From your brand", what: "Foundations, Components and Pages, drawn with your Swatch: a home page on a computer and a phone, to change into yours." },
+  { value: "brand", label: "From your brand", what: "Foundations, a Header and Footer every page shares, and a home page made of blocks, on a computer and a phone, drawn with your Swatch: its words and pictures are yours to fill in." },
   { value: "blank", label: "Blank", what: "One empty section, for you or your model to fill." },
 ] as const;
 

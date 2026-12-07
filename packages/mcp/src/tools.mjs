@@ -970,7 +970,7 @@ export const TOOLS = [
           ? nextStep(["get_design", { designId: d.id, frameId: f.id }, "to read one frame's code"], ["view_design", { designId: d.id, ...look }, "to look at it"], other && ["get_design", { designId: d.id, tab: other.name }, `for the tab ${other.name}`])
           : nextStep(["set_design_frame", { designId: d.id, section: here[0]?.name ?? "Pages", name: "Home", html: "...", css: "..." }, "to add the first page"], other && ["get_design", { designId: d.id, tab: other.name }, `for the tab ${other.name}`])) };
     } },
-  { name: "create_design", description: "START a design sheet for a whole site. start \"brand\" (the default) begins with two tabs: Foundations (colours, type, buttons and fields; a header and footer) and Pages (a home page on desktop and mobile, marked Draft), all drawn with the brand's Swatch, to make into the business's own; \"blank\" begins with one empty Pages section. Then design with set_design_frame. Read get_guide designing first.", inputSchema: obj({ projectId: PROJECT, name: str("Like \"Website\" or \"Spring launch page\""), start: { type: "string", enum: ["brand", "blank"] } }, ["projectId", "name"]),
+  { name: "create_design", description: "START a design sheet for a whole site. start \"brand\" (the default) begins with two tabs: Foundations (colours, type, buttons and fields, drawn with the brand's Swatch; and the Header and Footer, the sheet's own components, copied from blocks) and Pages (Home, made of blocks between them, on desktop and mobile, marked Draft). Its slots are empty, to fill from the Brief. \"blank\" begins with one empty Pages section. Then add pages with add_page, change them with edit_frame. Read get_guide designing first.", inputSchema: obj({ projectId: PROJECT, name: str("Like \"Website\" or \"Spring launch page\""), start: { type: "string", enum: ["brand", "blank"] } }, ["projectId", "name"]),
     async handler({ projectId, name, start }, { store }) { const d = createDesign(store, projectId, { name, start }, "model"); const f = firstFrame(d.sections);
       return { ...designOut(store, d), next: f
         ? `${nextStep(["view_design", { designId: d.id }, "to see it"], ["set_design_frame", { designId: d.id, frameId: f.id, html: "...", css: "..." }, `to make ${f.name} the business's own`])} Its frames' code is the starter's, and get_design marks it so: when you rewrite a frame's html, send its css too.`
@@ -1143,7 +1143,55 @@ export const toolByName = Object.fromEntries(TOOLS.map((t) => [t.name, t]));
  * by the stdio server (--tools=design): a set's name, or tools by name, separated by commas.
  */
 export const TOOL_SETS = {
-  design: ["get_guide", "get_studio_info", "list_projects", "create_project", "get_project", "list_yarn", "view_yarn", "import_yarn", "import_yarn_file", "get_brand_guidelines", "propose_swatch", "get_brief", "set_profile", "read_website", "capture_website", "list_designs", "get_design", "create_design", "set_design_frame", "arrange_design", "view_design", "list_comments", "view_comment", "reply_comment"],
+  design: ["list_projects", "create_project", "get_project", "get_guide", "get_brief", "get_brand_guidelines", "list_yarn", "list_designs", "create_design", "get_design", "list_blocks", "add_page", "edit_frame", "edit_components", "arrange_design", "view_design"],
+  // The set before blocks: pages written as HTML and CSS, with the brand tools and comments.
+  "design-code": ["get_guide", "get_studio_info", "list_projects", "create_project", "get_project", "list_yarn", "view_yarn", "import_yarn", "import_yarn_file", "get_brand_guidelines", "propose_swatch", "get_brief", "set_profile", "read_website", "capture_website", "list_designs", "get_design", "create_design", "set_design_frame", "arrange_design", "view_design", "list_comments", "view_comment", "reply_comment"],
+};
+/** Sets sent with SHORT's words: for a model on the person's own computer, which pays for every one. */
+const SHORT_SETS = new Set(["design"]);
+const draw = { type: "string", enum: ["full", "small", "none"] };
+/**
+ * Shorter words for the tools of a short set: each description under 600 characters, and only
+ * the inputs a small model needs. The tool itself is the same: it takes all of its inputs.
+ */
+export const SHORT = {
+  get_guide: {
+    description: "How to use knitted well, a topic at a time. Read designing before your first page, layers for every property of a layer, and copywriting before you write a page's words.",
+    inputSchema: obj({ topic: { type: "string", enum: ["start", "designing", "layers", "making", "brief", "copywriting", "yarn"] } }),
+  },
+  list_yarn: {
+    description: "List a project's files (Yarn): pictures, video, audio, fonts and copy. Filter by kind, tag, q (a word in its name) or folder. Put a picture in a slot as yarn:<id>, or yarn:logo for the brand's logo. reference: true lists the Brief's reference instead: files about the business to read, not to put on a page.",
+    inputSchema: obj({ projectId: PROJECT, kind: { type: "string", enum: ["image", "video", "audio", "font", "copy", "pdf"] }, tag: str("Only Yarn with this tag"), q: str("A word in its name"), folder: str("Only Yarn in this folder"), reference: { type: "boolean" } }, ["projectId"]),
+  },
+  create_design: {
+    description: "START a design sheet for a site. start \"brand\" (the default) begins with Foundations, a Header and a Footer the pages share, and Home made of blocks, all in the brand's colours and fonts, its slots empty to fill from the Brief. \"blank\" begins with one empty Pages section. Then add pages with add_page.",
+  },
+  list_designs: {
+    description: "A project's design sheets: whole sites on boards, in tabs of sections of frames (pages, and the parts they share). Says each sheet's tabs and sections and how many frames each has: get_design reads one.",
+  },
+  get_design: {
+    description: "Read a design sheet: its tabs, sections and frames, each with its id, size and note. A page comes as an outline, a line a layer, by path. Give tab or sectionId for part of it, or frameId for one page whole. A big sheet comes a page at a time: page asks for the next. view_design shows it.",
+    inputSchema: obj({ designId: DESIGN, tab: str("A tab's id or name"), sectionId: str("A section's id or name"), frameId: str("A frame's id or name, for that page whole"), page: { type: "number" } }, ["designId"]),
+  },
+  add_page: {
+    description: "BUILD a page from blocks in one call, and SEE it. blocks: [{\"block\": \"hero\", \"way\": \"Split\", \"slots\": {\"headline\": \"...\", \"picture\": \"yarn:<id>\"}}, ...], top to bottom; list_blocks names the blocks, their ways and slots. The sheet's Header and Footer go around it unless header is false, and its phone version is made beside it. Fill slots from the Brief, never with made-up words: an empty one is a dashed box. layers adds your own (get_guide layers). Answers with the outline, the checks and a picture.",
+    inputSchema: obj({
+      designId: DESIGN, name: str("Like \"Home\" or \"Pricing\""), section: str("Its section. Left out: the Pages section"), tab: str("Its tab, when section is left out"),
+      blocks: { type: "array", maxItems: 30, items: obj({ block: str("Like hero, or one of the sheet's components"), way: str("Like Split. Its first unless said"), slots: { type: "object", description: "By slot: words; a picture yarn:<id> or {src, alt}; a button {text, href}; a list [{...}, ...]" }, props: { type: "object" }, name: str("Its name on the page") }, ["block"]), description: "Top to bottom" },
+      header: { type: "boolean", description: "false: no Header and Footer" }, layers: { type: "array", maxItems: 40, items: { type: "object" }, description: "Your own top layers, before the blocks" }, draw,
+    }, ["designId", "name"]),
+  },
+  edit_frame: {
+    description: "CHANGE a page by path, all or none, and SEE it. ops, each {op, ...}: text {path, text}; set {path, ...properties}; add {in?, at?, layer}; move {path, in?, at?}; remove {path}; rename {path, name}; place {in?, at?, block or component, way?, slots?} adds a block; slots {path, slots} fills a placed one's slots; swap {path, block or component}; detach {path}. A path is names joined by /, like Hero/Headline; a wrong one is answered with the names there. device mobile makes each set hold on a phone only. get_guide layers has every property.",
+    inputSchema: obj({ designId: DESIGN, frameId: str("The page's id or name"), ops: { type: "array", minItems: 1, maxItems: 100, items: { type: "object", properties: { op: { type: "string", enum: ["add", "set", "text", "move", "remove", "wrap", "duplicate", "rename", "place", "slots", "swap", "detach"] } }, required: ["op"] } }, device: { type: "string", enum: ["mobile", "tablet"] }, draw }, ["designId", "frameId", "ops"]),
+  },
+  edit_components: {
+    description: "CHANGE the parts pages share, like the Header and Footer, all or none. ops: copy {block, name?} copies a block in to change it; make {frame, path, name} turns a layer of a page into a component; set {component, slots} sets what it says on every page, like a header's links; addWay {component, name}; remove {component}, refused while a page uses it. Each has a main frame in the Components section: change it with edit_frame, and every page that places it changes.",
+  },
+  arrange_design: {
+    description: "ARRANGE a sheet, all or none: changes, each {op, ...}: rename {name}; addTab {name}; updateTab {tab, name}; removeTab {tab}; addSection {name, tab?}; updateSection {section, name?, note?}; moveSection {section, to?, tab?}; removeSection {section}; moveFrame {frameId, section, at?}; duplicateFrame {frameId}; removeFrame {frameId}; addLabel {text, style?, frame? or section?, status?}; removeLabel {label}. Tabs, sections, frames and labels by id or name; at and to count from 0. The person can undo it.",
+    inputSchema: obj({ designId: DESIGN, changes: { type: "array", minItems: 1, maxItems: 50, items: { type: "object", properties: { op: { type: "string", enum: ["rename", "addTab", "updateTab", "removeTab", "addSection", "updateSection", "moveSection", "removeSection", "moveFrame", "duplicateFrame", "removeFrame", "addLabel", "removeLabel"] } }, required: ["op"] } } }, ["designId", "changes"]),
+  },
 };
 /** The tools a ?tools= asks for, in the registry's order, or null for all of them. Throws on a name that is neither a set nor a tool. */
 export function toolsFor(spec) {
@@ -1152,6 +1200,7 @@ export function toolsFor(spec) {
   const bad = asked.filter((x) => !TOOL_SETS[x] && !toolByName[x]);
   if (bad.length) throw new Error(`tools=${bad.join(",")} is not a set of knitted's tools or a tool's name. The sets are ${Object.keys(TOOL_SETS).join(", ")}, or all; or name tools, separated by commas.`);
   const want = new Set([...asked.flatMap((x) => TOOL_SETS[x] ?? [x]), "get_studio_info", "set_session_name"]);
-  return TOOLS.filter((t) => want.has(t.name));
+  const short = asked.some((x) => SHORT_SETS.has(x));
+  return TOOLS.filter((t) => want.has(t.name)).map((t) => (short && SHORT[t.name] ? { ...t, ...SHORT[t.name] } : t));
 }
 void applyCommand; void preflight; void importYarn; void createSwatch; void uploadTempPath;

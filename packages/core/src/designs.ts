@@ -12,7 +12,7 @@ import { tx } from "./db.ts";
 import { newId } from "./ids.ts";
 import { NotFoundError, ValidationError, type Store } from "./store.ts";
 import { activeSwatch } from "./swatch.ts";
-import { applyDesignOps, componentFinder, designStartSheet, detachOwn, DESIGN_LIMITS, DesignProblem, findLabelStyle, findSection, frameRev, PIECE_KINDS, sheetOf, styleOf, BUILTIN_LABEL_STYLES, type Design, type DesignFrame, type DesignLabel, type DesignLint, type DesignMade, type DesignMeta, type DesignOp, type DesignPiece, type DesignSection, type FrameCode, type FrameMeta, type LabelStyle, type PieceNow, type SheetData } from "./design-pure.ts";
+import { applyDesignOps, componentFinder, designStartOps, designStartSheet, detachOwn, DESIGN_LIMITS, DesignProblem, findLabelStyle, findSection, frameRev, PIECE_KINDS, sheetOf, styleOf, BUILTIN_LABEL_STYLES, type Design, type DesignFrame, type DesignLabel, type DesignLint, type DesignMade, type DesignMeta, type DesignOp, type DesignPiece, type DesignSection, type FrameCode, type FrameMeta, type LabelStyle, type PieceNow, type SheetData } from "./design-pure.ts";
 import { getPart } from "./parts.ts";
 import { getYarn } from "./yarn.ts";
 import { LIBRARY_ID, SIZES, type Actor } from "./types.ts";
@@ -288,8 +288,12 @@ export function createDesign(store: Store, projectId: string, input: { name: str
   const project = store.getProject(projectId);
   const t = now();
   const swatch = activeSwatch(store, projectId);
-  const base = designStartSheet(input.start ?? "brand", { brand: project.name, hasLogo: swatch.logos.length > 0, now: t });
-  const out = run(() => applyDesignOps({ name: input.name, ...base }, [{ op: "rename", name: input.name }, ...fillPieces(store, projectId, input.ops ?? [])], byOf(actor), t));
+  const start = { brand: project.name, hasLogo: swatch.logos.length > 0, now: t };
+  const base = designStartSheet(input.start ?? "brand", start);
+  const begun = run(() => applyDesignOps({ name: input.name, ...base }, [{ op: "rename", name: input.name }, ...designStartOps(input.start ?? "brand", start)], "human", t));
+  // The starter's components and pages are knitted's, not the person's or a model's.
+  for (const x of [...begun.sections.flatMap((s) => s.frames), ...begun.labels, ...begun.components]) delete x.by;
+  const out = input.ops?.length ? run(() => applyDesignOps(begun, fillPieces(store, projectId, input.ops!), byOf(actor), t)) : begun;
   const id = newId("ds");
   store.write(() => {
     store.db.prepare("insert into designs (id, project_id, name, data, version, created_at, updated_at) values (?, ?, ?, ?, 1, ?, ?)")

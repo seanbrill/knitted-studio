@@ -30,7 +30,7 @@ after(async () => { await browser?.close(); await studio?.stop(); });
 test("a tab is added and named at once, holds a section of its own, and the address and Ctrl+Page Up and Down go between tabs", async () => {
   await openSheet();
   await page.getByRole("heading", { name: "Foundations", exact: true }).waitFor();
-  assert.match(await page.locator(".sheet-tabs-info").innerText(), /^2 tabs · 6 frames here$/);
+  assert.match(await page.locator(".sheet-tabs-info").innerText(), /^2 tabs · 5 frames here$/);
   await page.getByRole("button", { name: "Add a tab" }).click();
   const name = page.getByRole("textbox", { name: "Rename the tab Tab 3" });
   await name.waitFor();
@@ -186,34 +186,34 @@ test("labels: L places one, its words are written on the board, one on a frame m
   await page.getByRole("option", { name: "Callout" }).press("Enter");
   await page.locator(".design-place-bar").getByRole("combobox", { name: "Label style" }).filter({ hasText: "Callout" }).waitFor();
   await page.getByRole("listbox").waitFor({ state: "detached" });
-  const home = await page.locator('[data-frame-box="f7"]').boundingBox();
+  const home = await page.locator('[data-frame-box="f6"]').boundingBox();
   await page.mouse.click(home.x + home.width * 0.5, home.y + 40);
   await page.getByRole("textbox", { name: "The label's words" }).fill("Check the headline");
   await page.keyboard.press("Enter");
   const callout = (await serverHas(studio, `/api/designs/${designId}`, (d) => d.labels.some((l) => l.text === "Check the headline"))).labels.find((l) => l.text === "Check the headline");
-  assert.deepEqual(callout.on, { frame: "f7" });
+  assert.deepEqual(callout.on, { frame: "f6" });
   await page.locator(".design-arrows path").first().waitFor({ state: "attached" });
 
   // Its section moved by the keys, the callout moves with its frame.
   const label = page.getByRole("button", { name: /^Callout: Check the headline/ });
-  const at = async () => { const a = await label.boundingBox(), b = await page.locator('[data-frame-box="f7"]').boundingBox(); return { dx: a.x - b.x, dy: a.y - b.y, fy: b.y }; };
+  const at = async () => { const a = await label.boundingBox(), b = await page.locator('[data-frame-box="f6"]').boundingBox(); return { dx: a.x - b.x, dy: a.y - b.y, fy: b.y }; };
   const was = await at();
   await page.locator(".design-section-name", { hasText: /^Pages$/ }).focus();
   for (let i = 0; i < 3; i++) await page.keyboard.press("ArrowDown");
   await serverHas(studio, `/api/designs/${designId}`, (d) => d.sections.find((s) => s.id === "s3").y != null);
-  await page.waitForFunction((fy) => Math.abs(document.querySelector('[data-frame-box="f7"]').getBoundingClientRect().y - fy) > 20, was.fy);
+  await page.waitForFunction((fy) => Math.abs(document.querySelector('[data-frame-box="f6"]').getBoundingClientRect().y - fy) > 20, was.fy);
   await page.waitForTimeout(300);
   const now = await at();
   assert.ok(Math.abs(now.dx - was.dx) < 2 && Math.abs(now.dy - was.dy) < 2, `the same place on its frame: ${JSON.stringify([was, now])}`);
 
   // The note dropped on a frame attaches to it.
-  const n = await note.boundingBox(), f8 = await page.locator('[data-frame-box="f8"]').boundingBox();
+  const n = await note.boundingBox(), f7 = await page.locator('[data-frame-box="f7"]').boundingBox();
   await page.mouse.move(n.x + 10, n.y + 10);
   await page.mouse.down();
-  for (let i = 1; i <= 10; i++) await page.mouse.move(n.x + 10 + (f8.x + 30 - n.x - 10) * (i / 10), n.y + 10 + (f8.y + 60 - n.y - 10) * (i / 10));
+  for (let i = 1; i <= 10; i++) await page.mouse.move(n.x + 10 + (f7.x + 30 - n.x - 10) * (i / 10), n.y + 10 + (f7.y + 60 - n.y - 10) * (i / 10));
   await page.locator(".design-drop-on").waitFor();
   await page.mouse.up();
-  await serverHas(studio, `/api/designs/${designId}`, (d) => d.labels.find((l) => l.id === placed.id)?.on?.frame === "f8");
+  await serverHas(studio, `/api/designs/${designId}`, (d) => d.labels.find((l) => l.id === placed.id)?.on?.frame === "f7");
 
   // A status chip by a frame's name: a click moves it to the next status.
   await page.getByRole("button", { name: "Status: Draft. Press for In review" }).first().click();

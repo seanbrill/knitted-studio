@@ -39,10 +39,11 @@ const SOURCES: BlockSource[] = [
   {
     key: "header", name: "Header", what: "the top of every page: the logo, links and a button; a menu button on a phone",
     ways: [
-      { name: "Logo left", layers: { stack: "row", name: "Header", tag: "header", width: "page", pad: [5, 0], justify: "between", align: "center", gap: 6, children: [logo(), navLinks(onPhoneHidden), menuIcon] } },
+      { name: "Logo left", layers: { stack: "row", name: "Header", tag: "header", width: "page", pad: [5, 0], justify: "between", align: "center", gap: 6, collapse: "never", children: [logo(), navLinks(onPhoneHidden), menuIcon] } },
       { name: "Centred", layers: { stack: "column", name: "Header", tag: "header", width: "page", pad: [5, 0], align: "center", gap: 4, children: [logo(), navLinks(onPhoneHidden), menuIcon] } },
-      { name: "With a button", layers: { stack: "row", name: "Header", tag: "header", width: "page", pad: [5, 0], justify: "between", align: "center", gap: 6, children: [
-        logo(), row("Right", [navLinks(onPhoneHidden), button("Button")], { gap: 6, collapse: "never" }), menuIcon] } },
+      // On a phone the links and the button are behind the menu button: the header stays one row.
+      { name: "With a button", layers: { stack: "row", name: "Header", tag: "header", width: "page", pad: [5, 0], justify: "between", align: "center", gap: 6, collapse: "never", children: [
+        logo(), row("Right", [navLinks(), button("Button")], { gap: 6, collapse: "never", ...onPhoneHidden }), menuIcon] } },
     ],
   },
   {

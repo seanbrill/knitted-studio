@@ -3,24 +3,39 @@ import test from "node:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { applyDesignOps, classesInCss, designStarter, framePage, frameSize, lintDesignCode, unstyledClasses, tokensCss, yarnIn, DesignProblem, FALLBACK_SWATCH, LIBRARY_ID } from "../src/index.ts";
+import { applyDesignOps, classesInCss, designStarter, designStartOps, designStartSheet, framePage, frameSize, lintDesignCode, unstyledClasses, tokensCss, yarnIn, DesignProblem, FALLBACK_SWATCH, LIBRARY_ID } from "../src/index.ts";
 import { changeDesign, createDesign, deleteDesign, duplicateDesign, getDesign, listDesigns, openStore, restoreDesign, undoDesign } from "../src/node.ts";
 
 const store = openStore(join(mkdtempSync(join(tmpdir(), "knitted-design-")), "k.db"));
 const p = store.createProject({ name: "Northwind Coffee" });
 const NOW = "2026-11-08T10:00:00.000Z";
 
-test("a sheet from the brand starts with Foundations, Components and Pages, drawn only with the tokens", () => {
-  const s = designStarter("brand", { brand: "Northwind <Coffee>", hasLogo: false, now: NOW });
-  assert.deepEqual(s.map((x) => x.name), ["Foundations", "Components", "Pages"]);
-  assert.deepEqual(s[2].frames.map((f) => [f.name, f.width]), [["Home", 1440], ["Home, mobile", 390]]);
-  const all = s.flatMap((x) => x.frames);
-  assert.ok(all.every((f) => !lintDesignCode(f.html, f.css).length), "the starter passes its own checks");
-  assert.ok(all.every((f) => !/#[0-9a-f]{6}\b/i.test(f.css)), "no colour is written as a value: all follow the Swatch");
-  assert.match(s[2].frames[0].html, /Northwind &lt;Coffee&gt;/, "the brand's name is escaped");
-  assert.match(s[1].frames[2].html, /&copy; 2026/);
-  assert.match(designStarter("brand", { brand: "B", hasLogo: true, now: NOW })[1].frames[0].html, /src="yarn:logo"/);
+test("a sheet from the brand starts with Foundations, a Header and Footer copied from blocks, and Home made of blocks", () => {
+  const start = (hasLogo) => {
+    const o = { brand: "Northwind <Coffee>", hasLogo, now: NOW };
+    return applyDesignOps({ name: "Site", ...designStartSheet("brand", o) }, designStartOps("brand", o), "human", NOW);
+  };
+  const s = start(false);
+  assert.deepEqual(s.sections.map((x) => x.name), ["Foundations", "Components", "Pages"]);
+  const code = s.sections[0].frames;
+  assert.ok(code.every((f) => !lintDesignCode(f.html, f.css).length), "the foundations pass their own checks");
+  assert.ok(code.every((f) => !/#[0-9a-f]{6}\b/i.test(f.css)), "no colour is written as a value: all follow the Swatch");
+  // The Header and Footer are the sheet's own components, each a main frame in Components.
+  assert.deepEqual(s.components.map((c) => [c.name, c.from, c.ways.map((w) => w.name)]), [["Header", "block:header", ["With a button"]], ["Footer", "block:footer", ["Simple"]]]);
+  assert.deepEqual(s.sections[1].frames.map((f) => [f.name, f.component]), [["Header, With a button", "c1"], ["Footer, Simple", "c2"]]);
+  // Home is made of them and of blocks, with its phone version, both marked Draft.
+  const [home, phone] = s.sections[2].frames;
+  assert.deepEqual([home.name, home.width, phone.name, phone.width, phone.of], ["Home", 1440, "Home, mobile", 390, home.id]);
+  assert.deepEqual(home.layers.children.map((l) => [l.name, l.component, l.way ?? null]), [["Header", "c1", null], ["Hero", "block:hero", "Split"], ["Features", "block:features", "3 across"], ["Call to action", "block:call-to-action", "Band"], ["Footer", "c2", null]]);
+  assert.deepEqual(s.labels.filter((l) => l.status).map((l) => [l.on.frame, l.status]), [[home.id, "Draft"], [phone.id, "Draft"]]);
+  // Nothing made up: the only words are the year and the brand's name, escaped; the rest are slots.
+  const words = home.html.replace(/<[^>]*data-empty[^>]*>[^<]*<\/[a-z0-9]+>/g, "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+  assert.equal(words, "\u00a9 2026 Northwind &lt;Coffee&gt;");
+  assert.ok((home.html.match(/data-empty=/g) ?? []).length >= 12, "its slots are dashed boxes with their names");
+  assert.doesNotMatch(home.html, /yarn:logo/, "no logo in the Swatch: the logo is a slot to fill");
+  assert.match(start(true).sections[2].frames[0].html, /src="yarn:logo" alt="Northwind &lt;Coffee&gt;"/);
   assert.deepEqual(designStarter("blank", { brand: "B", hasLogo: false, now: NOW }).map((x) => [x.name, x.frames.length]), [["Pages", 0]]);
+  assert.deepEqual(designStartOps("blank", { brand: "B", hasLogo: false, now: NOW }), []);
 });
 
 test("changes apply in order, all or none, and say what they made", () => {
@@ -91,9 +106,9 @@ test("the store keeps each version, so Undo walks back through changes, and a de
   assert.equal(d.canUndo, false);
   assert.deepEqual(store.activity(p.id, 1).map((a) => [a.action, a.subject]), [["design.created", "Website"]]);
 
-  const one = changeDesign(store, d.id, [{ op: "setFrame", section: "Pages", frameId: "f7", html: "<h1>Northwind</h1>" }], "model");
+  const one = changeDesign(store, d.id, [{ op: "setFrame", section: "Foundations", frameId: "f1", html: "<h1>Northwind</h1>" }], "model");
   assert.equal(one.version, 2);
-  assert.equal(one.sections[2].frames[0].by, "model");
+  assert.equal(one.sections[0].frames[0].by, "model");
   const two = changeDesign(store, d.id, [{ op: "addSection", name: "Shop" }], "human");
   assert.deepEqual(two.made.sections, ["s4"]);
   assert.throws(() => changeDesign(store, d.id, [{ op: "removeSection", section: "s9" }]), (e) => e.kind === "validation");
@@ -101,7 +116,7 @@ test("the store keeps each version, so Undo walks back through changes, and a de
 
   assert.equal(undoDesign(store, d.id).sections.length, 3);
   const back = undoDesign(store, d.id);
-  assert.notEqual(back.sections[2].frames[0].html, "<h1>Northwind</h1>");
+  assert.notEqual(back.sections[0].frames[0].html, "<h1>Northwind</h1>");
   assert.equal(back.canUndo, false);
   assert.throws(() => undoDesign(store, d.id), /nothing to undo/);
 
@@ -227,16 +242,16 @@ test("sections are placed, wrapped and put back in the column; a sheet takes as 
 test("Undo keeps each frame's code once, not a copy of the sheet a change, and brings each version back exactly", () => {
   const d = createDesign(store, p.id, { name: "Kept once" });
   const before = getDesign(store, d.id);
-  for (let i = 1; i <= 6; i++) changeDesign(store, d.id, [{ op: "setFrame", section: "Pages", frameId: "f7", html: `<h1>Version ${i}</h1>` }], "model");
+  for (let i = 1; i <= 6; i++) changeDesign(store, d.id, [{ op: "setFrame", section: "Foundations", frameId: "f1", html: `<h1>Version ${i}</h1>` }], "model");
   const rows = store.db.prepare("select count(*) n from design_code where design_id = ?").get(d.id).n;
   const frames = before.sections.flatMap((s) => s.frames);
   const distinct = new Set(frames.map((f) => codeHash(f.html, f.css))).size;
-  assert.equal(rows, distinct + 5, "the starting frames once, and each earlier Home once");
+  assert.equal(rows, distinct + 5, "the starting frames once, and each earlier Colours once");
   for (const r of store.db.prepare("select data from design_versions where design_id = ?").all(d.id)) {
     assert.match(r.data, /^\{"refs":1,/);
     assert.doesNotMatch(r.data, /"html":/, "no code in a kept version");
   }
-  for (let i = 5; i >= 1; i--) assert.equal(undoDesign(store, d.id).sections[2].frames[0].html, `<h1>Version ${i}</h1>`);
+  for (let i = 5; i >= 1; i--) assert.equal(undoDesign(store, d.id).sections[0].frames[0].html, `<h1>Version ${i}</h1>`);
   assert.deepEqual(undoDesign(store, d.id).sections, before.sections, "the sheet as it started, to the letter");
 });
 
@@ -260,24 +275,24 @@ test("the board's sheet has no code: each frame's names it, and how tall it was 
   const d = createDesign(store, p.id, { name: "Light" });
   const full = getDesign(store, d.id);
   const meta = getDesignMeta(store, d.id);
-  const home = meta.sections[2].frames[0];
-  assert.equal(home.html, undefined);
-  assert.equal(home.code, codeHash(full.sections[2].frames[0].html, full.sections[2].frames[0].css));
-  assert.equal(home.chars, full.sections[2].frames[0].html.length + full.sections[2].frames[0].css.length);
+  const colours = meta.sections[0].frames[0];
+  assert.equal(colours.html, undefined);
+  assert.equal(colours.code, codeHash(full.sections[0].frames[0].html, full.sections[0].frames[0].css));
+  assert.equal(colours.chars, full.sections[0].frames[0].html.length + full.sections[0].frames[0].css.length);
   assert.ok(JSON.stringify(meta).length * 3 < JSON.stringify(full).length, "a small part of the whole");
   assert.equal(designVersion(store, d.id), 1);
-  assert.deepEqual(Object.keys(getFrameCode(store, d.id, ["f7", "f99"])), ["f7"]);
-  assert.equal(getFrameCode(store, d.id, ["f7"]).f7.html, full.sections[2].frames[0].html);
+  assert.deepEqual(Object.keys(getFrameCode(store, d.id, ["f1", "f99"])), ["f1"]);
+  assert.equal(getFrameCode(store, d.id, ["f1"]).f1.html, full.sections[0].frames[0].html);
 
-  assert.equal(setFrameHeights(store, d.id, { f7: { rev: frameRev(home), height: 2210 }, f99: { rev: "x", height: 5 }, f8: { rev: "x", height: -1 } }), 1, "only frames on the sheet, at a height a frame can be");
-  assert.equal(getDesignMeta(store, d.id).sections[2].frames[0].measured, 2210);
-  setFrameHeights(store, d.id, { f8: { rev: "not as it is", height: 900 } });
-  assert.equal(getDesignMeta(store, d.id).sections[2].frames[1].measured, undefined, "measured as it was not");
-  changeDesign(store, d.id, [{ op: "setFrame", section: "Pages", frameId: "f7", html: "<h1>New</h1>" }]);
-  assert.equal(getDesignMeta(store, d.id).sections[2].frames[0].measured, undefined, "changed since it was measured");
-  changeDesign(store, d.id, [{ op: "setFrame", section: "Pages", frameId: "f7", height: 900 }]);
-  setFrameHeights(store, d.id, { f7: { rev: frameRev(getDesignMeta(store, d.id).sections[2].frames[0]), height: 1200 } });
-  assert.equal(getDesignMeta(store, d.id).sections[2].frames[0].measured, undefined, "a fixed height needs no measuring");
+  assert.equal(setFrameHeights(store, d.id, { f1: { rev: frameRev(colours), height: 2210 }, f99: { rev: "x", height: 5 }, f2: { rev: "x", height: -1 } }), 1, "only frames on the sheet, at a height a frame can be");
+  assert.equal(getDesignMeta(store, d.id).sections[0].frames[0].measured, 2210);
+  setFrameHeights(store, d.id, { f2: { rev: "not as it is", height: 900 } });
+  assert.equal(getDesignMeta(store, d.id).sections[0].frames[1].measured, undefined, "measured as it was not");
+  changeDesign(store, d.id, [{ op: "setFrame", section: "Foundations", frameId: "f1", html: "<h1>New</h1>" }]);
+  assert.equal(getDesignMeta(store, d.id).sections[0].frames[0].measured, undefined, "changed since it was measured");
+  changeDesign(store, d.id, [{ op: "setFrame", section: "Foundations", frameId: "f1", height: 900 }]);
+  setFrameHeights(store, d.id, { f1: { rev: frameRev(getDesignMeta(store, d.id).sections[0].frames[0]), height: 1200 } });
+  assert.equal(getDesignMeta(store, d.id).sections[0].frames[0].measured, undefined, "a fixed height needs no measuring");
 });
 
 test("a pattern, a Yarn picture or a part goes on a sheet as itself: named and sized from it as it is now, and drawn again when it changes", async () => {

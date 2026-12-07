@@ -116,6 +116,6 @@ async function runOne(name, args, ctx) {
 }
 
 export { TOOLS };
-export { toolsFor, TOOL_SETS } from "./tools.mjs";
+export { toolsFor, SHORT, TOOL_SETS } from "./tools.mjs";
 // A call in words, for a run's steps in the studio: "Filling headline on Story".
 export { describeCall };

@@ -92,7 +92,7 @@ export function aboutDesign(projectId: string, design?: { id: string; name: stri
   const start = "Read get_guide designing first. Look at the brand with get_brand_guidelines and the business with get_brief, and write in its own words, not placeholders.";
   if (!design) return {
     projectId, name: "A design", what: "a design", make: "design",
-    context: `The person wants a site designed for this project, on a design sheet. ${start} Start a sheet with create_design from the brand, design each screen with set_design_frame, look at what comes back, and fix what is off. Make a phone version of every page. Say what you designed, and in which sections.`,
+    context: `The person wants a site designed for this project, on a design sheet. ${start} Start a sheet with create_design from the brand: it has a Header and Footer the pages share, and Home made of blocks, their slots empty. Fill them from the brief (edit_components set for the Header and Footer, edit_frame slots for Home), add each page from blocks with add_page, look at what comes back, and fix what is off. Each page has its phone version. Say what you designed, and in which sections.`,
     ideas: ["Our whole site: home, about, pricing and contact, on a computer and a phone", "A landing page for our newest product", "A home page and a menu page for our cafe"],
     back: "Your model starts a design sheet in your brand and designs each screen on it, with a phone version of each page.",
   };
@@ -116,7 +116,7 @@ export function aboutDesign(projectId: string, design?: { id: string; name: stri
   };
   return {
     projectId, name: design.name, what: "this design", make: "design",
-    context: `This is about the design sheet "${design.name}" (${design.id}). ${start} Look at it with get_design and view_design. Design with set_design_frame, arrange it with arrange_design, and look at what comes back. Say what you designed, and in which sections.`,
+    context: `This is about the design sheet "${design.name}" (${design.id}). ${start} Look at it with get_design and view_design. Add pages from blocks with add_page, change them with edit_frame, change what pages share with edit_components, arrange it with arrange_design, and look at what comes back. Say what you designed, and in which sections.`,
     ideas: ["Write the home page in our own words, from the brief", "Add a pricing page, on a computer and a phone", "Add an about page", "A components section: cards, a testimonial, a form"],
     back: "Your model designs on this sheet, in your brand, and says what it designed and where.",
   };

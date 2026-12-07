@@ -1826,7 +1826,7 @@
   },
   {
     "name": "create_design",
-    "summary": "START a design sheet for a whole site. start \"brand\" (the default) begins with two tabs: Foundations (colours, type, buttons and fields; a header and footer) and Pages (a home page on desktop and mobile, marked Draft), all drawn with the brand's Swatch, to make into the business's own; \"blank\" begins with one empty Pages section. Then design with set_design_frame. Read get_guide designing first.",
+    "summary": "START a design sheet for a whole site. start \"brand\" (the default) begins with two tabs: Foundations (colours, type, buttons and fields, drawn with the brand's Swatch; and the Header and Footer, the sheet's own components, copied from blocks) and Pages (Home, made of blocks between them, on desktop and mobile, marked Draft). Its slots are empty, to fill from the Brief. \"blank\" begins with one empty Pages section. Then add pages with add_page, change them with edit_frame. Read get_guide designing first.",
     "params": [
       {
         "name": "projectId",

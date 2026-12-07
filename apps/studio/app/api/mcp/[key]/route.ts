@@ -16,7 +16,7 @@
 
 import { createHash, randomBytes } from "node:crypto";
 import { answer } from "@knitted/mcp/protocol";
-import { clientLabel, runTool, toolContext, toolsFor, TOOLS } from "@knitted/mcp/context";
+import { clientLabel, runTool, SHORT, toolContext, toolsFor, TOOLS } from "@knitted/mcp/context";
 import { isMcpKey } from "@/lib/mcp-key";
 import { agentState } from "@knitted/core/node";
 import { fail, store } from "@/lib/server";
@@ -32,8 +32,8 @@ type Ctx = { params: Promise<{ key: string }> };
 const g = globalThis as unknown as { __knittedMcpClient?: string; __knittedMcpSessions?: Map<string, string> };
 const sessions = (g.__knittedMcpSessions ??= new Map());
 
-/** What names the tools a client is given: their names, descriptions and inputs. */
-const toolsKey = createHash("sha1").update(JSON.stringify(TOOLS.map((t: { name: string; description: string; inputSchema: unknown }) => [t.name, t.description, t.inputSchema]))).digest("hex").slice(0, 12);
+/** What names the tools a client is given: their names, descriptions and inputs, and a short set's words. */
+const toolsKey = createHash("sha1").update(JSON.stringify([TOOLS.map((t: { name: string; description: string; inputSchema: unknown }) => [t.name, t.description, t.inputSchema]), SHORT])).digest("hex").slice(0, 12);
 const version = () => process.env.KNITTED_VERSION || "unknown";
 /** A session id: the version and the tools it was given, then its own. Visible ASCII, as the transport asks. */
 const newSession = () => `${version().replace(/[^\x21-\x7e]/g, "")}.${toolsKey}.${randomBytes(6).toString("hex")}`;

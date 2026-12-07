@@ -7,7 +7,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { after } from "node:test";
-import { applyDesignOps, designStartSheet, labelLook, layoutDesign, layoutLabels, sheetOf, withLabels, BUILTIN_LABEL_STYLES, DesignProblem } from "../src/index.ts";
+import { applyDesignOps, designStartOps, designStartSheet, labelLook, labelSize, layoutDesign, layoutLabels, sheetOf, withLabels, BUILTIN_LABEL_STYLES, DesignProblem } from "../src/index.ts";
 import { changeDesign, createDesign, getDesign, getDesignMeta, openStore, undoDesign } from "../src/node.ts";
 
 const NOW = "2026-12-06T12:00:00.000Z";
@@ -25,10 +25,12 @@ test("a sheet kept before tabs reads as one tab, Sheet 1, with the four label st
 });
 
 test("a sheet from the brand starts with a Foundations tab and a Pages tab, its pages marked Draft", () => {
-  const s = designStartSheet("brand", { brand: "Northwind", hasLogo: false, now: NOW });
+  const o = { brand: "Northwind", hasLogo: false, now: NOW };
+  const s = designStartSheet("brand", o);
   assert.deepEqual(s.tabs.map((t) => t.name), ["Foundations", "Pages"]);
   assert.deepEqual(s.sections.map((x) => [x.name, x.tab]), [["Foundations", "t1"], ["Components", "t1"], ["Pages", "t2"]]);
-  assert.deepEqual(s.labels.filter((l) => l.style === "status").map((l) => [l.on.frame, l.status]), [["f7", "Draft"], ["f8", "Draft"]]);
+  const made = applyDesignOps({ name: "S", ...s }, designStartOps("brand", o), "human", NOW);
+  assert.deepEqual(made.labels.filter((l) => l.style === "status").map((l) => [l.tab, made.sections.flatMap((x) => x.frames).find((f) => f.id === l.on.frame).name, l.status]), [["t2", "Home", "Draft"], ["t2", "Home, mobile", "Draft"]]);
   assert.equal(s.labels.find((l) => l.style === "title").text, "Northwind website");
   assert.deepEqual(designStartSheet("blank", { brand: "B", hasLogo: false, now: NOW }).tabs, [{ id: "t1", name: "Pages" }]);
 });
@@ -125,6 +127,24 @@ test("a label let go stays where it was drawn; attached again, it goes beside it
   assert.deepEqual([moved.on, moved.x, moved.y], [{ frame: "f2" }, 390 + 120, 0]);
   const t2 = applyDesignOps(base, [{ op: "addTab", name: "Two" }], "human", NOW);
   assert.throws(() => applyDesignOps(t2, [{ op: "setLabel", label: "l1", tab: "Two" }], "human"), /attached/);
+});
+
+test("callouts added to one frame go one under another, not on top of each other", () => {
+  const long = "Right approves, and the switch at the top says what that does: Post it schedules the knit, Keep it marks it approved where it is.";
+  const r = applyDesignOps(sheet(), [
+    { op: "addLabel", text: long, style: "callout", frame: "f1" },
+    { op: "addLabel", text: "Two", style: "callout", frame: "f1" },
+    { op: "addLabel", style: "status", frame: "f1" },
+    { op: "addLabel", text: "Three", style: "note", frame: "f1" },
+  ], "model", NOW);
+  const [a, b, , c] = r.labels;
+  assert.deepEqual([a.x, a.y], [1440 + 120, 0]);
+  assert.equal(b.x, a.x);
+  assert.ok(b.y >= labelSize(a, BUILTIN_LABEL_STYLES[2]).h + 40, `the second under the first (${b.y})`);
+  assert.ok(c.y > b.y, "the third under the second; the status chip takes no room there");
+  // One the person moved away is not in the way; one moved under the others pushes the next lower.
+  const moved = applyDesignOps(r, [{ op: "setLabel", label: a.id, x: -500, y: 0 }, { op: "addLabel", text: "Four", style: "callout", frame: "f1" }], "human", NOW);
+  assert.ok(moved.labels.at(-1).y > c.y);
 });
 
 test("label styles: made, changed with every label in them, and deleted back to the built-in", () => {

@@ -65,7 +65,10 @@ test("a sheet starts from the brand: Foundations and Components on one tab, and 
   // Its two pages are Drafts: a chip by each name moves on to the next status.
   assert.equal(await page.getByRole("button", { name: "Status: Draft. Press for In review" }).count(), 2);
   await page.getByText("Northwind Coffee website").waitFor();
-  await frame("Home").getByRole("heading", { name: "A headline that says what Northwind Coffee does" }).waitFor();
+  // Home is made of blocks, between the sheet's Header and Footer: its slots are dashed boxes with
+  // their names, to fill from the Brief, and the only words are the ones knitted knows are true.
+  await frame("Home").getByRole("heading", { name: "Headline", exact: true }).first().waitFor();
+  await frame("Home").getByText(/\u00a9 \d{4} Northwind Coffee/).waitFor();
   // A page is as tall as what is in it: the home page is far taller than one screen.
   await page.waitForFunction(() => Number.parseInt(document.querySelector('iframe[title="Home"]').style.height) > 1200);
 });
@@ -78,21 +81,24 @@ test("a sheet opened straight from its address loads without an error, and every
   fresh.on("console", (m) => { if (m.type() === "error") problems.push(m.text().slice(0, 200)); });
   fresh.on("pageerror", (e) => problems.push(e.message.slice(0, 200)));
   await fresh.goto(`${studio.url}/projects/${projectId}/designs/${designId}`);
-  await fresh.frameLocator('iframe[title="Header"]').getByText("Get started").waitFor();
-  await fresh.waitForFunction(() => ["Header", "Footer"].every((t) => Number.parseInt(document.querySelector(`iframe[title="${t}"]`).style.height) < 300));
+  await fresh.frameLocator('iframe[title="Footer, Simple"]').getByText(/Northwind Coffee/).waitFor();
+  await fresh.waitForFunction(() => ["Header, With a button", "Footer, Simple"].every((t) => Number.parseInt(document.querySelector(`iframe[title="${t}"]`).style.height) < 400));
   assert.deepEqual(problems.filter((p) => /hydrat|did not match|didn't match/i.test(p)), []);
   await fresh.context().close();
 });
 
 test("a frame's code is changed in the inspector, shows on the board, and Undo takes it back", async () => {
-  await page.getByRole("button", { name: "Home, Desktop 1440" }).click();
-  const inspector = page.getByRole("complementary", { name: "Frame: Home" });
+  // The Foundations are frames of code.
+  const tabs = page.getByRole("tablist", { name: "Tabs" });
+  await tabs.getByRole("tab", { name: "Foundations" }).click();
+  await page.getByRole("button", { name: "Type, Desktop 1440" }).click();
+  const inspector = page.getByRole("complementary", { name: "Frame: Type" });
   const html = inspector.getByLabel("HTML");
-  await html.fill((await html.inputValue()).replace("A headline that says what Northwind Coffee does", "Coffee roasted on Tuesday, in your cup by Friday"));
+  await html.fill((await html.inputValue()).replace("A heading for a section", "Coffee roasted on Tuesday, in your cup by Friday"));
   // Shown on the board as it is written, before it is saved.
-  await frame("Home").getByRole("heading", { name: "Coffee roasted on Tuesday, in your cup by Friday" }).waitFor();
+  await frame("Type").getByText("Coffee roasted on Tuesday, in your cup by Friday").waitFor();
   await html.press("ControlOrMeta+s");
-  await serverHas(studio, `/api/designs/${designId}`, (d) => d.sections[2].frames[0].html.includes("roasted on Tuesday"));
+  await serverHas(studio, `/api/designs/${designId}`, (d) => d.sections[0].frames[1].html.includes("roasted on Tuesday"));
   await page.getByRole("status").filter({ hasText: "Saved" }).waitFor();
 
   await inspector.getByLabel("HTML").fill("<script>alert(1)</script>");
@@ -101,9 +107,11 @@ test("a frame's code is changed in the inspector, shows on the board, and Undo t
   await inspector.getByRole("button", { name: "Discard" }).click();
 
   await page.getByRole("button", { name: "Undo" }).click();
-  await frame("Home").getByRole("heading", { name: "A headline that says what Northwind Coffee does" }).waitFor();
+  await frame("Type").getByText("A heading for a section").waitFor();
   assert.equal(await page.getByRole("button", { name: "Undo" }).isDisabled(), true);
   await inspector.getByRole("button", { name: "Close" }).click();
+  await tabs.getByRole("tab", { name: "Pages" }).click();
+  await page.getByRole("heading", { name: "Pages", exact: true }).waitFor();
 });
 
 test("a section and a frame are added, and the frame opens to be written", async () => {
@@ -255,7 +263,8 @@ test("the board zooms past 100% and about the pointer, zooms to a frame, and dra
 });
 
 test("the sheet downloads as a picture and as code", async () => {
-  const pic = await fetch(`${studio.url}/api/designs/${designId}/picture?frame=f7`);
+  const home = (await j("GET", `/api/designs/${designId}/board`)).body.sections.flatMap((x) => x.frames).find((f) => f.name === "Home");
+  const pic = await fetch(`${studio.url}/api/designs/${designId}/picture?frame=${home.id}`);
   assert.equal(pic.headers.get("content-type"), "image/png");
   assert.match(pic.headers.get("content-disposition"), /filename="Website - Home\.png"/);
   const meta = await sharp(Buffer.from(await pic.arrayBuffer())).metadata();
@@ -377,7 +386,7 @@ test("the pane has a knit's tabs: a frame picked shows its comments first, a pin
 
   // Ask your model is about this frame.
   await bar.getByRole("button", { name: "Ask your model" }).click();
-  const ask = page.getByRole("dialog", { name: "Ask your model to change this frame" });
+  const ask = page.getByRole("dialog", { name: "Ask your model to change this page" });
   await ask.getByText("Home in Website").waitFor();
   await page.keyboard.press("Escape");
   await ask.waitFor({ state: "detached" });
@@ -573,7 +582,7 @@ test("a pattern and a Yarn picture go on the sheet as themselves: drawn live, ch
 test("a sheet is deleted from the list, and Undo brings it back", async () => {
   await page.goto(`${studio.url}/projects/${projectId}/designs`);
   // The pattern and the picture from Yarn are counted as what they are.
-  await page.getByText(/2 tabs, 4 sections, 10 frames, 2 pieces/).waitFor();
+  await page.getByText(/2 tabs, 4 sections, 9 frames, 2 pieces/).waitFor();
   await page.getByRole("button", { name: "Actions for Website" }).click();
   await page.getByRole("menuitem", { name: "Delete" }).click();
   await page.getByText("No designs yet").waitFor();

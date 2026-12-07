@@ -844,8 +844,20 @@ export function applyDesignOps(design: SheetIn, ops: DesignOp[], by: "human" | "
     throw new DesignProblem("Say what the label is on: a frame (by id or name) or a section.");
   };
   /** Where a label attached to it goes first: a title above it, a note or a callout beside it. */
-  const besideIt = (kind: LabelKind, t: { w: number; frame: boolean }) =>
-    kind === "status" ? { x: 0, y: 0 } : kind === "title" ? { x: 0, y: t.frame ? -260 : -480 } : { x: t.w + 120, y: 0 };
+  /** Where a label attached to a frame or a section goes first. A note or callout goes beside it, under the ones already there, so none covers another. */
+  const besideIt = (kind: LabelKind, t: { on: LabelOn; w: number; frame: boolean }, self?: string) => {
+    if (kind === "status") return { x: 0, y: 0 };
+    if (kind === "title") return { x: 0, y: t.frame ? -260 : -480 };
+    const x = t.w + 120;
+    let y = 0;
+    for (const l of labels) {
+      if (l.id === self || JSON.stringify(l.on) !== JSON.stringify(t.on) || l.x < x - 40) continue;
+      const st = styleOf(labelStyles, l.style);
+      if (st.kind === "status" || st.kind === "title") continue;
+      y = Math.max(y, l.y + labelSize(l, st).h + 40);
+    }
+    return { x, y };
+  };
   /** Where a label on a tab and on nothing goes first: above what is on the tab, after the others there. */
   const aboveAll = (tab: string) => {
     const lay = layoutDesign(sectionsOn(sections, tab));
@@ -1413,7 +1425,7 @@ export function applyDesignOps(design: SheetIn, ops: DesignOp[], by: "human" | "
         } else if (onRef) {
           const t = target(onRef);
           if (JSON.stringify(t.on) !== JSON.stringify(l.on)) {
-            const at = besideIt(styleOf(labelStyles, l.style).kind, t);
+            const at = besideIt(styleOf(labelStyles, l.style).kind, t, l.id);
             l.on = t.on; l.tab = t.tab; l.x = at.x; l.y = at.y;
           }
         }
@@ -1668,83 +1680,19 @@ const SHEET_CSS = `.sheet{padding:96px 120px}
 .lede{font-size:20px;line-height:1.5;max-width:680px;margin:0 0 56px;color:color-mix(in srgb,var(--color-text) 78%,transparent)}
 code{font:13px/1.4 var(--font-mono);color:color-mix(in srgb,var(--color-text) 70%,transparent)}`;
 
-const SITE_CSS = `.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:48px;padding:0 24px;border-radius:var(--radius);font:600 16px/1 var(--font-body);text-decoration:none;border:1.5px solid transparent;white-space:nowrap}
+/** The buttons on the Foundations tab's "Buttons and fields". */
+const CONTROLS_CSS = `.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:48px;padding:0 24px;border-radius:var(--radius);font:600 16px/1 var(--font-body);text-decoration:none;border:1.5px solid transparent;white-space:nowrap}
 .btn.primary{background:var(--color-primary);color:var(--color-on-primary)}
 .btn.secondary{background:var(--color-secondary);color:var(--color-on-secondary)}
 .btn.ghost{border-color:currentColor;color:var(--color-text)}
 .btn.on{background:var(--color-on-primary);color:var(--color-primary)}
 h1,h2,h3{font-family:var(--font-display);letter-spacing:-.02em;margin:0}
-.eyebrow{font:600 13px/1 var(--font-mono);letter-spacing:.14em;text-transform:uppercase;color:var(--color-primary);margin:0 0 16px}
-.top{display:flex;align-items:center;gap:48px;padding:24px 120px;border-bottom:1px solid color-mix(in srgb,var(--color-text) 10%,transparent)}
-.top nav{display:flex;gap:32px;margin-right:auto}
-.top nav a,.foot nav a{color:inherit;text-decoration:none;font-weight:500}
-.brand{display:flex;align-items:center;font:700 24px/1 var(--font-display);color:var(--color-text);text-decoration:none}
-.brand img{height:32px;width:auto}
-.menu{display:none;margin-left:auto;width:44px;height:44px;border-radius:var(--radius);border:1.5px solid color-mix(in srgb,var(--color-text) 25%,transparent);align-content:center;justify-items:center;gap:5px}
-.menu i{display:block;width:18px;height:2px;border-radius:2px;background:currentColor}
-.hero{display:grid;grid-template-columns:1.1fr 1fr;gap:64px;align-items:center;padding:96px 120px}
-.hero h1{font-size:64px;line-height:1.05;margin-bottom:24px}
-.lede{font-size:20px;line-height:1.5;margin:0 0 32px;color:color-mix(in srgb,var(--color-text) 78%,transparent)}
-.actions{display:flex;gap:16px;flex-wrap:wrap}
-.art{aspect-ratio:4/3;border-radius:var(--radius-lg);background:linear-gradient(135deg,var(--color-primary),var(--color-accent))}
-.features{padding:96px 120px;background:color-mix(in srgb,var(--color-neutral) 6%,var(--color-background))}
-.features h2{font-size:44px;line-height:1.1;margin-bottom:48px;max-width:720px}
-.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:24px}
-.cards article{padding:32px;border-radius:var(--radius);background:var(--color-background);box-shadow:0 1px 0 color-mix(in srgb,var(--color-text) 8%,transparent),0 12px 32px -16px color-mix(in srgb,var(--color-text) 30%,transparent)}
-.cards h3{font-size:24px;margin:20px 0 8px}
-.cards p{margin:0;color:color-mix(in srgb,var(--color-text) 78%,transparent)}
-.icon{display:block;width:48px;height:48px;border-radius:var(--radius);background:color-mix(in srgb,var(--color-primary) 16%,transparent)}
-.band{display:flex;align-items:center;justify-content:space-between;gap:32px;margin:96px 120px;padding:56px 64px;border-radius:var(--radius-lg);background:var(--color-primary);color:var(--color-on-primary)}
-.band h2{font-size:40px;line-height:1.1}
-.foot{display:flex;align-items:center;gap:48px;padding:48px 120px;border-top:1px solid color-mix(in srgb,var(--color-text) 10%,transparent)}
-.foot nav{display:flex;gap:24px;margin-right:auto}
-.foot small{font-size:14px;color:color-mix(in srgb,var(--color-text) 70%,transparent)}
-@media (max-width:600px){
-.top{padding:16px 20px;gap:16px}
-.top nav,.top .btn{display:none}
-.menu{display:grid}
-.hero{grid-template-columns:1fr;padding:48px 20px;gap:32px}
-.hero h1{font-size:40px}
-.lede{font-size:18px}
-.features{padding:56px 20px}
-.features h2{font-size:32px;margin-bottom:32px}
-.cards{grid-template-columns:1fr}
-.band{flex-direction:column;align-items:flex-start;margin:56px 20px;padding:40px 24px}
-.band h2{font-size:30px}
-.foot{flex-direction:column;align-items:flex-start;gap:24px;padding:40px 20px}
-.foot nav{flex-wrap:wrap}
-}`;
+.actions{display:flex;gap:16px;flex-wrap:wrap}`;
 
 /** The sections a new sheet starts with, from the brand: "brand", or nothing for "blank". */
 export function designStarter(start: "brand" | "blank", o: { brand: string; hasLogo: boolean; now: string }): DesignSection[] {
   if (start === "blank") return [{ id: "s1", name: "Pages", tab: "t1", frames: [] }];
   const b = esc(o.brand || "Your brand");
-  const brand = o.hasLogo ? `<a class="brand" href="#"><img src="yarn:logo" alt="${b}"></a>` : `<a class="brand" href="#">${b}</a>`;
-  const header = `<header class="top">\n  ${brand}\n  <nav aria-label="Main"><a href="#">Product</a><a href="#">Pricing</a><a href="#">About</a><a href="#">Contact</a></nav>\n  <a class="btn primary" href="#">Get started</a>\n  <span class="menu" role="img" aria-label="Menu"><i></i><i></i><i></i></span>\n</header>`;
-  const footer = `<footer class="foot">\n  ${brand.replace('class="brand" href="#"', 'class="brand" href="#" aria-label="Home"')}\n  <nav aria-label="Footer"><a href="#">Product</a><a href="#">Pricing</a><a href="#">About</a><a href="#">Contact</a><a href="#">Privacy</a></nav>\n  <small>&copy; ${o.now.slice(0, 4)} ${b}</small>\n</footer>`;
-  const card = (h: string, p: string) => `<article><span class="icon" aria-hidden="true"></span><h3>${h}</h3><p>${p}</p></article>`;
-  const home = `${header}
-<main>
-  <section class="hero">
-    <div>
-      <p class="eyebrow">New</p>
-      <h1>A headline that says what ${b} does</h1>
-      <p class="lede">One or two sentences on who it is for and what they get. Plain words, no jargon.</p>
-      <div class="actions"><a class="btn primary" href="#">Get started</a><a class="btn ghost" href="#">See how it works</a></div>
-    </div>
-    <div class="art" role="img" aria-label="A picture of the product"></div>
-  </section>
-  <section class="features">
-    <h2>Why people choose ${b}</h2>
-    <div class="cards">
-      ${card("The first reason", "What it does for them, in a sentence they would say themselves.")}
-      ${card("The second reason", "A number, a promise or a result, said simply.")}
-      ${card("The third reason", "What makes it different from the others they could choose.")}
-    </div>
-  </section>
-  <section class="band"><h2>Ready when you are</h2><a class="btn on" href="#">Start today</a></section>
-</main>
-${footer}`;
   const frame = (id: string, name: string, width: number, html: string, css: string, note?: string): DesignFrame => ({ id, name, width, html, css, ...(note ? { note } : {}), starter: ["html", "css"], updatedAt: o.now });
   const swatchChip = (role: string, label: string) => `<figure><div class="chip" style="background:var(--color-${role})"></div><figcaption><b>${label}</b><code>--color-${role}</code></figcaption></figure>`;
   const pair = (role: string, label: string) => `<div class="pair" style="background:var(--color-${role});color:var(--color-on-${role})"><b>Aa</b> Text on ${label.toLowerCase()}</div>`;
@@ -1760,41 +1708,48 @@ ${footer}`;
           `${SHEET_CSS}\n.row{display:grid;grid-template-columns:200px 1fr;align-items:baseline;gap:32px;padding:28px 0;border-top:1px solid color-mix(in srgb,var(--color-text) 10%,transparent)}\n.row span{font:500 14px/1 var(--font-mono);color:color-mix(in srgb,var(--color-text) 65%,transparent)}\n.row p{margin:0}\n.d1{font:700 72px/1.05 var(--font-display);letter-spacing:-.02em}\n.h2{font:700 48px/1.1 var(--font-display);letter-spacing:-.02em}\n.h3{font:600 32px/1.2 var(--font-display)}\n.b{font-size:18px;line-height:1.6;max-width:720px}\n.s{font-size:14px}\n.m{font:14px/1.4 var(--font-mono)}`),
         frame("f3", "Buttons and fields", 1440,
           `<main class="sheet">\n  <p class="eyebrow">Foundations</p>\n  <h1 class="title">Buttons and fields</h1>\n  <p class="lede">One main action on a screen, in the primary colour. The rest are quieter.</p>\n  <div class="actions"><a class="btn primary" href="#">Get started</a><a class="btn secondary" href="#">Learn more</a><a class="btn ghost" href="#">Contact us</a></div>\n  <div class="split">\n    <form class="form" action="#">\n      <label>Email<input type="email" placeholder="you@example.com"></label>\n      <label>Message<textarea rows="3" placeholder="How can we help?"></textarea></label>\n      <button class="btn primary" type="button">Send</button>\n    </form>\n    <article class="card"><div class="pic" role="img" aria-label="A picture"></div><h3>A card</h3><p>A short line on what this is, and why it matters.</p><a href="#">Read more</a></article>\n  </div>\n</main>`,
-          `${SHEET_CSS}\n${SITE_CSS.split("\n").filter((l) => l.startsWith(".btn") || l.startsWith("h1,h2,h3") || l.startsWith(".actions")).join("\n")}\n.split{display:grid;grid-template-columns:1fr 1fr;gap:48px;margin-top:56px;align-items:start}\n.form{display:grid;gap:20px}\nlabel{display:grid;gap:8px;font-weight:600;font-size:14px}\ninput,textarea{font:16px/1.4 var(--font-body);padding:12px 14px;border-radius:var(--radius-sm);border:1.5px solid color-mix(in srgb,var(--color-text) 25%,transparent);background:var(--color-background);color:var(--color-text)}\n.form .btn{justify-self:start;border:0}\n.card{border-radius:var(--radius);overflow:hidden;box-shadow:0 1px 0 color-mix(in srgb,var(--color-text) 8%,transparent),0 12px 32px -16px color-mix(in srgb,var(--color-text) 30%,transparent)}\n.pic{aspect-ratio:16/9;background:linear-gradient(135deg,var(--color-accent),var(--color-primary))}\n.card h3{font-size:24px;margin:24px 24px 8px}\n.card p{margin:0 24px 16px;color:color-mix(in srgb,var(--color-text) 78%,transparent)}\n.card a{display:inline-block;margin:0 24px 24px;color:var(--color-primary);font-weight:600}`),
+          `${SHEET_CSS}\n${CONTROLS_CSS}\n.split{display:grid;grid-template-columns:1fr 1fr;gap:48px;margin-top:56px;align-items:start}\n.form{display:grid;gap:20px}\nlabel{display:grid;gap:8px;font-weight:600;font-size:14px}\ninput,textarea{font:16px/1.4 var(--font-body);padding:12px 14px;border-radius:var(--radius-sm);border:1.5px solid color-mix(in srgb,var(--color-text) 25%,transparent);background:var(--color-background);color:var(--color-text)}\n.form .btn{justify-self:start;border:0}\n.card{border-radius:var(--radius);overflow:hidden;box-shadow:0 1px 0 color-mix(in srgb,var(--color-text) 8%,transparent),0 12px 32px -16px color-mix(in srgb,var(--color-text) 30%,transparent)}\n.pic{aspect-ratio:16/9;background:linear-gradient(135deg,var(--color-accent),var(--color-primary))}\n.card h3{font-size:24px;margin:24px 24px 8px}\n.card p{margin:0 24px 16px;color:color-mix(in srgb,var(--color-text) 78%,transparent)}\n.card a{display:inline-block;margin:0 24px 24px;color:var(--color-primary);font-weight:600}`),
       ],
     },
-    {
-      id: "s2", tab: "t1", name: "Components", note: "Pieces every page shares.",
-      frames: [
-        frame("f4", "Header", 1440, header, SITE_CSS),
-        frame("f5", "Header, mobile", 390, header, SITE_CSS),
-        frame("f6", "Footer", 1440, footer, SITE_CSS),
-      ],
-    },
-    {
-      id: "s3", tab: "t2", name: "Pages", note: "Whole pages, on a computer and on a phone. Replace the words with the business's own.",
-      frames: [
-        frame("f7", "Home", 1440, home, SITE_CSS),
-        frame("f8", "Home, mobile", 390, home, SITE_CSS),
-      ],
-    },
+    // Filled by designStartOps: the Header and Footer components, and Home made of blocks.
+    { id: "s2", tab: "t1", name: "Components", note: "The parts every page shares. Change one here, and every page that places it changes.", frames: [] },
+    { id: "s3", tab: "t2", name: "Pages", note: "Whole pages, on a computer and on a phone. Each dashed box is a slot to fill with the business's own words or pictures.", frames: [] },
+  ];
+}
+
+/**
+ * The rest of a brand sheet's start, as changes made by knitted: the Header and Footer copied
+ * from blocks into the sheet's components (its logo, and the year and brand in the small print,
+ * the only words it knows are true), and Home built from blocks between them, with its phone
+ * version, both marked Draft. Nothing else is filled: an empty slot is a dashed box with its name.
+ */
+export function designStartOps(start: "brand" | "blank", o: { brand: string; hasLogo: boolean; now: string }): DesignOp[] {
+  if (start === "blank") return [];
+  const brand = (o.brand || "Your brand").trim();
+  const logo = o.hasLogo ? { logo: { src: "yarn:logo", alt: brand } } : {};
+  const noLogo = (frame: string, path: string): DesignOp[] => (o.hasLogo ? [] : [{ op: "editFrame", frameId: frame, ops: [{ op: "set", path, src: "" }] }]);
+  return [
+    { op: "copyBlock", block: "header", name: "Header", ways: ["With a button"], section: "s2" },
+    { op: "copyBlock", block: "footer", name: "Footer", ways: ["Simple"], section: "s2" },
+    ...noLogo("Header, With a button", "Logo"), ...noLogo("Footer, Simple", "Top/Logo"),
+    ...(o.hasLogo ? [{ op: "updateComponent", component: "Header", slots: logo } as DesignOp] : []),
+    { op: "updateComponent", component: "Footer", slots: { ...logo, "small print": `© ${o.now.slice(0, 4)} ${brand}` } },
+    { op: "addPage", section: "s3", name: "Home", blocks: [{ block: "hero", way: "Split" }, { block: "features", way: "3 across" }, { block: "call-to-action", way: "Band" }] },
+    { op: "addLabel", style: "status", status: "Draft", frame: "Home" },
+    { op: "addLabel", style: "status", status: "Draft", frame: "Home, mobile" },
   ];
 }
 
 /**
  * A new sheet's tabs, sections and labels. From the brand: a Foundations tab (the foundations and
- * the shared components) and a Pages tab, its pages marked Draft under a Title. Blank: one tab.
+ * the shared components) and a Pages tab under a Title; designStartOps fills them. Blank: one tab.
  */
 export function designStartSheet(start: "brand" | "blank", o: { brand: string; hasLogo: boolean; now: string }): { tabs: DesignTab[]; sections: DesignSection[]; labels: DesignLabel[] } {
   const sections = designStarter(start, o);
   if (start === "blank") return { tabs: [{ id: "t1", name: "Pages" }], sections, labels: [] };
-  const draft = (id: string, frame: string): DesignLabel => ({ id, tab: "t2", x: 0, y: 0, text: "", style: "status", status: "Draft", on: { frame }, updatedAt: o.now });
   return {
     tabs: [{ id: "t1", name: "Foundations" }, { id: "t2", name: "Pages" }],
     sections,
-    labels: [
-      { id: "l1", tab: "t2", x: 0, y: -480, text: `${(o.brand || "Your brand").trim()} website`, style: "title", on: { section: "s3" }, updatedAt: o.now },
-      draft("l2", "f7"), draft("l3", "f8"),
-    ],
+    labels: [{ id: "l1", tab: "t2", x: 0, y: -480, text: `${(o.brand || "Your brand").trim()} website`, style: "title", on: { section: "s3" }, updatedAt: o.now }],
   };
 }
