@@ -69,6 +69,12 @@
   --line: #ebdfd2;
   --line-strong: #d2c1ae;
   --tint: rgba(223, 90, 15, 0.1); /* selection and hover ground */
+  /* A design sheet's chrome (its top bar, side pane and tab strip) is a step apart from the
+   * sheet it frames: the sheet's sections are --surface, the room round them --canvas, and
+   * cards and buttons on the chrome --chrome-raised. */
+  --chrome: #f4ede4;
+  --chrome-raised: #ffffff;
+  --canvas: #e9dfd1;
 
   /* The tool rail: warm black in both themes. Black is the secondary colour
    * and this is where it is most present, so the orange beside it has
@@ -132,6 +138,9 @@
   --line: #2f2820;
   --line-strong: #4a4034;
   --tint: rgba(223, 90, 15, 0.16);
+  --chrome: #221c16;
+  --chrome-raised: #2c251e;
+  --canvas: #0e0b08;
   --ember-ink: #ff9254;
   --success: #3fa66b;
   --danger: #ff6b70;

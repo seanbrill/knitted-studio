@@ -32,8 +32,10 @@ export function loadThemes(css) {
 export { ratio };
 
 // [foreground token, ground token, minimum ratio, what it is]
-const SURFACES = ["surface", "surface-raised", "surface-sunken"];
+const SURFACES = ["surface", "surface-raised", "surface-sunken", "chrome", "chrome-raised"];
 const PAIRS = [
+  ["ink", "canvas", 4.5, "words on the room round a sheet's sections"],
+  ["ink-muted", "canvas", 4.5, "quiet words on the room round a sheet's sections"],
   ...SURFACES.flatMap((g) => [
     ["ink", g, 4.5, "body text"],
     ["ink-muted", g, 4.5, "secondary text"],

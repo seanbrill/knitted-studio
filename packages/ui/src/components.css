@@ -741,7 +741,7 @@ body:has(.dialog, .viewer) .toasts { top: var(--space-4); bottom: auto; }
    the same size on screen at any zoom, as they do in a design tool. */
 .design-page { display: flex; flex-direction: column; height: 100vh; }
 .design-body { flex: 1; display: flex; min-height: 0; }
-.design-view { flex: 1; min-height: 0; overflow: auto; background: var(--surface-sunken); position: relative; }
+.design-view { flex: 1; min-height: 0; overflow: auto; background: var(--canvas); position: relative; }
 .design-stage { flex: 1; min-width: 0; position: relative; display: flex; flex-direction: column; }
 /* The grid's dots, 40 board pixels apart or a multiple, from the board's 0, 0 (set with the zoom). */
 .design-wrap { position: relative; background-image: radial-gradient(circle, color-mix(in srgb, var(--ink) 16%, transparent) 1px, transparent 1.4px); background-size: var(--dot, 40px) var(--dot, 40px); background-position: calc(var(--dx, 0px) - var(--dot, 40px) / 2) calc(var(--dy, 0px) - var(--dot, 40px) / 2); }
@@ -795,10 +795,18 @@ body:has(.dialog, .viewer) .toasts { top: var(--space-4); bottom: auto; }
 .design-add { display: grid; place-items: center; gap: calc(6px / var(--az)); min-width: calc(180px / var(--az)); min-height: calc(120px / var(--az)); padding: calc(16px / var(--az)); border: calc(1.5px / var(--az)) dashed var(--line-strong); border-radius: calc(10px / var(--az)); background: transparent; color: var(--ink-muted); font: inherit; font-size: calc(13px / var(--az)); cursor: pointer; }
 .design-add:hover { color: var(--ink); border-color: var(--ink-muted); }
 .design-add svg { width: calc(18px / var(--az)); height: calc(18px / var(--az)); }
-.design-inspector { width: 420px; flex: none; border-left: 1px solid var(--line); background: var(--surface); overflow: auto; display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-4); }
+.design-inspector { width: 420px; flex: none; border-left: 1px solid var(--line-strong); background: var(--chrome); overflow: auto; display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-4); }
 /* The pane beside the board: a knit's tabs, Frame and Comments, with Close at the end of their bar. */
 .design-pane { padding: 0; gap: 0; }
-.design-pane .tabs-bar { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-2) 0 var(--space-2); background: var(--surface); border-bottom: 1px solid var(--line); }
+.design-pane .tabs-bar { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-2) 0 var(--space-2); background: var(--chrome); border-bottom: 1px solid var(--line-strong); }
+/* The sheet's chrome: its top bar and side pane on --chrome, a step apart from the sheet, and
+ * what is on them (buttons, comments) raised off it. A button whose pane is open says so. */
+.design-page > .editor-bar { position: relative; z-index: 7; background: var(--chrome); border-bottom-color: var(--line-strong); box-shadow: 0 6px 14px -10px rgba(23, 17, 11, 0.4); }
+:root[data-theme="night"] .design-page > .editor-bar { box-shadow: 0 6px 14px -8px rgba(0, 0, 0, 0.85); }
+.design-page > .editor-bar .btn-secondary, .design-inspector .btn-secondary { background: var(--chrome-raised); }
+.design-page > .editor-bar .btn-secondary:hover, .design-inspector .btn-secondary:hover { background: linear-gradient(var(--tint), var(--tint)), var(--chrome-raised); }
+.design-page > .editor-bar .btn-secondary[aria-pressed="true"] { background: linear-gradient(var(--tint), var(--tint)), var(--chrome-raised); border-color: var(--ember); color: var(--ember-ink); }
+.design-inspector .comment { background: var(--chrome-raised); }
 .design-pane .tabs-bar > .tabs-list { flex: 1; min-width: 0; border-bottom: 0; }
 .design-pane .tab { padding: var(--space-3) 10px; }
 .design-panel { padding: var(--space-4); display: grid; gap: var(--space-4); align-content: start; }
@@ -1259,14 +1267,14 @@ body:has(.dialog, .viewer) .toasts { top: var(--space-4); bottom: auto; }
 /* Design sheets: tabs along the bottom of the board, like a workbook's. What floats at the
    window's foot (Follow, the model at work, uploads, toasts) stands on them, never over them. */
 body:has(.sheet-tabs) { --floor: 40px; }
-.sheet-tabs { flex: none; height: var(--floor, 40px); display: flex; align-items: stretch; gap: var(--space-1); padding: 0 var(--space-2); background: var(--surface); border-top: 1px solid var(--line); font-size: 13px; z-index: 5; }
+.sheet-tabs { flex: none; height: var(--floor, 40px); display: flex; align-items: stretch; gap: var(--space-1); padding: 0 var(--space-2); background: var(--chrome); border-top: 1px solid var(--line-strong); font-size: 13px; z-index: 5; }
 .sheet-tabs > .icon-btn { align-self: center; flex: none; }
 .sheet-tabs-list { display: flex; align-items: stretch; gap: 2px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 .sheet-tab-slot { position: relative; display: flex; }
 .sheet-tab-slot[data-drop]::before { content: ""; position: absolute; left: -2px; top: 6px; bottom: 6px; width: 2px; border-radius: 1px; background: var(--ember); }
 .sheet-tab { all: unset; box-sizing: border-box; position: relative; display: inline-flex; align-items: center; gap: 7px; padding: 0 14px; color: var(--ink-muted); white-space: nowrap; border-radius: 0 0 8px 8px; cursor: pointer; touch-action: none; user-select: none; }
 .sheet-tab:hover { color: var(--ink); background: var(--tint); }
-.sheet-tab[aria-selected="true"] { background: var(--surface-sunken); color: var(--ink); font-weight: 600; box-shadow: inset 0 2px 0 var(--ember); }
+.sheet-tab[aria-selected="true"] { background: var(--canvas); color: var(--ink); font-weight: 600; box-shadow: inset 0 2px 0 var(--ember); }
 .sheet-tab:focus-visible { outline: 2px solid var(--ember); outline-offset: -2px; }
 .sheet-tab[data-lifted] { opacity: 0.5; }
 .sheet-tab::after { content: ""; position: absolute; left: 14px; right: 14px; bottom: 6px; height: 3px; border-radius: 2px; background: var(--tab, transparent); }
