@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { startSync } from "@knitted/agent/profile";
 import { body, ok, route, store } from "@/lib/server";
-import { modelRun } from "@/lib/chats";
+import { runFor } from "@/lib/chats";
 
 export const dynamic = "force-dynamic";
 
@@ -20,6 +20,8 @@ export const POST = route(async (req: Request, { params }: { params: Promise<{ i
   }).strict());
   const s = store();
   s.getProject(id);
-  const { model, baseUrl } = modelRun(s);
-  return ok(startSync(s, { projectId: id, ...b, model, baseUrl }), 202);
+  // The Brief builder is a small task: a model on this computer writes it when Settings says so.
+  const { run } = await runFor(s, undefined, { small: true });
+  const { model, baseUrl, provider } = run as { model: string; baseUrl?: string; provider?: Promise<unknown> };
+  return ok(startSync(s, { projectId: id, ...b, model, baseUrl, provider }), 202);
 });

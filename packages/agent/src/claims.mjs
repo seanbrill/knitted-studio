@@ -102,13 +102,14 @@ export function readClaims(text, words) {
 /**
  * Check a pattern's claims against its project's Brief, with the person's model.
  * @param {any} store @param {string} patternId
- * @param {{ apiKey?: string | null, model?: string, baseUrl?: string, signal?: AbortSignal, fetchImpl?: typeof fetch }} [o]
+ * `provider`: a model on this computer, asked instead of Claude (Settings, "Use the model on this computer for").
+ * @param {{ apiKey?: string | null, model?: string, baseUrl?: string, signal?: AbortSignal, fetchImpl?: typeof fetch, provider?: any }} [o]
  * @returns {Promise<import("@knitted/core").ClaimsCheck>}
  */
-export async function checkClaims(store, patternId, { apiKey, model = DEFAULT_MODEL, baseUrl = "https://api.anthropic.com", signal, fetchImpl = fetch } = {}) {
+export async function checkClaims(store, patternId, { apiKey, model = DEFAULT_MODEL, baseUrl = "https://api.anthropic.com", signal, fetchImpl = fetch, provider } = {}) {
   // Telling a true claim from a false one is worth the all-round model, in Auto too.
-  model = concrete(model, DEFAULT_MODEL);
-  if (!apiKey) throw new AgentError("Add your Anthropic key in Settings first, then check the claims again.", "config");
+  model = provider ? provider.id : concrete(model, DEFAULT_MODEL);
+  if (!provider && !apiKey) throw new AgentError("Add your Anthropic key in Settings first, then check the claims again.", "config");
   const p = store.getPattern(patternId);
   if (p.partId) throw new ValidationError("A part's words are checked in the patterns it is used in.");
   const brief = getBrief(store, p.projectId);
@@ -118,8 +119,21 @@ export async function checkClaims(store, patternId, { apiKey, model = DEFAULT_MO
   const words = claimWords(p);
   const done = (claims, used) => ({ patternId, claims, words, model: used, checkedAt: new Date().toISOString() });
   if (!texts.length) return done([], model);
-  mayAsk(store);
+  if (!provider?.free) mayAsk(store);
   const content = claimsPrompt({ profile, notes, texts });
+  const msg = provider
+    // A model here is held to the same JSON by its server, and answers without thinking first: it is a short task.
+    ? await provider.ask({ system: CLAIMS_SYSTEM, messages: [{ role: "user", content }], tools: [], signal, schema: CLAIMS_SCHEMA, thinking: false })
+    : await fromClaude({ model, content, apiKey, baseUrl, signal, fetchImpl });
+  spend(store, { kind: "claims", model: msg.model ?? model, projectId: p.projectId, usage: msg.usage });
+  if (msg.stop_reason === "refusal") throw new AgentError("The model declined to check this. Try another model in Settings.", "refusal");
+  if (msg.stop_reason === "max_tokens") throw new AgentError("The answer ran too long and was cut off. Try again.", "empty");
+  const text = (msg.content ?? []).filter((b) => b.type === "text").map((b) => b.text).join("");
+  return done(readClaims(text, words), msg.model ?? model);
+}
+
+/** The answer from Claude, with the schema unless this address turned it down before. */
+async function fromClaude({ model, content, apiKey, baseUrl, signal, fetchImpl }) {
   const where = `${baseUrl} ${model}`;
   const ask = (schema) => send({ model, content, schema, apiKey, baseUrl, signal, fetchImpl });
   let res = await ask(!plain.has(where));
@@ -131,17 +145,11 @@ export async function checkClaims(store, patternId, { apiKey, model = DEFAULT_MO
     plain.add(where);
   }
   if (!res.ok) throw await failure(res);
-  let msg;
-  try { msg = await readMessage(res); } catch (e) {
+  try { return await readMessage(res); } catch (e) {
     if (e?.name === "AbortError" || signal?.aborted) throw new AgentError("Stopped.", "cancelled");
     if (e instanceof StreamError) throw new AgentError(e.type === "rate_limit_error" ? "Anthropic is slowing this key down. Wait a minute and try again." : "Anthropic stopped part way through. Try again in a moment.", e.type === "rate_limit_error" ? "rate" : "server");
     throw new AgentError("The answer stopped part way through. Try again.", "network");
   }
-  spend(store, { kind: "claims", model: msg.model ?? model, projectId: p.projectId, usage: msg.usage });
-  if (msg.stop_reason === "refusal") throw new AgentError("The model declined to check this. Try another model in Settings.", "refusal");
-  if (msg.stop_reason === "max_tokens") throw new AgentError("The answer ran too long and was cut off. Try again.", "empty");
-  const text = (msg.content ?? []).filter((b) => b.type === "text").map((b) => b.text).join("");
-  return done(readClaims(text, words), msg.model ?? model);
 }
 
 /** One request, streamed so a long think is not cut off by a quiet connection. */

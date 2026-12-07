@@ -13,6 +13,7 @@ import {
   installedModels, measureSpeed, pathsFor, pickModels, removeModel, roomFor, runtimeFor, thisComputer,
 } from "@knitted/local";
 import { NotFoundError, ValidationError, type Store } from "@knitted/core/node";
+import { openaiProvider } from "@knitted/agent";
 
 export type LocalUse = "everything" | "small" | "nothing";
 export interface LocalSettings { use: LocalUse; model: string | null }
@@ -229,4 +230,53 @@ export async function bootLocal(s: Store) {
     const newest = s.listJobs({ kind: "local-download", limit: 50 }).find((j) => (j.input as { id?: string })?.id === id);
     if (newest?.status === "interrupted" && !done.has(id)) await startDownload(s, id).catch((e) => console.error(`Could not carry on downloading ${id}: ${(e as Error).message}`));
   }
+}
+
+/** Billions of parameters, from the catalogue's "4B" or "0.8B". */
+const billions = (p: string) => Number.parseFloat(p) || 0;
+
+/**
+ * knitted's own agent on the model chosen for this computer (phase 7): it starts when first
+ * asked ("Starting Qwen3.5 4B, about 10 seconds") and every request keeps it from stopping
+ * as idle. A model under 3B is asked without thinking, which it can end a reply with alone.
+ */
+export async function localProvider(s: Store, id?: string) {
+  const want = id ?? localSettings(s).model;
+  if (!want) throw new ValidationError("No model on this computer is chosen. Download one in Settings, Your model.");
+  const m = (await installedModels(s.paths.modelsDir)).find((x) => x.id === want);
+  if (!m) throw new ValidationError("The model chosen for this computer is not downloaded any more. Choose another in Settings, Your model.");
+  const fit = fitModel(m.entry, await computer(s));
+  if (fit.group === "big") throw new ValidationError(`${m.entry.name} needs ${gb(fit.need)}; this computer has room for ${gb(fit.room)}. Choose a smaller model.`);
+  const seconds = Math.max(5, Math.round((m.entry.weights.bytes / GB) * 3 / 5) * 5);
+  return openaiProvider({
+    id: `local:${m.id}`, name: m.entry.name, context: fit.context!, sees: !!(m.entry.sees && m.entry.projector),
+    thinking: billions(m.entry.model.parameters) >= 3,
+    endpoint: async () => { const st = await ensureLocalModel(s, m.id); return { baseUrl: st.baseUrl!, model: m.id }; },
+    prepare: async ({ onEvent }: { onEvent: (e: object) => void }) => {
+      const st = localRuntime(s).status();
+      if (!(st.state === "running" && st.model === m.id)) onEvent({ type: "note", text: `Starting ${m.entry.name}, about ${seconds} seconds.` });
+      await ensureLocalModel(s, m.id);
+    },
+  });
+}
+
+/**
+ * Where a run goes. "local" in the picker is the model on this computer; with Auto,
+ * Settings says: Everything goes there, Small tasks (work on a pattern) go there and the rest
+ * to Claude when there is a key, Nothing keeps it all on Claude. Gives the provider when it is
+ * the model here, and the tools for the task.
+ */
+export function routeRun(s: Store, model: string, { patternId, hasKey, small = !!patternId }: { patternId?: string | null; hasKey: boolean; small?: boolean }) {
+  const set = localSettings(s);
+  const toolSet = patternId ? "patterns" : "start";
+  const here = model === "local" || (model === "auto" && !!set.model && (set.use === "everything" || (set.use === "small" && (small || !hasKey))));
+  return here ? { provider: localProvider(s), toolSet } : null;
+}
+
+/** "On this computer: Qwen3.5 4B", among the models to pick, once one is downloaded and chosen. */
+export async function localChoice(s: Store): Promise<{ id: string; label: string } | null> {
+  const set = localSettings(s);
+  if (!set.model) return null;
+  const m = (await installedModels(s.paths.modelsDir)).find((x) => x.id === set.model);
+  return m ? { id: "local", label: `On this computer: ${m.entry.name} (free and private)` } : null;
 }

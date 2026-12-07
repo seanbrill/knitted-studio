@@ -123,20 +123,35 @@ async function picture(store, knit) {
  * Write a knit's caption, hashtags and track, and keep them on the knit. `ask` is what the
  * person wants changed; without it, a first one, or another one.
  * @param {any} store @param {string} knitId
- * @param {{ ask?: string, apiKey?: string | null, model?: string, baseUrl?: string, signal?: AbortSignal, fetchImpl?: typeof fetch }} [o]
+ * `provider`: a model on this computer, asked instead of Claude (Settings, "Use the model on this computer for").
+ * @param {{ ask?: string, apiKey?: string | null, model?: string, baseUrl?: string, signal?: AbortSignal, fetchImpl?: typeof fetch, provider?: any }} [o]
  */
-export async function writePost(store, knitId, { ask, apiKey, model = DEFAULT_MODEL, baseUrl = "https://api.anthropic.com", signal, fetchImpl = fetch } = {}) {
+export async function writePost(store, knitId, { ask, apiKey, model = DEFAULT_MODEL, baseUrl = "https://api.anthropic.com", signal, fetchImpl = fetch, provider } = {}) {
   // Words to post are worth the all-round model, in Auto too.
-  model = concrete(model, DEFAULT_MODEL);
-  if (!apiKey) throw new AgentError("Add your Anthropic key in Settings first, then write the caption again.", "config");
+  model = provider ? provider.id : concrete(model, DEFAULT_MODEL);
+  if (!provider && !apiKey) throw new AgentError("Add your Anthropic key in Settings first, then write the caption again.", "config");
   if (ask && ask.length > 2000) throw new ValidationError("Say what to change in 2000 characters or fewer.");
   const knit = getKnit(store, knitId);
-  mayAsk(store);
+  if (!provider?.free) mayAsk(store);
   const audio = audioChoices(store, knit.projectId);
   const saved = cap(listYarn(store, knit.projectId, { kind: "copy" }).slice(0, 20).map((y) => `${y.name}: ${y.meta.text ?? ""}`).join("\n"), 2000);
   const prompt = postPrompt({ profile: getBrief(store, knit.projectId).profile, words: patternWords(store, knit.patternId), saved, knit, audio, current: knit.post, ask: ask?.trim() });
   const pic = await picture(store, knit);
   const content = pic ? [pic, { type: "text", text: prompt }] : prompt;
+  const msg = provider
+    // A model here is held to the same JSON by its server, and answers without thinking first: it is a short task.
+    ? await provider.ask({ system: POST_SYSTEM, messages: [{ role: "user", content }], tools: [], signal, schema: POST_SCHEMA, thinking: false })
+    : await fromClaude({ model, content, apiKey, baseUrl, signal, fetchImpl });
+  spend(store, { kind: "post", model: msg.model ?? model, projectId: knit.projectId, usage: msg.usage });
+  if (msg.stop_reason === "refusal") throw new AgentError("The model declined to write this. Write the caption yourself, or try another model in Settings.", "refusal");
+  if (msg.stop_reason === "max_tokens") throw new AgentError("The answer ran longer than a caption may be, and was cut off. Ask for a shorter one.", "empty");
+  const text = (msg.content ?? []).filter((b) => b.type === "text").map((b) => b.text).join("");
+  const post = readPost(text, audio);
+  return setKnitPost(store, knitId, { ...post, by: "model", ask: ask?.trim() || undefined });
+}
+
+/** The answer from Claude, with the schema unless this address turned it down before. */
+async function fromClaude({ model, content, apiKey, baseUrl, signal, fetchImpl }) {
   const where = `${baseUrl} ${model}`;
   const ask1 = (schema) => send({ model, content, schema, apiKey, baseUrl, signal, fetchImpl });
   let res = await ask1(!plain.has(where));
@@ -148,18 +163,11 @@ export async function writePost(store, knitId, { ask, apiKey, model = DEFAULT_MO
     plain.add(where);
   }
   if (!res.ok) throw await failure(res);
-  let msg;
-  try { msg = await readMessage(res); } catch (e) {
+  try { return await readMessage(res); } catch (e) {
     if (e?.name === "AbortError" || signal?.aborted) throw new AgentError("Stopped.", "cancelled");
     if (e instanceof StreamError) throw new AgentError(e.type === "rate_limit_error" ? "Anthropic is slowing this key down. Wait a minute and try again." : "Anthropic stopped part way through. Try again in a moment.", e.type === "rate_limit_error" ? "rate" : "server");
     throw new AgentError("The answer stopped part way through. Try again.", "network");
   }
-  spend(store, { kind: "post", model: msg.model ?? model, projectId: knit.projectId, usage: msg.usage });
-  if (msg.stop_reason === "refusal") throw new AgentError("The model declined to write this. Write the caption yourself, or try another model in Settings.", "refusal");
-  if (msg.stop_reason === "max_tokens") throw new AgentError("The answer ran longer than a caption may be, and was cut off. Ask for a shorter one.", "empty");
-  const text = (msg.content ?? []).filter((b) => b.type === "text").map((b) => b.text).join("");
-  const post = readPost(text, audio);
-  return setKnitPost(store, knitId, { ...post, by: "model", ask: ask?.trim() || undefined });
 }
 
 /** One request for it, streamed so a long think is not cut off by a quiet connection. */

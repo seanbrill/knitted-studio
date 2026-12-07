@@ -48,7 +48,8 @@ export const USES = {
 /**
  * The models grouped as the wizard shows them, the smallest first in each, and the one
  * recommended: the smallest that runs well here and the trial rated Good at every family
- * `use` needs. When none is Good at all of them, the one that runs well and scores best.
+ * `use` needs. When none is Good at all of them, the one that runs here and scores best. Before
+ * the trial has scored any of them, none: Recommended is said only when it was measured.
  */
 export function pickModels(models, c, use = "small") {
   const families = USES[use] ?? USES.small;
@@ -56,7 +57,7 @@ export function pickModels(models, c, use = "small") {
   const score = (m) => families.reduce((n, f) => n + (ORDER[m.knitted?.scores?.[f]] ?? 0), 0);
   const runs = rows.filter((r) => r.fit.group !== "big");
   const best = runs.find((r) => r.fit.group === "well" && families.every((f) => m(r).knitted?.scores?.[f] === "good"))
-    ?? [...runs].sort((a, b) => (a.fit.group === b.fit.group ? 0 : a.fit.group === "well" ? -1 : 1) || score(b.model) - score(a.model))[0];
+    ?? [...runs].filter((r) => score(r.model) > 0).sort((a, b) => (a.fit.group === b.fit.group ? 0 : a.fit.group === "well" ? -1 : 1) || score(b.model) - score(a.model))[0];
   return { well: rows.filter((r) => r.fit.group === "well"), slowly: rows.filter((r) => r.fit.group === "slowly"), big: rows.filter((r) => r.fit.group === "big"), recommended: best?.model.id ?? null };
 }
 const m = (r) => r.model;

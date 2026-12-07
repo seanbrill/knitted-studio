@@ -2,7 +2,7 @@ import { z } from "zod";
 import { startAgentJob, startChat } from "@knitted/agent";
 import { chatSummary, listChats } from "@knitted/core/node";
 import { body, ok, route, store } from "@/lib/server";
-import { chatView, modelRun, needsKey } from "@/lib/chats";
+import { chatView, runFor } from "@/lib/chats";
 
 export const dynamic = "force-dynamic";
 
@@ -17,10 +17,10 @@ export const GET = route(async (req: Request) => {
 export const POST = route(async (req: Request) => {
   const b = await body(req, z.object({ projectId: z.string().nullable().optional(), patternId: z.string().optional(), prompt: z.string().trim().min(1).max(4000), mode: z.enum(["edit", "suggest"]).default("edit"), model: z.string().max(80).optional() }));
   const s = store();
-  const missing = await needsKey(s);
+  const { run, missing } = await runFor(s, b.model, { patternId: b.patternId });
   if (missing) return missing;
   const projectId = b.patternId ? s.getPattern(b.patternId).projectId : b.projectId ? s.getProject(b.projectId).id : null;
   const chat = startChat(s, { projectId, patternId: b.patternId ?? null, prompt: b.prompt });
-  const job = startAgentJob(s, { ...modelRun(s, b.model), chatId: chat.id, patternId: b.patternId, prompt: b.prompt, mode: b.mode });
+  const job = startAgentJob(s, { ...run, chatId: chat.id, patternId: b.patternId, prompt: b.prompt, mode: b.mode });
   return ok({ chat: chatView(s, chatSummary(s, chat.id)), job }, 202);
 });

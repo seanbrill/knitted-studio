@@ -3,7 +3,7 @@
 // minute cache the agent uses); a cache read is the model's own read price.
 //
 // A model knitted does not know is priced as the most expensive one it does, so a limit
-// errs toward stopping early, never toward a surprise bill.
+// errs toward stopping early, never toward a surprise bill. A model on this computer is free.
 
 /** @type {Record<string, { input: number, output: number, read: number, over?: { at: number, input: number, output: number } }>} */
 export const PRICES = {
@@ -29,6 +29,8 @@ const WRITE = 1.25;
 /** The prices for a model, by its id or a dated id that starts with one (claude-haiku-4-5-20251001). */
 export function priceOf(model) {
   const id = String(model ?? "");
+  // A model on this computer, or on a server the person runs: no one is paid for it.
+  if (/^(local|server):/.test(id)) return { input: 0, output: 0, read: 0, known: true, free: true };
   if (PRICES[id]) return { ...PRICES[id], known: true };
   const near = Object.keys(PRICES).sort((a, b) => b.length - a.length).find((k) => id.startsWith(`${k}-`));
   return near ? { ...PRICES[near], known: true } : { ...DEAREST, known: false };

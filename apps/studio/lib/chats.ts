@@ -4,12 +4,26 @@
 import { CHOICES, DEFAULT_CHOICE } from "@knitted/agent";
 import { secretStatus, type ChatSummary, type Job, type Store } from "@knitted/core/node";
 import { fail } from "./server";
+import { routeRun } from "./local";
 
 /** The model and limits chosen in Settings, Model, for the next run: the model picked beside the message, if one was. */
 export function modelRun(s: Store, asked?: string) {
   const cfg = s.getSetting("model", { model: undefined as string | undefined, maxTurns: 25, maxKnits: 24 });
-  const model = [asked, cfg.model].find((m) => m && CHOICES.some((c) => c.id === m)) ?? cfg.model ?? DEFAULT_CHOICE;
+  // "local": the model on this computer, which Settings, Your model chose.
+  const model = [asked, cfg.model].find((m) => m && (m === "local" || CHOICES.some((c) => c.id === m))) ?? cfg.model ?? DEFAULT_CHOICE;
   return { model, maxTurns: cfg.maxTurns, maxKnits: cfg.maxKnits, baseUrl: process.env.KNITTED_ANTHROPIC_URL || undefined };
+}
+
+/**
+ * The next run as Settings and the picker say, and where it goes: the model on this computer
+ * (no key needed) or Claude. `missing` is the answer to send when it is Claude and there is no key.
+ */
+export async function runFor(s: Store, asked: string | undefined, { patternId, small }: { patternId?: string | null; small?: boolean } = {}) {
+  const run = modelRun(s, asked);
+  const hasKey = (await secretStatus("anthropic", s.paths.root)).present;
+  const here = routeRun(s, run.model, { patternId, hasKey, small });
+  if (here) return { run: { ...run, ...here }, missing: null };
+  return { run, missing: hasKey ? null : fail(400, "no-key", "Add your Anthropic key in Settings, under Model, so your model can answer.") };
 }
 
 /** The answer to send when there is no key yet, or null when there is one. */

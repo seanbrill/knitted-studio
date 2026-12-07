@@ -1145,6 +1145,10 @@ export const toolByName = Object.fromEntries(TOOLS.map((t) => [t.name, t]));
 export const TOOL_SETS = {
   design: ["list_projects", "create_project", "get_project", "get_guide", "get_brief", "get_brand_guidelines", "list_yarn", "list_designs", "create_design", "get_design", "list_blocks", "add_page", "edit_frame", "edit_components", "arrange_design", "view_design"],
   // The set before blocks: pages written as HTML and CSS, with the brand tools and comments.
+  // Filling a pattern's slots and writing its post, checked: what a small model does best.
+  patterns: ["describe_pattern", "fill_slots", "update_stitch", "preview_pattern", "check_pattern", "knit_pattern", "list_yarn", "get_brief", "get_brand_guidelines", "set_knit_post", "check_claims", "get_guide"],
+  // Nothing open yet: finding the way to a pattern, a design or a knit.
+  start: ["list_projects", "get_project", "list_patterns", "describe_pattern", "list_designs", "list_knits", "set_knit_post", "check_claims", "get_brief", "get_brand_guidelines", "get_guide"],
   "design-code": ["get_guide", "get_studio_info", "list_projects", "create_project", "get_project", "list_yarn", "view_yarn", "import_yarn", "import_yarn_file", "get_brand_guidelines", "propose_swatch", "get_brief", "set_profile", "read_website", "capture_website", "list_designs", "get_design", "create_design", "set_design_frame", "arrange_design", "view_design", "list_comments", "view_comment", "reply_comment"],
 };
 /** Sets sent with SHORT's words: for a model on the person's own computer, which pays for every one. */
@@ -1202,5 +1206,14 @@ export function toolsFor(spec) {
   const want = new Set([...asked.flatMap((x) => TOOL_SETS[x] ?? [x]), "get_studio_info", "set_session_name"]);
   const short = asked.some((x) => SHORT_SETS.has(x));
   return TOOLS.filter((t) => want.has(t.name)).map((t) => (short && SHORT[t.name] ? { ...t, ...SHORT[t.name] } : t));
+}
+const agentSets = new Map();
+/**
+ * A set's tools for knitted's own agent on a small model: as toolsFor gives them, without the
+ * tools that are about an MCP session. The same list each time, so what is made from it is kept.
+ */
+export function agentTools(name) {
+  if (!agentSets.has(name)) agentSets.set(name, (toolsFor(name) ?? TOOLS).filter((t) => t.name !== "set_session_name" && t.name !== "get_studio_info"));
+  return agentSets.get(name);
 }
 void applyCommand; void preflight; void importYarn; void createSwatch; void uploadTempPath;

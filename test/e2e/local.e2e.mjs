@@ -121,6 +121,26 @@ test("the model starts when asked, is timed here, and its process is written dow
   assert.ok((await j("GET", "/api/local/log")).body.lines.some((l) => /server is listening/.test(l)));
 });
 
+test("with no key, Ask answers on the model here, free, and the picker offers it", { skip: !posix }, async () => {
+  const m = (await j("GET", "/api/agent/model")).body;
+  assert.equal(m.key.present, false);
+  assert.ok(m.models.some((c) => c.id === "local" && c.label === "On this computer: Tiny (free and private)"));
+  const r = await j("POST", "/api/chats", { prompt: "Hello there" });
+  assert.equal(r.status, 202, JSON.stringify(r.body));
+  const done = await serverHas(studio, `/api/jobs/${r.body.job.id}`, (x) => x.status === "done" || x.status === "failed");
+  assert.equal(done.status, "done", done.error);
+  assert.deepEqual([done.result.text, done.result.model, done.result.window, done.result.usage.cost], ["Hello.", "local:tiny", 32768, 0]);
+  assert.equal((await j("PUT", "/api/agent/model", { model: "local" })).body.model, "local");
+  await j("PUT", "/api/local", { use: "nothing" });
+  const picked = await j("POST", "/api/chats", { prompt: "Hello again" });
+  assert.deepEqual([picked.status, picked.body.error?.kind], [202, undefined], "picked as the model, it is used whatever Settings says it is for");
+  await serverHas(studio, `/api/jobs/${picked.body.job.id}`, (x) => x.status === "done");
+  await j("PUT", "/api/agent/model", { model: "auto" });
+  const none = await j("POST", "/api/chats", { prompt: "Hello again" });
+  assert.deepEqual([none.status, none.body.error.kind], [400, "no-key"], "Nothing: Claude, and there is no key");
+  await j("PUT", "/api/local", { use: "everything" });
+});
+
 test("a download pauses, keeps what came, and carries on from there", { skip: !posix }, async () => {
   slow = true;
   const r = (await j("POST", "/api/local/models/slow")).body;

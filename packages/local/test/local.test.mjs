@@ -59,7 +59,7 @@ test("a model fits where its need is three quarters of the room at most, at 32K 
   const p = pickModels(models, m3, "small");
   assert.deepEqual([p.well.map((r) => r.model.id), p.big.map((r) => r.model.id), p.recommended], [["q2", "q4", "q9"], ["huge"], "q4"]);
   assert.equal(pickModels(models, m3, "pages").recommended, "q9");
-  assert.equal(pickModels(models.map(({ knitted: _, ...m }) => m), m3, "small").recommended, "q2", "with no scores yet, the smallest that runs well");
+  assert.equal(pickModels(models.map(({ knitted: _, ...m }) => m), m3, "small").recommended, null, "with no scores yet, none is said to be recommended");
 });
 
 test("the catalogue is checked before it is used; the one that came with knitted is right; the published one is kept a day", async () => {

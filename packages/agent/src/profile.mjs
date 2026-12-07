@@ -129,11 +129,13 @@ async function failure(res) {
 
 /**
  * Write a profile from what was read. `onText(text)` is called as it is written, with all of
- * it so far. Returns the markdown and whether it was cut off at the end.
+ * it so far. Returns the markdown and whether it was cut off at the end. `provider`: a model on
+ * this computer, asked instead of Claude.
  */
-export async function writeProfile({ prompt, apiKey, model = DEFAULT_MODEL, baseUrl = "https://api.anthropic.com", signal, onText = () => {}, fetchImpl = fetch }) {
+export async function writeProfile({ prompt, apiKey, model = DEFAULT_MODEL, baseUrl = "https://api.anthropic.com", signal, onText = () => {}, fetchImpl = fetch, provider }) {
   // A profile is one long careful read of a site: the all-round model, in Auto too.
-  model = concrete(model, DEFAULT_MODEL);
+  model = provider ? provider.id : concrete(model, DEFAULT_MODEL);
+  if (provider) return profileFrom(await provider.ask({ system: PROFILE_SYSTEM, messages: [{ role: "user", content: prompt }], tools: [], signal, onDelta: (d) => { if (d.type === "text") onText(d.text); } }), model);
   if (!apiKey) throw new AgentError("Add your Anthropic key in Settings first, then build the profile again.", "config");
   const body = JSON.stringify({ model, max_tokens: MAX_TOKENS, stream: true, system: PROFILE_SYSTEM, messages: [{ role: "user", content: prompt }] });
   let res;
@@ -151,6 +153,11 @@ export async function writeProfile({ prompt, apiKey, model = DEFAULT_MODEL, base
     if (e instanceof StreamError) throw new AgentError(e.type === "rate_limit_error" ? "Anthropic is slowing this key down. Wait a minute and try again." : "Anthropic stopped part way through. Try again in a moment.", e.type === "rate_limit_error" ? "rate" : "server");
     throw new AgentError("The answer stopped part way through. Try again.", "network");
   }
+  return profileFrom(msg, model);
+}
+
+/** The profile in an answer: from its first heading on. */
+function profileFrom(msg, model) {
   if (msg.stop_reason === "refusal") throw new AgentError("The model declined to write this profile. Write it yourself, or try another model in Settings.", "refusal");
   const text = (msg.content ?? []).filter((b) => b.type === "text").map((b) => b.text).join("").trim();
   // Anything before the first heading is not the profile.
@@ -179,7 +186,7 @@ const swatchProposal = (p) => ({ name: p.name, colors: p.colors.map(({ role, nam
  * `url` left out is the one the last sync used.
  */
 export function startSync(store, o) {
-  const { projectId, writeUp, profile = true, pictures = true, swatch = false, activateSwatch = false, reference = true, referenceIds, mode, maxPages = 40, devices, model, baseUrl, apiKey, fetcher, fetchImpl, capture = captureSite, propose = proposeFromWebsite, allow } = o;
+  const { projectId, writeUp, profile = true, pictures = true, swatch = false, activateSwatch = false, reference = true, referenceIds, mode, maxPages = 40, devices, model, baseUrl, apiKey, provider: here, fetcher, fetchImpl, capture = captureSite, propose = proposeFromWebsite, allow } = o;
   const brief = getBrief(store, projectId);
   const url = String(o.url ?? brief.site.url ?? "").trim();
   if (!profile && !pictures && !swatch) throw new ValidationError("Choose something for the sync to do: the profile, the pictures or the swatch.");
@@ -244,19 +251,21 @@ export function startSync(store, o) {
       if (steps.profile.status === "waiting") {
         step("profile", "running");
         try {
-          const key = apiKey ?? (await getSecret("anthropic", store.paths.root));
-          if (!key) step("profile", "skipped", "Add your Anthropic key in Settings, under Model, for your model to write it.");
+          // A model on this computer, when Settings sends this there: no key is needed.
+          const provider = here ? await here : undefined;
+          const key = provider ? null : apiKey ?? (await getSecret("anthropic", store.paths.root));
+          if (!provider && !key) step("profile", "skipped", "Add your Anthropic key in Settings, under Model, for your model to write it.");
           else {
             const ref = reference ? await referenceMaterial(store, projectId, referenceIds) : { text: "", used: [] };
             if (!site && !ref.text && !writeUp?.trim()) throw new ValidationError("There was nothing to build it from: the website could not be read, and the reference has no PDFs or copy with words in them.");
             const prompt = profilePrompt({ site, reference: ref.text, writeUp, notes: brief.notes, current: brief.profile, mode: how });
-            mayAsk(store);
-            const out = await writeProfile({ prompt, apiKey: key, model, baseUrl, signal: ctl.signal, fetchImpl, onText: (t) => { text = t; report(); } });
+            if (!provider) mayAsk(store);
+            const out = await writeProfile({ prompt, apiKey: key, model, baseUrl, provider, signal: ctl.signal, fetchImpl, onText: (t) => { text = t; report(); } });
             spend(store, { kind: "profile", model: out.model, projectId, usage: out.raw });
             const said = [...(site?.notes ?? []), ...(out.cutOff ? ["It ran past the longest a reply may be, so the end of it may be missing."] : [])];
             setProfile(store, projectId, out.profile, {
               actor: "model", built: true,
-              source: { kind: site ? "site" : "written", ...(site ? { url: site.url, pages: site.pages.map((p) => ({ url: p.url, title: p.title })) } : {}), model: concrete(model, DEFAULT_MODEL), ...(said.length ? { notes: said } : {}), ...(ref.used.length ? { reference: ref.used } : {}) },
+              source: { kind: site ? "site" : "written", ...(site ? { url: site.url, pages: site.pages.map((p) => ({ url: p.url, title: p.title })) } : {}), model: provider ? provider.id : concrete(model, DEFAULT_MODEL), ...(said.length ? { notes: said } : {}), ...(ref.used.length ? { reference: ref.used } : {}) },
             });
             step("profile", "done", out.cutOff ? "Written, but it ran long and the end may be missing." : "Written.");
           }

@@ -3,7 +3,7 @@ import { AgentError } from "@knitted/agent";
 import { writePost } from "@knitted/agent/post";
 import { getSecret, setKnitPost } from "@knitted/core/node";
 import { body, fail, ok, route, store } from "@/lib/server";
-import { modelRun } from "@/lib/chats";
+import { runFor } from "@/lib/chats";
 
 export const dynamic = "force-dynamic";
 type Ctx = { params: Promise<{ kid: string }> };
@@ -12,9 +12,12 @@ type Ctx = { params: Promise<{ kid: string }> };
 export const POST = route(async (req: Request, { params }: Ctx) => {
   const { ask } = await body(req, z.object({ ask: z.string().max(2000).optional() }).strict());
   const s = store();
-  const { model, baseUrl } = modelRun(s);
+  // A small task: a model on this computer does it when Settings says so.
+  const { run } = await runFor(s, undefined, { small: true });
+  const { model, baseUrl } = run;
   try {
-    return ok(await writePost(s, (await params).kid, { ask, model, baseUrl, apiKey: await getSecret("anthropic", s.paths.root), signal: req.signal }));
+    const provider = "provider" in run ? await run.provider : undefined;
+    return ok(await writePost(s, (await params).kid, { ask, model, baseUrl, provider, apiKey: await getSecret("anthropic", s.paths.root), signal: req.signal }));
   } catch (e) {
     if (e instanceof AgentError) return fail(e.kind === "config" ? 400 : 502, e.kind, e.message);
     throw e;
