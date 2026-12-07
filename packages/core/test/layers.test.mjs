@@ -301,3 +301,23 @@ test("a button's words are the colour readable on it: the rule that makes links 
   assert.doesNotMatch(c.css, /(^|\})\[data-k\] a\{/);
   assert.match(c.css, /color:var\(--color-on-primary\)/);
 });
+
+test("the checks say when a button's words do not read on its fill: a primary neither the text nor the background reads on, and a secondary or ghost on a fill", () => {
+  const sw = (primary) => ({ ...FALLBACK_SWATCH, colors: FALLBACK_SWATCH.colors.map((c) => ({ ...c, hex: { primary, text: "#14171c", background: "#f3f4f6" }[c.role] ?? c.hex })) });
+  const page = newPage([{ stack: "column", name: "Hero", children: [{ button: "Download for macOS" }] }]);
+  // Mothership's violet takes the light background colour for its words, 5.2 to 1: nothing to say.
+  assert.deepEqual(checkLayers(page, sw("#5847e0")), []);
+  // A mid grey reads with neither: 4.1 to 1 with the lighter.
+  const said = checkLayers(page, sw("#767676"));
+  assert.equal(said.length, 1);
+  assert.equal(said[0].level, "error");
+  assert.match(said[0].message, /its words \(#f3f4f6\) on its primary fill \(#767676\) are 4\.1 to 1, and they need 4\.5/);
+  const fix = said[0].message.match(/a primary of (#[0-9a-f]{6}) in the Swatch would read/)[1];
+  assert.deepEqual(checkLayers(page, sw(fix)), [], "and the primary it suggests reads");
+  // On a band of that grey, a secondary button's words take the band's ink, and a ghost lays a tint under them.
+  const band = newPage([{ stack: "column", name: "Band", fill: "primary", children: [{ button: "More", variant: "secondary" }, { button: "Less", variant: "ghost" }] }]);
+  const about = (path) => checkLayers(band, sw("#767676")).filter((c) => c.path === path).map((c) => c.message).join(" | ");
+  assert.match(about("Band/More"), /its words \(#f3f4f6\) on #767676 are 4\.1 to 1/);
+  assert.match(about("Band/Less"), /its words \(#f3f4f6\) on #808080 are 3\.6 to 1/);
+  assert.deepEqual(checkLayers(band, sw("#5847e0")), [], "on the violet they read");
+});

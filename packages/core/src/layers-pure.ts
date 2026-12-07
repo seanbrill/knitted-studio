@@ -6,7 +6,7 @@
 
 import { COLOR_ROLES, type ColorRole, type Swatch } from "./types.ts";
 import { colorFor } from "./tokens.ts";
-import { ratio as contrastOf, readableOn } from "./contrast.ts";
+import { ratio as contrastOf, readableOn, suggestPassing } from "./contrast.ts";
 import { LAYER_ICONS } from "./layer-icons.ts";
 
 // ── the brand's scales ────────────────────────────────────────────────────────
@@ -1199,8 +1199,10 @@ function fillHex(swatch: Swatch, f: LayerFill): string | null {
   if (f === "none") return null;
   const [role, pct] = f.split("/") as [ColorRole, string | undefined];
   const c = colorFor(swatch, role);
-  if (!pct) return c;
-  const bg = colorFor(swatch, "background"), p = Number(pct) / 100;
+  return pct ? mixHex(c, colorFor(swatch, "background"), Number(pct) / 100) : c;
+}
+/** `c` at a share `p` over `bg`, as color-mix in srgb draws it. */
+function mixHex(c: string, bg: string, p: number): string {
   const mix = (i: number) => Math.round(parseInt(c.slice(i, i + 2), 16) * p + parseInt(bg.slice(i, i + 2), 16) * (1 - p));
   return `#${[1, 3, 5].map((i) => mix(i).toString(16).padStart(2, "0")).join("")}`;
 }
@@ -1214,8 +1216,9 @@ function onHex(swatch: Swatch, f: LayerFill): string | null {
 }
 /**
  * What is off in a page, by path, in words a model can act on: text that does not read on what
- * it sits on, pictures without alt text, empty words, headings out of order, small type and
- * small buttons on a phone, and more than one primary button in a view.
+ * it sits on, a button's words that do not read on its fill, pictures without alt text, empty
+ * words, headings out of order, small type and small buttons on a phone, and more than one
+ * primary button in a view.
  */
 export function checkLayers(root: Layer, swatch: Swatch, o: { components?: FindComponent } = {}): LayerCheck[] {
   const out: LayerCheck[] = [];
@@ -1280,10 +1283,27 @@ export function checkLayers(root: Layer, swatch: Swatch, o: { components?: FindC
       else say("warning", path, "the picture has no alt text: say what it shows.");
     }
     if (!hidden && l.type === "button") {
+      const variant = l.variant ?? "primary";
       if (!l.text.trim()) say("error", path, "the button has no words.");
       const size = (l.at?.mobile?.size as string) ?? l.size ?? "md";
-      if (size === "sm" && (l.variant ?? "primary") !== "link") say("warning", path, "a small button is 36px tall; on a phone knitted makes it 44, the least a finger can press. Use md or lg to keep them the same.");
-      if (here && (l.variant ?? "primary") === "link") {
+      if (size === "sm" && variant !== "link") say("warning", path, "a small button is 36px tall; on a phone knitted makes it 44, the least a finger can press. Use md or lg to keep them the same.");
+      // A button's words are 14 to 18px at weight 600: never large text, so they need 4.5 to 1.
+      if (variant === "primary") {
+        // Its words are the "on" colour of the primary, as the page's tokens make it: the brand's
+        // text or background colour, whichever reads better on it. A button takes no colour of its own.
+        const fill = colorFor(swatch, "primary"), on = onHex(swatch, "primary")!, r = contrastOf(on, fill);
+        if (r < 4.5) {
+          const fix = suggestPassing(fill, on, 4.5);
+          say("error", path, `its words (${on}) on its primary fill (${fill}) are ${r.toFixed(1)} to 1, and they need 4.5. A button's words are the brand's text or background colour, whichever reads better on the primary, and neither reads on this one: ${fix && fix !== fill ? `a primary of ${fix} in the Swatch would read, ` : "change the primary in the Swatch, "}or make this button "secondary".`);
+        }
+      } else if (variant === "secondary" || variant === "ghost") {
+        // Its words take the colour of what is round it; a ghost button lays 8% of that colour under them.
+        if (here) {
+          const under = variant === "ghost" ? mixHex(color, here, 0.08) : here;
+          const r = contrastOf(color, under);
+          if (r < 4.5) say("error", path, `its words (${color}) on ${under} are ${r.toFixed(1)} to 1, and they need 4.5. Change the fill behind it, or use a "primary" button here.`);
+        } else say("warning", path, "it sits on a picture: check its words read, or put it on a fill.");
+      } else if (here) {
         const r = contrastOf(colorFor(swatch, "primary"), here);
         if (r < 4.5) say("error", path, `the link (primary) on ${here} is ${r.toFixed(1)} to 1, and it needs 4.5. Use "secondary" or "ghost" here.`);
       }
