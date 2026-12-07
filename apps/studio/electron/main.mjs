@@ -24,6 +24,7 @@ import { createServer } from "node:net";
 import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createBackground } from "./background.mjs";
+import { stopLocalModel } from "./local-model.mjs";
 import { createUpdater } from "./update.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -156,9 +157,14 @@ i::after{content:"";display:block;width:40%;height:100%;border-radius:2px;backgr
 
 let server, background, openWindow;
 let serverOrigin = "";   // http://127.0.0.1:<port>, once the server answers
+/** The server stops at once; a model it runs on this computer would outlive it, so that stops too. */
+const stopServer = () => {
+  server?.kill("SIGKILL");
+  try { stopLocalModel(process.env.KNITTED_HOME); } catch { /* the next start stops a leftover */ }
+};
 const quit = (code = 0) => {
   background?.stop();
-  server?.kill("SIGKILL");
+  stopServer();
   updater.finish();
   app.exit(code);
 };
@@ -308,6 +314,6 @@ app.on("window-all-closed", () => { if (background) void background.allClosed();
 // The dock icon, clicked while knitted runs without a window.
 app.on("activate", () => { if (!BrowserWindow.getAllWindows().length) void openWindow?.(); });
 // Quitting with posts waiting asks first; the server stops only once it is really quitting.
-app.on("before-quit", (e) => { if (!background?.beforeQuit(e)) server?.kill("SIGKILL"); });
+app.on("before-quit", (e) => { if (!background?.beforeQuit(e)) stopServer(); });
 // Quitting from the menu (or Cmd+Q) comes here instead of quit(): an update waiting for it goes in.
 app.on("will-quit", () => updater.finish());

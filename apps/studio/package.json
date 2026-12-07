@@ -17,6 +17,7 @@
     "@knitted/core": "*",
     "@knitted/engine": "*",
     "@knitted/fonts": "*",
+    "@knitted/local": "*",
     "@knitted/render": "*",
     "@knitted/social": "*",
     "@knitted/ui": "*",

@@ -16,6 +16,6 @@ let tokens = 0;
 createServer((req, res) => {
   if (req.url === "/health") { res.statusCode = Date.now() - started > 150 ? 200 : 503; return res.end("{}"); }
   if (req.url === "/metrics") { res.setHeader("content-type", "text/plain"); return res.end(`llamacpp:prompt_tokens_total ${tokens}\nllamacpp:tokens_predicted_total ${tokens}\nllamacpp:requests_processing 0\n`); }
-  if (req.url === "/v1/chat/completions") { tokens += 10; res.setHeader("content-type", "application/json"); return res.end(JSON.stringify({ choices: [{ message: { role: "assistant", content: "Hello." } }], args: process.argv.slice(2) })); }
+  if (req.url === "/v1/chat/completions") { tokens += 10; res.setHeader("content-type", "application/json"); return res.end(JSON.stringify({ choices: [{ message: { role: "assistant", content: "Hello." } }], usage: { completion_tokens: 136 }, timings: { predicted_n: 136, predicted_per_second: 45.6, prompt_per_second: 812.3 }, args: process.argv.slice(2) })); }
   res.statusCode = 404; res.end();
 }).listen(port, "127.0.0.1", () => console.log(`main: server is listening on http://127.0.0.1:${port}`));

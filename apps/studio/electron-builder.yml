@@ -22,6 +22,7 @@ files:
   - electron/update.mjs
   - electron/preload.cjs
   - electron/background.mjs
+  - electron/local-model.mjs
   - electron/tray/*.png
   - package.json
   - "!**/node_modules/**"

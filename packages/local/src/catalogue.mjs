@@ -53,7 +53,14 @@ export const CatalogueSchema = z.object({
   for (const m of c.models) { if (ids.has(m.id)) ctx.addIssue({ code: "custom", message: `${m.id} is in the catalogue twice` }); ids.add(m.id); }
 });
 
-/** A catalogue checked, or the reasons it isn't one, in words. */
+/** @typedef {z.infer<typeof CatalogueSchema>} Catalogue */
+/** @typedef {Catalogue["models"][number]} CatalogueModel */
+/** @typedef {Catalogue["runtime"]["llama"]["files"][number]} RuntimeFile */
+
+/**
+ * A catalogue checked, or the reasons it isn't one, in words.
+ * @returns {{ ok: true, catalogue: Catalogue } | { ok: false, problems: string[] }}
+ */
 export function checkCatalogue(raw) {
   const r = CatalogueSchema.safeParse(raw);
   if (r.success) return { ok: true, catalogue: r.data };
@@ -64,7 +71,10 @@ export function checkCatalogue(raw) {
 export const CATALOGUE_URL = process.env.KNITTED_CATALOGUE_URL || "";
 const DAY = 86_400_000;
 
-/** The catalogue that came with this version of knitted. */
+/**
+ * The catalogue that came with this version of knitted.
+ * @returns {Promise<Catalogue>}
+ */
 export async function bundledCatalogue() {
   const r = checkCatalogue(structuredClone(shipped));
   if (!r.ok) throw new Error(`The catalogue that came with knitted is not right: ${r.problems.join("; ")}`);
@@ -74,6 +84,8 @@ export async function bundledCatalogue() {
 /**
  * The catalogue to use: the published one, kept a day in `cacheFile`; the last good copy when
  * it can't be read; or the one that came with knitted. Says which.
+ * @param {{ url?: string, cacheFile?: string, fetchImpl?: typeof fetch, now?: number }} [o]
+ * @returns {Promise<{ catalogue: Catalogue, from: "published" | "kept" | "bundled" }>}
  */
 export async function getCatalogue({ url = CATALOGUE_URL, cacheFile, fetchImpl = fetch, now = Date.now() } = {}) {
   const cached = cacheFile ? await readFile(cacheFile, "utf8").then((s) => JSON.parse(s), () => null) : null;
@@ -94,7 +106,12 @@ export async function getCatalogue({ url = CATALOGUE_URL, cacheFile, fetchImpl =
   return { catalogue: await bundledCatalogue(), from: "bundled" };
 }
 
-/** The runtime build for this computer: the best its graphics card can use, or the processor's. */
+/**
+ * The runtime build for this computer: the best its graphics card can use, or the processor's.
+ * @param {Catalogue} catalogue
+ * @param {{ os: string, arch: string, gpu: { compute: string } | null }} c
+ * @returns {RuntimeFile | null}
+ */
 export function runtimeFor(catalogue, c) {
   const files = catalogue.runtime.llama.files.filter((f) => f.os === c.os && f.arch === c.arch);
   const want = c.gpu ? [c.gpu.compute, "cpu"] : ["cpu"];

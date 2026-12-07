@@ -22,8 +22,10 @@ export const roomFor = (c) => Math.floor(Math.max(c.usable.gpu, c.usable.cpu) * 
  * Where and how a model runs here: on the card ("gpu") or the processor ("cpu"), at 32K when it
  * fits and 16K when only that does. `group` sorts the wizard: "well" on a card, "slowly" on the
  * processor alone, "big" when it fits nowhere, with what it needs and the room there is.
+ * @returns {{ group: "well" | "slowly" | "big", where: "gpu" | "cpu" | null, context: number | null, need: number, room: number }}
  */
 export function fitModel(model, c) {
+  /** @type {{ where: "gpu" | "cpu", room: number }[]} */
   const places = [];
   if (c.gpu && c.usable.gpu > 0) places.push({ where: "gpu", room: Math.floor(c.usable.gpu * COMFORT) });
   places.push({ where: "cpu", room: Math.floor(c.usable.cpu * COMFORT) });

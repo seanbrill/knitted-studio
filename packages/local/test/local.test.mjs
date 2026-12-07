@@ -10,7 +10,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   bundledCatalogue, checkCatalogue, createRuntime, describeComputer, downloadFrom, fitModel, getCatalogue, needAt, parseLinux, parseMac, parseWindows,
-  pickModels, roomFor, runtimeFor, serverArgs, thisComputer,
+  pickModels, roomFor, runtimeFor, serverArgs, thisComputer, describeSpeed, measureSpeed, fileFor, installModel, installedModels, pathsFor, removeModel,
 } from "../src/index.mjs";
 
 const GB = 1024 ** 3;
@@ -133,6 +133,10 @@ test("the runtime starts a model, waits for it, runs one at a time, and stops wh
   assert.deepEqual(reply.args.slice(0, 2), ["-m", "/m/w.gguf"]);
   assert.ok(reply.args.includes("--jinja") && reply.args.join(" ").includes("-ngl 999") && reply.args.join(" ").includes("--host 127.0.0.1"));
   assert.deepEqual(JSON.parse(readFileSync(join(dir, "local-model.json"), "utf8")).pid, s.pid, "its process id is written down");
+  const speed = await measureSpeed(s.baseUrl);
+  assert.deepEqual([speed.tokensPerSecond, speed.wordsPerSecond, speed.readsPerSecond, speed.text], [45.6, 34, 812, "Hello."], "the server's own timings");
+  assert.equal(describeSpeed(speed.wordsPerSecond), "About 34 words a second here: a caption in about 4 seconds, a page in a minute or two.");
+  assert.equal(describeSpeed(3), "About 3 words a second here: a caption in about 43 seconds, a page in several minutes.");
   const first = s.port;
   const t = await rt.start("qwen3.5-4b", { command: fake, weights: "/m/four.gguf", context: 16384, where: "cpu" });
   assert.notEqual(t.port, first, "one at a time: the first was stopped");
@@ -140,6 +144,8 @@ test("the runtime starts a model, waits for it, runs one at a time, and stops wh
   // Idle: nothing asked of it for idleMs, and it stops on its own.
   for (let i = 0; i < 40 && rt.status().state !== "stopped"; i++) await new Promise((r) => setTimeout(r, 100));
   assert.equal(rt.status().state, "stopped");
+  // The record stays until the process has gone, so a quit in between still finds it.
+  for (let i = 0; i < 40 && existsSync(join(dir, "local-model.json")); i++) await new Promise((r) => setTimeout(r, 50));
   assert.ok(!existsSync(join(dir, "local-model.json")), "the record goes with it");
   assert.match(readFileSync(join(dir, "logs/local-model.log"), "utf8"), /server is listening/);
 });
@@ -162,4 +168,29 @@ test("a model that stops before it is ready says what it printed; one left by a 
   assert.equal(await rt2.stopLeftover(), false, "nothing left the second time");
   const args = serverArgs({ weights: "w", projector: "p", context: 16384, port: 9, where: "cpu" });
   assert.deepEqual([args.slice(args.indexOf("-ngl"), args.indexOf("-ngl") + 2), args.slice(-2)], [["-ngl", "0"], ["--mmproj", "p"]], "none on the card; the projector for a model that sees");
+});
+
+test("a downloaded model is written down, its files kept once by SHA-256, and removing it keeps what another model uses", async () => {
+  const modelsDir = tmp();
+  const body = { "w1.gguf": Buffer.from("weights one"), "w2.gguf": Buffer.from("weights two, longer"), "proj.gguf": Buffer.from("projector") };
+  const f = (name) => ({ file: name, bytes: body[name].length, sha256: sha(body[name]), sources: [`https://example.test/${name}`] });
+  const fetchImpl = async (url) => new Response(body[url.split("/").pop()], { status: 200, headers: { "content-length": String(body[url.split("/").pop()].length) } });
+  const entry = (id, weights, projector) => ({ id, name: id, weights: f(weights), ...(projector ? { projector: f(projector) } : {}), extra: [] });
+  const a = entry("a", "w1.gguf", "proj.gguf"), b = entry("b", "w2.gguf", "proj.gguf");
+  const seen = [];
+  await installModel(a, { modelsDir, fetchImpl, free: async () => Infinity, onProgress: (p) => seen.push(p), now: () => new Date("2026-12-07T10:00:00Z") });
+  await installModel(b, { modelsDir, fetchImpl, free: async () => Infinity, now: () => new Date("2026-12-07T11:00:00Z") });
+  assert.deepEqual(seen.at(-1), { file: "proj.gguf", have: body["w1.gguf"].length + body["proj.gguf"].length, bytes: body["w1.gguf"].length + body["proj.gguf"].length }, "one bar across a model's files");
+  assert.ok(seen.every((p, i) => i === 0 || p.have >= seen[i - 1].have), "the bar only moves forward");
+  assert.deepEqual((await installedModels(modelsDir)).map((m) => m.id), ["b", "a"], "newest first");
+  assert.match(pathsFor(modelsDir, a).weights, /weights\/[0-9a-f]{64}\.gguf$/);
+  assert.equal(pathsFor(modelsDir, a).projector, pathsFor(modelsDir, b).projector, "a file two models use is kept once");
+
+  const r = await removeModel("a", { modelsDir });
+  assert.deepEqual(r, { removed: true, bytes: body["w1.gguf"].length });
+  assert.ok(!existsSync(fileFor(modelsDir, a.weights)) && existsSync(fileFor(modelsDir, b.projector)), "the shared projector stays for b");
+  assert.deepEqual((await installedModels(modelsDir)).map((m) => m.id), ["b"]);
+  assert.deepEqual(await removeModel("a", { modelsDir }), { removed: false, bytes: 0 });
+  writeFileSync(fileFor(modelsDir, b.weights), "cut short");
+  assert.deepEqual(await installedModels(modelsDir), [], "one whose file is no longer whole is not listed as downloaded");
 });

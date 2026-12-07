@@ -38,20 +38,56 @@ function unpack(archive, into) {
   return new Promise((resolve, reject) => execFile("tar", ["-xf", archive, "-C", into], { windowsHide: true }, (e, _o, err) => (e ? reject(new RuntimeError(`Could not unpack ${archive}: ${String(err || e.message).trim()}`)) : resolve())));
 }
 
+const homeOf = (modelsDir, tag, compute) => join(modelsDir, "runtimes", "llama", tag, compute);
+
+/** @typedef {import("./catalogue.mjs").RuntimeFile} RuntimeFile */
+
+/**
+ * Whether a runtime build is downloaded and unpacked already.
+ * @param {RuntimeFile} file
+ * @param {{ modelsDir: string, tag: string }} o
+ */
+export function hasRuntime(file, { modelsDir, tag }) {
+  return stat(join(homeOf(modelsDir, tag, file.compute), ".ready")).then(() => true, () => false);
+}
+
+/**
+ * The newest runtime already here for a kind of compute, whatever its tag: for when the one the catalogue names can't be fetched.
+ * @param {{ modelsDir: string, compute: string, os?: string }} o
+ * @returns {Promise<{ tag: string, path: string } | null>}
+ */
+export async function anyRuntime({ modelsDir, compute, os = process.platform }) {
+  const tags = (await readdir(join(modelsDir, "runtimes", "llama")).catch(() => [])).filter((t) => /^b\d+$/.test(t)).sort((a, b) => Number(b.slice(1)) - Number(a.slice(1)));
+  for (const tag of tags) {
+    const home = homeOf(modelsDir, tag, compute);
+    if (!(await stat(join(home, ".ready")).then(() => true, () => false))) continue;
+    const p = await find(home, exe(os));
+    if (p) return { tag, path: p };
+  }
+  return null;
+}
+
 /**
  * The runtime build for this computer, downloaded and checked once, unpacked under
  * `modelsDir/runtimes/llama/<tag>/<compute>`. Gives the server program's path.
+ * @param {RuntimeFile} file
+ * @param {{ modelsDir: string, tag: string, os?: string, onProgress?: (done: number) => void, signal?: AbortSignal, fetchImpl?: typeof fetch }} o
+ * @returns {Promise<string>}
  */
-export async function ensureRuntime(file, { modelsDir, tag, os = process.platform, onProgress, signal, fetchImpl } = {}) {
-  const home = join(modelsDir, "runtimes", "llama", tag, file.compute);
+export async function ensureRuntime(file, { modelsDir, tag, os = process.platform, onProgress, signal, fetchImpl }) {
+  const home = homeOf(modelsDir, tag, file.compute);
   const ready = join(home, ".ready");
   if (await stat(ready).then(() => true, () => false)) { const p = await find(home, exe(os)); if (p) return p; }
   await mkdir(home, { recursive: true });
+  // Progress is one count across the build and what goes with it.
+  let before = 0;
   for (const f of [file, ...(file.with ?? [])]) {
     const archive = join(modelsDir, "runtimes", "llama", tag, f.file);
-    await downloadFrom(f, archive, { onProgress, signal, fetchImpl });
+    const base = before;
+    await downloadFrom(f, archive, { onProgress: (done) => onProgress?.(base + done), signal, fetchImpl });
     await unpack(archive, home);
     await rm(archive, { force: true });
+    before += f.bytes;
   }
   const p = await find(home, exe(os));
   if (!p) throw new RuntimeError(`The runtime ${file.file} has no ${exe(os)} in it.`);
@@ -72,6 +108,7 @@ export function serverArgs({ weights, projector, context, port, where }) {
 /**
  * One runtime for the whole studio. `command` is how a server is started, the program first
  * (a stand-in in tests). `record` is where its process id is written down.
+ * @param {{ logFile?: string, record?: string, idleMs?: number, readyMs?: number, fetchImpl?: typeof fetch, spawnImpl?: typeof spawn, alive?: (pid: number) => Promise<boolean>, kill?: (pid: number) => void }} [o]
  */
 export function createRuntime({ logFile, record, idleMs = 15 * 60_000, readyMs = 120_000, fetchImpl = fetch, spawnImpl = spawn, alive = isRunning, kill = (pid) => process.kill(pid) } = {}) {
   let cur = null; // { child, model, port, context, startedAt, lastUsed, ready: Promise }
@@ -109,6 +146,8 @@ export function createRuntime({ logFile, record, idleMs = 15 * 60_000, readyMs =
   /**
    * Start a model, stopping the one running, unless it is this one. Resolves when it answers
    * /health. `command` is [program, ...arguments before the server's own].
+   * @param {string} model
+   * @param {{ command: string[], weights: string, projector?: string, context: number, where: "gpu" | "cpu" }} o
    */
   async function start(model, { command, weights, projector, context, where }) {
     if (cur && cur.model === model && cur.context === context) { await cur.ready; cur.lastUsed = Date.now(); return status(); }
@@ -159,6 +198,7 @@ export function createRuntime({ logFile, record, idleMs = 15 * 60_000, readyMs =
     if (Date.now() - c.lastUsed >= idleMs && cur === c) await stop();
   }
 
+  /** @returns {{ state: "stopped" | "starting" | "running", model?: string, port?: number, context?: number, where?: string, startedAt?: string, pid?: number, baseUrl?: string }} */
   function status() {
     if (!cur) return { state: "stopped" };
     return { state: cur.readyAt ? "running" : "starting", model: cur.model, port: cur.port, context: cur.context, where: cur.where, startedAt: new Date(cur.startedAt).toISOString(), pid: cur.child.pid, baseUrl: `http://127.0.0.1:${cur.port}/v1` };
