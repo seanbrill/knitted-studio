@@ -33,13 +33,15 @@ export async function withPin(png, { x, y, n }) {
   const { width: W, height: H } = await sharp(png).metadata();
   if (x == null || y == null) return sharp(png).resize({ width: WHOLE, height: WHOLE, fit: "inside", withoutEnlargement: true }).png().toBuffer();
   const px = Math.round(x * W), py = Math.round(y * H);
-  const whole = await sharp(png).composite([{ input: pinSvg(W, H, px, py, n, Math.max(14, Math.round(Math.min(W, H) * 0.03))) }])
-    .resize({ width: WHOLE, height: WHOLE, fit: "inside", withoutEnlargement: true }).png().toBuffer();
+  // sharp composites after it resizes, whatever the order of the calls, so the pin goes on at
+  // full size first and the picture is made smaller after, in a second pass.
+  const pinned = await sharp(png).composite([{ input: pinSvg(W, H, px, py, n, Math.max(14, Math.round(Math.min(W, H) * 0.03))) }]).png().toBuffer();
+  const whole = await sharp(pinned).resize({ width: WHOLE, height: WHOLE, fit: "inside", withoutEnlargement: true }).png().toBuffer();
   // The close-up: a square round the pin, a third of the picture's short side, kept inside it.
   const side = Math.min(W, H, Math.max(160, Math.round(Math.min(W, H) / 3)));
   const left = Math.max(0, Math.min(W - side, px - Math.round(side / 2))), top = Math.max(0, Math.min(H - side, py - Math.round(side / 2)));
-  const close = await sharp(png).extract({ left, top, width: side, height: side })
-    .composite([{ input: pinSvg(side, side, px - left, py - top, n, Math.max(10, Math.round(side * 0.06))) }])
+  const spot = await sharp(png).extract({ left, top, width: side, height: side }).png().toBuffer();
+  const close = await sharp(await sharp(spot).composite([{ input: pinSvg(side, side, px - left, py - top, n, Math.max(10, Math.round(side * 0.06))) }]).png().toBuffer())
     .resize({ width: CLOSE, height: CLOSE }).png().toBuffer();
   const wm = await sharp(whole).metadata();
   const gap = 24;

@@ -106,3 +106,13 @@ test("a capture job reads the site for its pages, pictures them, says how it wen
   cancelJob(store, slow.id);
   assert.equal((await settled(slow.id)).status, "cancelled");
 });
+
+test("a comment's picture has its pin and a close-up, on a desktop frame and on a picture far bigger", async () => {
+  const sharp = (await import("sharp")).default;
+  const { withPin } = await import("../packages/engine/src/comments.mjs");
+  for (const [w, h] of [[1440, 900], [1080, 1350], [4000, 3000], [300, 200]]) {
+    const png = await sharp({ create: { width: w, height: h, channels: 3, background: "#f6f3ef" } }).png().toBuffer();
+    const out = await sharp(await withPin(png, { x: 0.9, y: 0.21, n: 3 })).metadata();
+    assert.ok(out.width > 560 && out.height >= 560, `${w}x${h}: ${out.width}x${out.height}`);
+  }
+});
