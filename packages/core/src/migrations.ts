@@ -482,4 +482,27 @@ export const MIGRATIONS: Migration[] = [
     // so the person's pin picks it and their model reads its path.
     sql: `alter table comments add column layer_id text;`,
   },
+  {
+    version: 23,
+    name: "a Trash and Review for knits",
+    // Deleting a knit moves it to the Trash: the row and the file stay until the Trash is emptied.
+    // A knit made for review waits in Review until the person approves or trashes it; approved,
+    // it is kept, or posted at the next free time of its project's post plan.
+    sql: `
+      alter table knits add column trashed_at text;
+      alter table knits add column trashed_as text;
+      alter table knits add column review text;
+      alter table knits add column reviewed_at text;
+      alter table knits add column approved_to text;
+      alter table knits add column automation_id text;
+      alter table knits add column run_id text;
+      create index knits_trash on knits (project_id, trashed_at);
+      create index knits_review on knits (project_id, review, head);
+      create table post_plans (
+        project_id text primary key references projects(id) on delete cascade,
+        plan text not null,
+        updated_at text not null
+      );
+    `,
+  },
 ];

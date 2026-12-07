@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { api, knitFileUrl, knitPosterUrl, type KnitRecord } from "@knitted/core/client";
 import { KNIT_SIZES, foldersIn, isInside, nameOf, sizeNamed } from "@knitted/core";
 import { Button, ConfirmDialog, ContextMenu, EmptyState, IconButton, Input, Menu, Select, SkeletonSection, icons, useToast, type MenuItems } from "@knitted/ui";
@@ -85,8 +85,11 @@ export function KnitsView({ projectId }: { projectId: string }) {
   const [onlyNew, setOnlyNew] = useState(false);
   const favorites = (knits ?? []).filter((k) => k.favorite).length;
   const [onlyFavorites, setOnlyFavorites] = useState(false);
-  const favorite = async (k: KnitRecord, on = !k.favorite) => {
-    try { await api.knit.favorite(k.id, on); await refresh(); } catch (e) { toast.problem((e as Error).message); }
+  // A star pressed again before the list has caught up goes by the last press, not the list.
+  const starring = useRef(new Map<string, boolean>());
+  const favorite = async (k: KnitRecord, on = !(starring.current.get(k.id) ?? k.favorite)) => {
+    starring.current.set(k.id, on);
+    try { await api.knit.favorite(k.id, on); await refresh(); } catch (e) { toast.problem((e as Error).message); } finally { if (starring.current.get(k.id) === on) starring.current.delete(k.id); }
   };
   // Anything knitted after this page opened is new, and gets the signature "stitching in" reveal.
   const [openedAt] = useState(() => Date.now());

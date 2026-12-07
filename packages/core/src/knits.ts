@@ -46,6 +46,17 @@ export interface KnitRecord {
   chosenAt: string | null;
   /** The file Knits shows for its knit. */
   head: boolean;
+  /** When it was moved to the Trash. Null: it is not in the Trash. Only the Trash lists it. */
+  trashedAt: string | null;
+  /** What the move that trashed it took: the whole knit, versions of it, or formats of a version. */
+  trashedAs: "knit" | "version" | "format" | null;
+  /** Review: "waiting" until the person approves or trashes it, then "approved". Null: it was never sent to Review. */
+  review: "waiting" | "approved" | null;
+  reviewedAt: string | null;
+  /** Approved to keep where it is, or to post at the next free time. */
+  approvedTo: "keep" | "post" | null;
+  /** The automation, and its run, that made it (phase 8). */
+  automationId: string | null; runId: string | null;
   /** Set by a listing: its pattern was saved after it was made, so it may be out of date. */
   patternChangedSince?: boolean;
   /** Set by a listing of knits: how many versions it has, which one this is, and this version's files, this one first. */
@@ -59,6 +70,8 @@ const toKnit = (r: Row): KnitRecord => ({
   kind: r.kind as "image" | "video", format: r.format as string, width: Number(r.width), height: Number(r.height), bytes: Number(r.bytes),
   durationMs: r.duration_ms == null ? null : Number(r.duration_ms), hash: r.hash as string, report: JSON.parse(r.report as string), folder: (r.folder as string) ?? "", tags: JSON.parse((r.tags as string) ?? "[]"), post: JSON.parse((r.post as string) ?? "{}"), seenAt: (r.seen_at as string) ?? null, favorite: r.favorite_at != null, createdAt: r.created_at as string,
   unit: (r.unit as string) ?? null, look: (r.look as string) ?? null, scale: Number(r.scale ?? 1) || 1, chosenAt: (r.chosen_at as string) ?? null, head: r.head == null ? true : Number(r.head) === 1,
+  trashedAt: (r.trashed_at as string) ?? null, trashedAs: (r.trashed_as as KnitRecord["trashedAs"]) ?? null, review: (r.review as KnitRecord["review"]) ?? null, reviewedAt: (r.reviewed_at as string) ?? null,
+  approvedTo: (r.approved_to as KnitRecord["approvedTo"]) ?? null, automationId: (r.automation_id as string) ?? null, runId: (r.run_id as string) ?? null,
 });
 /** A video's frame rate is part of which file it is: 60 fps is another format of the same version. */
 const formatOf = (k: KnitRecord): KnitFormat => ({ id: k.id, kind: k.kind, format: k.format, scale: k.scale, width: k.width, height: k.height, bytes: k.bytes, ...(k.kind === "video" && k.report?.fps && k.report.fps !== 30 ? { fps: k.report.fps } : {}) });
@@ -112,7 +125,7 @@ export async function ensureKnitPoster(store: Store, k: KnitRecord): Promise<str
 let lastAt = 0;
 const madeAt = () => { lastAt = Math.max(Date.now(), lastAt + 1); return new Date(lastAt).toISOString(); };
 
-type NewKnit = Omit<KnitRecord, "id" | "createdAt" | "folder" | "tags" | "post" | "seenAt" | "favorite" | "unit" | "look" | "scale" | "chosenAt" | "head"> & { unit?: string | null; look?: string | null; scale?: number };
+type NewKnit = Omit<KnitRecord, "id" | "createdAt" | "folder" | "tags" | "post" | "seenAt" | "favorite" | "unit" | "look" | "scale" | "chosenAt" | "head" | "trashedAt" | "trashedAs" | "review" | "reviewedAt" | "approvedTo" | "automationId" | "runId"> & { unit?: string | null; look?: string | null; scale?: number };
 /**
  * A file a knit made. A new version, or a new format, of a knit there is already is filed with
  * it: in its folder, with its tags, its caption and its star, and shown in its place when it is
@@ -151,13 +164,20 @@ type KnitFilter = {
   size?: string;
   /** Every file, each version and format of each knit; not only the one shown for each. */
   every?: boolean;
+  /** The files in the Trash, instead of the knits that are not. */
+  trash?: boolean;
+  /** Only knits waiting in Review, or approved there. */
+  review?: "waiting" | "approved";
 };
 // The same test as sizeNamed: within a hundredth of the shape.
 const shapeSql = "abs(width * ? - height * ?) <= 0.01 * height * ?";
 function knitWhere(store: Store, projectId: string, f: KnitFilter) {
   const where = ["project_id = ?"]; const args: (string | number)[] = [projectId];
+  // What is in the Trash is listed only as the Trash.
+  where.push(f.trash ? "trashed_at is not null" : "trashed_at is null");
   // A batch's own files are what it made, whichever versions they are now.
-  if (!f.every && !f.batchId) where.push("head = 1");
+  if (!f.every && !f.batchId && !f.trash) where.push("head = 1");
+  if (f.review) { where.push("review = ?"); args.push(f.review); }
   if (f.patternId) { where.push("pattern_id = ?"); args.push(f.patternId); }
   if (f.batchId) { where.push("batch_id = ?"); args.push(f.batchId); }
   if (f.favorite) where.push("favorite_at is not null");
@@ -202,7 +222,7 @@ export function findKnitByHash(store: Store, projectId: string, hash: string, un
 export function withVersions(store: Store, knits: KnitRecord[]): KnitRecord[] {
   const units = [...new Set(knits.map((k) => k.unit).filter(Boolean))] as string[];
   if (!units.length) return knits.map((k) => ({ ...k, versions: 1, versionNo: 1, formats: [formatOf(k)] }));
-  const rows = (store.db.prepare(`select * from knits where project_id = ? and unit in (${units.map(() => "?").join(",")})`).all(knits[0]!.projectId, ...units) as Row[]).map(toKnit);
+  const rows = (store.db.prepare(`select * from knits where project_id = ? and unit in (${units.map(() => "?").join(",")}) and trashed_at is null`).all(knits[0]!.projectId, ...units) as Row[]).map(toKnit);
   const byUnit = new Map<string, KnitRecord[]>();
   for (const r of rows) { const l = byUnit.get(r.unit!); if (l) l.push(r); else byUnit.set(r.unit!, [r]); }
   return knits.map((k) => {
@@ -216,8 +236,8 @@ export function withVersions(store: Store, knits: KnitRecord[]): KnitRecord[] {
 /** A knit's versions, oldest first, which one is current, and what size and row it is. */
 export function knitVersions(store: Store, id: string): { size: { name: string; w: number; h: number }; row: number | null; current: number; versions: (Omit<KnitVersion<KnitRecord>, "rank">)[] } {
   const k = getKnit(store, id);
-  const rows = k.unit ? (store.db.prepare("select * from knits where project_id = ? and unit = ?").all(k.projectId, k.unit) as Row[]).map(toKnit) : [k];
-  const { versions, current } = versionsOf(rows);
+  const live = k.unit ? (store.db.prepare("select * from knits where project_id = ? and unit = ? and trashed_at is null").all(k.projectId, k.unit) as Row[]).map(toKnit) : [k];
+  const { versions, current } = versionsOf(live.length ? live : [k]);
   const u = readUnit(k.unit);
   return {
     size: { name: u?.sizeName && !u.sizeName.startsWith("?") ? u.sizeName : (sizeNamed(k.width, k.height) ?? "Custom"), w: Math.round(k.width / k.scale), h: Math.round(k.height / k.scale) },
@@ -232,7 +252,8 @@ export function knitVersions(store: Store, id: string): { size: { name: string; 
 export function chooseKnit(store: Store, id: string): KnitRecord {
   const k = getKnit(store, id);
   store.write(() => {
-    store.db.prepare("update knits set chosen_at = ? where id = ?").run(madeAt(), id);
+    // Knitted again, a file in the Trash comes back out of it.
+    store.db.prepare("update knits set chosen_at = ?, trashed_at = null, trashed_as = null, head = case when unit is null then 1 else head end where id = ?").run(madeAt(), id);
     settleHead(store, k.projectId, k.unit);
   });
   return getKnit(store, id);
@@ -297,27 +318,162 @@ export function markAllKnitsSeen(store: Store, projectId: string): number {
 /** How many knits in a project nobody has opened yet: a knit with a new version is one of them. */
 export const unseenKnits = (store: Store, projectId: string): number =>
   Number((store.db.prepare("select count(*) as n from knits where project_id = ? and head = 1 and seen_at is null").get(projectId) as { n: number }).n);
-/** Delete one file. When it was the one shown for its knit, the next one along is. */
+/** Delete one file for good. When it was the one shown for its knit, the next one along is. */
 export async function deleteKnit(store: Store, id: string): Promise<void> {
   await deleteKnitFiles(store, id, "file");
 }
+
+/** Which files of a knit a delete or a move to the Trash takes. `live`: only those not in the Trash already. */
+function filesOf(store: Store, k: KnitRecord, what: "file" | "version" | "earlier" | "all", live: boolean): KnitRecord[] {
+  if (what === "file" || !k.unit) return [k];
+  const rows = (store.db.prepare(`select * from knits where project_id = ? and unit = ?${live ? " and trashed_at is null" : ""}`).all(k.projectId, k.unit) as Row[]).map(toKnit);
+  if (what === "all") return rows;
+  if (what === "version") return rows.filter((r) => (r.look ?? r.id) === (k.look ?? k.id));
+  const shown = rows.filter((r) => !r.trashedAt);
+  if (!shown.length) return [];
+  const { versions, current } = versionsOf(shown);
+  return versions.filter((v) => v !== current).flatMap((v) => v.files);
+}
+/** Take files off the disk, and their posters. A file another row still names stays: knitted again the same day, two rows can share one. */
+async function removeFiles(store: Store, gone: KnitRecord[]) {
+  const going = new Set(gone.map((g) => g.id));
+  const named = store.db.prepare("select id from knits where project_id = ? and file = ?");
+  for (const g of gone) {
+    if (!(named.all(g.projectId, g.file) as Row[]).some((r) => !going.has(r.id as string))) await rm(knitPath(store, g), { force: true });
+    await rm(knitPosterPath(store, g), { force: true });
+  }
+}
+/** Units touched, each once, to settle their heads. */
+const unitsOf = (rows: KnitRecord[]) => [...new Map(rows.map((r) => [`${r.projectId}\u0000${r.unit}`, [r.projectId, r.unit] as const])).values()];
+
 /**
- * Delete files of a knit: `file`, this one; `version`, every format of its version; `earlier`,
- * every version but the current one; `all`, the whole knit. Says how many went and how much room that made.
+ * Delete files of a knit for good: `file`, this one; `version`, every format of its version;
+ * `earlier`, every version but the current one; `all`, the whole knit. Says how many went and how
+ * much room that made. Only the person does this: from the Trash, or Delete forever.
  */
 export async function deleteKnitFiles(store: Store, id: string, what: "file" | "version" | "earlier" | "all"): Promise<{ deleted: number; bytes: number }> {
   const k = getKnit(store, id);
-  let gone: KnitRecord[] = [k];
-  if (what !== "file" && k.unit) {
-    const rows = (store.db.prepare("select * from knits where project_id = ? and unit = ?").all(k.projectId, k.unit) as Row[]).map(toKnit);
-    const { versions, current } = versionsOf(rows);
-    gone = what === "all" ? rows : what === "version" ? rows.filter((r) => (r.look ?? r.id) === (k.look ?? k.id)) : versions.filter((v) => v !== current).flatMap((v) => v.files);
-  }
-  for (const g of gone) { await rm(knitPath(store, g), { force: true }); await rm(knitPosterPath(store, g), { force: true }); }
+  const gone = filesOf(store, k, what, false);
+  await removeFiles(store, gone);
   store.write(() => {
     const del = store.db.prepare("delete from knits where id = ?");
     for (const g of gone) del.run(g.id);
     settleHead(store, k.projectId, k.unit);
   });
   return { deleted: gone.length, bytes: gone.reduce((n, g) => n + g.bytes, 0) };
+}
+
+// ── the Trash ───────────────────────────────────────────────────────────────────────────
+// Deleting a knit, a version or a format moves it to the Trash. Its row and its file stay
+// until the Trash is emptied, by the person or after the days set in Settings, Storage. What
+// one move put there is one thing in the Trash: its files share the time they were trashed.
+
+/** Move files of a knit to the Trash, as deleteKnitFiles chooses them. The knit shows its next version, or goes from Knits when none is left. */
+export function trashKnitFiles(store: Store, id: string, what: "file" | "version" | "earlier" | "all"): { trashed: number; bytes: number; ids: string[] } {
+  const k = getKnit(store, id);
+  const going = filesOf(store, k, what, true).filter((r) => !r.trashedAt);
+  const t = madeAt();
+  // What it was, as the Trash names it: the whole knit, versions of it, or formats of a version still there.
+  const ids = new Set(going.map((g) => g.id));
+  const left = k.unit ? (store.db.prepare("select id, look from knits where project_id = ? and unit = ? and trashed_at is null").all(k.projectId, k.unit) as Row[]).filter((r) => !ids.has(r.id as string)) : [];
+  const looks = new Set(going.map((g) => g.look ?? g.id));
+  const as = !left.length ? "knit" : left.some((r) => looks.has((r.look as string) ?? (r.id as string))) ? "format" : "version";
+  store.write(() => {
+    const set = store.db.prepare("update knits set trashed_at = ?, trashed_as = ?, head = 0 where id = ?");
+    for (const g of going) set.run(t, as, g.id);
+    settleHead(store, k.projectId, k.unit);
+  });
+  return { trashed: going.length, bytes: going.reduce((n, g) => n + g.bytes, 0), ids: going.map((g) => g.id) };
+}
+/** Put files back from the Trash, where they were. A version that was the current one is again, unless another was made or picked since. */
+export function restoreKnits(store: Store, ids: string[]): number {
+  const back = ids.map((id) => getKnit(store, id)).filter((k) => k.trashedAt);
+  store.write(() => {
+    const set = store.db.prepare("update knits set trashed_at = null, trashed_as = null, head = case when unit is null then 1 else head end where id = ?");
+    for (const k of back) set.run(k.id);
+    for (const [p, u] of unitsOf(back)) settleHead(store, p, u);
+  });
+  return back.length;
+}
+
+/** One thing in the Trash: what one move put there. */
+export interface TrashItem {
+  /** Its files, the one to show first. */
+  ids: string[];
+  /** The whole knit, one version of it, or one or more of a version's formats. */
+  what: "knit" | "version" | "format";
+  label: string; patternName: string; kind: "image" | "video";
+  /** Its formats, as "PNG" or "PNG 2x". */
+  formats: string[];
+  /** Which version it was, when the knit has more than one. */
+  versionNo: number | null;
+  trashedAt: string; bytes: number;
+  /** The file shown for it. */
+  knit: KnitRecord;
+}
+const formatName = (k: KnitRecord) => `${k.format.toUpperCase()}${k.scale > 1 ? ` ${k.scale}x` : ""}`;
+/** What is in a project's Trash, the last trashed first, and how much room it takes. */
+export function listTrash(store: Store, projectId: string): { items: TrashItem[]; bytes: number } {
+  const rows = (store.db.prepare("select * from knits where project_id = ? and trashed_at is not null order by trashed_at desc, created_at desc").all(projectId) as Row[]).map(toKnit);
+  const groups = new Map<string, KnitRecord[]>();
+  for (const r of rows) { const key = `${r.unit ?? r.id}\u0000${r.trashedAt}`; const g = groups.get(key); if (g) g.push(r); else groups.set(key, [r]); }
+  const allOf = store.db.prepare("select * from knits where project_id = ? and unit = ?");
+  const items = [...groups.values()].map((files): TrashItem => {
+    const first = files[0]!;
+    const unit = first.unit ? (allOf.all(projectId, first.unit) as Row[]).map(toKnit) : files;
+    const what = first.trashedAs ?? "knit";
+    const { versions } = versionsOf(unit);
+    const v = versions.length > 1 ? versions.find((x) => x.files.some((f) => f.id === first.id)) : undefined;
+    // The file to show: the one the knit showed, or else the first made.
+    const shown = files.find((f) => f.chosenAt) ?? [...files].sort((a, b) => a.createdAt.localeCompare(b.createdAt))[0]!;
+    return {
+      ids: [shown.id, ...files.filter((f) => f !== shown).map((f) => f.id)], what, label: first.label, patternName: first.patternName, kind: first.kind,
+      formats: [...new Set(files.map(formatName))], versionNo: v?.no ?? null, trashedAt: first.trashedAt!, bytes: files.reduce((n, f) => n + f.bytes, 0), knit: shown,
+    };
+  });
+  return { items, bytes: items.reduce((n, i) => n + i.bytes, 0) };
+}
+
+/** Knits a post that has not gone out yet is of: kept when the Trash is emptied, so the post still has its file. */
+function heldByPosts(store: Store): Set<string> {
+  const rows = store.db.prepare("select knit_ids from social_posts where status in ('scheduled', 'posting')").all() as Row[];
+  return new Set(rows.flatMap((r) => JSON.parse((r.knit_ids as string) ?? "[]") as string[]));
+}
+/**
+ * Delete what is in the Trash for good: a project's, or every project's; only `ids`; or only
+ * what was trashed `before` a time. A knit a scheduled post is of stays until the post has gone.
+ */
+export async function emptyTrash(store: Store, o: { projectId?: string; ids?: string[]; before?: string } = {}): Promise<{ deleted: number; bytes: number; kept: number }> {
+  const where = ["trashed_at is not null"]; const args: string[] = [];
+  if (o.projectId) { where.push("project_id = ?"); args.push(o.projectId); }
+  if (o.before) { where.push("trashed_at < ?"); args.push(o.before); }
+  if (o.ids) { if (!o.ids.length) return { deleted: 0, bytes: 0, kept: 0 }; where.push(`id in (${o.ids.map(() => "?").join(",")})`); args.push(...o.ids); }
+  const rows = (store.db.prepare(`select * from knits where ${where.join(" and ")}`).all(...args) as Row[]).map(toKnit);
+  const held = heldByPosts(store);
+  const gone = rows.filter((r) => !held.has(r.id));
+  await removeFiles(store, gone);
+  store.write(() => {
+    const del = store.db.prepare("delete from knits where id = ?");
+    for (const g of gone) del.run(g.id);
+    for (const [p, u] of unitsOf(gone)) settleHead(store, p, u);
+  });
+  return { deleted: gone.length, bytes: gone.reduce((n, g) => n + g.bytes, 0), kept: rows.length - gone.length };
+}
+
+/** How many days a knit stays in the Trash: 7, 30 or 90, or 0 for until the person empties it. */
+export const TRASH_DAYS = [7, 30, 90, 0] as const;
+export function trashDays(store: Store): number {
+  const d = Number(store.getSetting("trash.days", 30));
+  return (TRASH_DAYS as readonly number[]).includes(d) ? d : 30;
+}
+export function setTrashDays(store: Store, days: number): number {
+  if (!(TRASH_DAYS as readonly number[]).includes(days)) throw new Error("Keep things in the Trash for 7, 30 or 90 days, or 0 for until you empty it.");
+  store.setSetting("trash.days", days);
+  return days;
+}
+/** Empty what has been in the Trash longer than Settings says. Run when the studio starts. */
+export function emptyOldTrash(store: Store, now = Date.now()): Promise<{ deleted: number; bytes: number; kept: number }> {
+  const days = trashDays(store);
+  if (!days) return Promise.resolve({ deleted: 0, bytes: 0, kept: 0 });
+  return emptyTrash(store, { before: new Date(now - days * 86_400_000).toISOString() });
 }

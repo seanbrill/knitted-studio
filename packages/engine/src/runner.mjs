@@ -201,7 +201,7 @@ export function previewKnit(store, { projectId, patternId, params = {} }) {
  * already; and `kept`, when it is used again rather than drawn, as it is unless reuse is off.
  */
 function comesAs(store, projectId, unit, look, hash, reuse) {
-  const rows = store.db.prepare("select id, look, created_at, chosen_at from knits where project_id = ? and unit = ?").all(projectId, unit)
+  const rows = store.db.prepare("select id, look, created_at, chosen_at from knits where project_id = ? and unit = ? and trashed_at is null").all(projectId, unit)
     .map((r) => ({ id: r.id, look: r.look ?? null, createdAt: r.created_at, chosenAt: r.chosen_at ?? null }));
   if (!rows.length) return { versions: 0, look: null, current: null, same: false, kept: false };
   const { versions, current } = versionsOf(rows);

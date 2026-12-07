@@ -285,6 +285,7 @@ A knit is posted with a caption, hashtags and maybe a track. Write them in the b
 - Audio: a track from the project's Yarn (kind audio) that suits the knit's pace, and a sentence on why.
 - set_knit_post saves them on the knit; tag_knit gives it words to find it by.
 - The person stars the knits they like best: list_knits with favorite true lists them. Start from those when asked for more like what they liked.
+- Knits made for the person to look at first wait in Review (list_knits with review "waiting"). The person approves or trashes each one there: never you. Write their post text with set_knit_post, since a knit with no words is never posted from Review.
 
 Each platform reads differently:
 - Instagram: hook under 125 characters; up to 2,200; 3 to 8 hashtags at the end.

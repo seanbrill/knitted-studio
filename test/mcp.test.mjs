@@ -766,6 +766,22 @@ test("a model tags a knit and writes what goes with it, with a track from the pr
   assert.equal((await tools.set_knit_post({ knitId: k.id, audioId: "" })).post.audioId, null);
 });
 
+test("list_knits says which knits wait in Review for the person, and never lists the Trash", async () => {
+  const { insertKnit, markForReview, reviewKnits, trashKnitFiles } = await import("@knitted/core/node");
+  const make = (name) => insertKnit(store, { projectId: project.id, patternId: null, patternName: name, jobId: null, batchId: null, label: name, file: `x/${name}.png`, kind: "image", format: "png", width: 10, height: 10, bytes: 1, durationMs: null, hash: `review-${name}`, report: {} });
+  const [wait, kept, gone] = [make("Waits"), make("Kept"), make("Gone")];
+  markForReview(store, [wait.id, kept.id]);
+  reviewKnits(store, [kept.id], "keep");
+  trashKnitFiles(store, gone.id, "all");
+  const waiting = await tools.list_knits({ projectId: project.id, review: "waiting" });
+  assert.deepEqual(waiting.knits.map((k) => [k.label, k.review]), [["Waits", "waiting for the person"]]);
+  assert.equal(waiting.total, 1);
+  const all = (await tools.list_knits({ projectId: project.id, limit: 200 })).knits;
+  assert.equal(all.find((k) => k.id === kept.id).review, "approved, to keep");
+  assert.ok(!all.some((k) => k.id === gone.id), "what is in the Trash is not listed");
+  assert.ok(!("approve" in tools) && !("trash_knit" in tools), "a model has no tool to approve or trash");
+});
+
 test("synthesize_voiceover waits for its job and get_job can wait, so a model never polls on the person's key", async () => {
   // Real asks spent 41 of 59 calls on get_job, each re-reading the whole conversation.
   const job = store.createJob("tts", project.id, { patternId: pattern.id, lines: 2 });

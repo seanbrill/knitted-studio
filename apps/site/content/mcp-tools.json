@@ -1533,7 +1533,7 @@
   },
   {
     "name": "list_knits",
-    "summary": "What has been knitted in a project, newest first, a page at a time: total says how many there are, so page on with offset. Each knit (a pattern at one size) is listed once, as the file the person sees for it in Knits: knitting it again after a change makes a new version of it, not another knit, and versions says how many it has; otherFormats are the same picture as another file type or scale. everyVersion lists every file instead. A knit with patternChangedSince was made before its pattern was last saved, so it may not show the pattern as it is now: knit it again before it is posted.",
+    "summary": "What has been knitted in a project, newest first, a page at a time: total says how many there are, so page on with offset. Each knit (a pattern at one size) is listed once, as the file the person sees for it in Knits: knitting it again after a change makes a new version of it, not another knit, and versions says how many it has; otherFormats are the same picture as another file type or scale. everyVersion lists every file instead. A knit with patternChangedSince was made before its pattern was last saved, so it may not show the pattern as it is now: knit it again before it is posted. A knit waiting in Review is the person's to approve or trash, never yours; what they put in the Trash is not listed.",
     "params": [
       {
         "name": "projectId",
@@ -1588,6 +1588,12 @@
         "type": "boolean",
         "required": false,
         "description": "Every file: each version and format of each knit, not only the one shown for it"
+      },
+      {
+        "name": "review",
+        "type": "string",
+        "required": false,
+        "description": "Only knits waiting in Review for the person, or approved there. One of waiting, approved."
       }
     ]
   },

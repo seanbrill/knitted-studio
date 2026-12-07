@@ -72,11 +72,11 @@ export function versionsOf<T extends VersionRow>(rows: T[]): { versions: KnitVer
 type Row = Record<string, unknown>;
 const versionRow = (r: Row): VersionRow => ({ id: r.id as string, look: (r.look as string) ?? null, createdAt: r.created_at as string, chosenAt: (r.chosen_at as string) ?? null });
 
-/** Mark the file shown for one knit. Inside the caller's write. */
+/** Mark the file shown for one knit, of its files not in the Trash: none, when all of it is. Inside the caller's write. */
 export function settleHead(store: Store, projectId: string, unit: string | null): void {
   if (!unit) return;
-  const rows = (store.db.prepare("select id, look, created_at, chosen_at from knits where project_id = ? and unit = ?").all(projectId, unit) as Row[]).map(versionRow);
-  if (!rows.length) return;
+  const rows = (store.db.prepare("select id, look, created_at, chosen_at from knits where project_id = ? and unit = ? and trashed_at is null").all(projectId, unit) as Row[]).map(versionRow);
+  if (!rows.length) { store.db.prepare("update knits set head = 0 where project_id = ? and unit = ?").run(projectId, unit); return; }
   const { head } = versionsOf(rows);
   store.db.prepare("update knits set head = case when id = ? then 1 else 0 end where project_id = ? and unit = ?").run(head.id, projectId, unit);
 }
