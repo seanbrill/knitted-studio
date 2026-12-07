@@ -1,14 +1,16 @@
 {
   "note": "Newest first. Each version's entry is added when main gives the app that version: what is under next, or else the commits that changed the app (docs/RELEASING.md).",
-  "next": {
-    "title": "Models name themselves for their work",
-    "items": [
-      "A model connected to knitted names itself for the work it is doing before it starts, like \"Mothership app redesign\". The studio shows that name on what it does and in Follow, with its app beside it, so you can tell models apart and follow the one you want. Two that choose the same name are numbered.",
-      "What a model is doing names the pages and frames as you see them on the sheet, never by an id: Looking at \"Home\" on \"Mothership app\", or Changing Headline on \"Home\".",
-      "Follow, what a model is doing, uploads and messages stand above a design sheet's tabs instead of covering them."
-    ]
-  },
   "entries": [
+    {
+      "version": "0.1.66",
+      "date": "2026-12-06",
+      "title": "Models name themselves for their work",
+      "items": [
+        "A model connected to knitted names itself for the work it is doing before it starts, like \"Mothership app redesign\". The studio shows that name on what it does and in Follow, with its app beside it, so you can tell models apart and follow the one you want. Two that choose the same name are numbered.",
+        "What a model is doing names the pages and frames as you see them on the sheet, never by an id: Looking at \"Home\" on \"Mothership app\", or Changing Headline on \"Home\".",
+        "Follow, what a model is doing, uploads and messages stand above a design sheet's tabs instead of covering them."
+      ]
+    },
     {
       "version": "0.1.65",
       "date": "2026-12-06",
