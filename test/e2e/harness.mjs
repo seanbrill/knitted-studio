@@ -87,8 +87,16 @@ export async function launchBrowser() {
 /** Serious and critical axe violations on the current page, as readable strings. */
 export async function axeProblems(page) {
   const { default: AxeBuilder } = await import("@axe-core/playwright");
-  // Things arrive with a short fade: mid-fade, text is not its colour yet. Wait for the ones that end.
-  await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().endTime !== Infinity).map((a) => a.finished.catch(() => {}))));
+  // Things arrive with a short fade: mid-fade, text is not its colour yet. Wait for the ones that end,
+  // then for a quarter of a second with none starting: what loads late fades in after the first wait
+  // (Ask's welcome waits for the settings), and axe read it mid-fade, as too faint to read.
+  // Only those still going: one that keeps its end (fill: both) stays listed once it has finished.
+  const fading = () => page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.playState !== "finished" && a.effect?.getComputedTiming().endTime !== Infinity).map((a) => a.finished.catch(() => {}))).then((a) => a.length));
+  for (let i = 0; i < 12; i++) {
+    if (await fading()) continue;
+    await page.waitForTimeout(250);
+    if (!(await fading())) break;
+  }
   // A page changed in place gets its <title> a moment after the rest: Next puts the new one in.
   await page.waitForFunction(() => document.title.length > 0, null, { timeout: 5000 }).catch(() => {});
   const r = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
