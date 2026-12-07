@@ -7,7 +7,7 @@ import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { extname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import sharp from "sharp";
-import { BOARD, findSection, findTab, fontFor, framePage, frameRev, frameSize, guessHeight, labelLook, labelText, layoutDesign, layoutLabels, sectionsOn, stillMs, styleOf, tokensCss, withLabels, yarnIn } from "@knitted/core";
+import { BOARD, EMPTY_HIDE, findSection, findTab, fontFor, framePage, frameRev, frameSize, guessHeight, labelLook, labelText, layoutDesign, layoutLabels, sectionsOn, stillMs, styleOf, tokensCss, withLabels, yarnIn } from "@knitted/core";
 import { activeSwatch, codeHash, getDesign as getDesignRaw, getDesignMeta, getPart, listYarn, setFrameHeights, withPieces } from "@knitted/core/node";
 import { bundledFont, fontFaceCss, fontPath } from "@knitted/fonts";
 import { pageFor } from "@knitted/render";
@@ -739,8 +739,10 @@ export async function designCode(store, designId, { sectionId } = {}) {
         const page = f.of && byId.get(f.of);
         if (page) { links.push(`<li>${esc(f.name)} <small>${esc(frameSize(f))}: ${pageFile.has(page.id) ? `<a href="${pageFile.get(page.id)}">${esc(page.name)}</a>` : esc(page.name)}, which fits a ${f.width <= 600 ? "phone" : "screen this wide"} by itself</small></li>`); continue; }
         const name = `${folder}/${String(j + 1).padStart(2, "0")}-${slug(f.name)}.html`;
-        // A page made of layers fits any width: it is shown as a page, not at one width.
-        await put(name, framePage(f, f.layers ? { ...ctx, fluid: true } : ctx).replace("overflow:hidden}", "}"));
+        // A page made of layers fits any width: it is shown as a page, not at one width. What it
+        // left empty is drawn on the sheet as a dashed box with its name, and left out of the page here.
+        const put2 = f.layers && f.css.includes("[data-empty]") ? { ...f, css: `${f.css}\n${EMPTY_HIDE}` } : f;
+        await put(name, framePage(put2, f.layers ? { ...ctx, fluid: true } : ctx).replace("overflow:hidden}", "}"));
         pageFile.set(f.id, name);
         links.push(`<li><a href="${name}">${esc(f.name)}</a> <small>${esc(frameSize(f))}</small>${f.note ? `<br><span>${esc(f.note)}</span>` : ""}</li>`);
       }

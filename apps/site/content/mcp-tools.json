@@ -1934,7 +1934,7 @@
   },
   {
     "name": "add_page",
-    "summary": "BUILD a page of a design sheet from layers, and SEE it. Layers are stacks and grids with auto layout holding text, pictures, buttons, fields and icons, in the brand's type styles, colours and spacing: knitted writes the HTML and CSS, and a phone version beside it (390 wide, kept in step), so you never write code. Short forms: {\"text\": \"...\", \"style\": \"h1\"}, {\"image\": \"yarn:<id>\", \"alt\": \"...\"}, {\"button\": \"Shop now\", \"href\": \"/shop\"}, {\"stack\": \"row\", \"gap\": 4, \"children\": [...]}, {\"grid\": 3, \"children\": [...]}, {\"field\": \"email\", \"label\": \"Email\"}, {\"icon\": \"arrow-right\"}, {\"divider\": true}, {\"spacer\": 6}. Name the big parts (\"name\": \"Hero\"): a path is names joined by /, like Hero/Headline. Build it in a few small calls: its top parts here, then fill them with edit_frame. Answers with the outline, the checks by path, and a picture. get_guide layers has every property.",
+    "summary": "BUILD a page of a design sheet, and SEE it: from blocks, or from layers. blocks: [{\"block\": \"hero\", \"way\": \"Split\", \"slots\": {\"headline\": \"...\", \"body\": \"...\", \"picture\": \"yarn:...\"}}, ...] makes a whole page in one call (list_blocks names the blocks, their ways and slots); the sheet's Header and Footer components go at its top and bottom unless header is false. A slot left empty is a dashed box on the sheet and left out of the page: fill it from the brief, never with made-up words. Or layers: stacks and grids with auto layout holding text, pictures, buttons, fields and icons, in the brand's styles. Short forms: {\"text\": \"...\", \"style\": \"h1\"}, {\"image\": \"yarn:<id>\", \"alt\": \"...\"}, {\"button\": \"Shop now\", \"href\": \"/shop\"}, {\"stack\": \"row\", \"gap\": 4, \"children\": [...]}, {\"grid\": 3, \"children\": [...]}. Name the big parts: a path is names joined by /, like Hero/Headline. knitted writes the HTML and CSS, and a phone version beside it (390 wide, kept in step). Answers with the outline, the checks by path, and a picture. get_guide layers has every property.",
     "params": [
       {
         "name": "designId",
@@ -1961,10 +1961,22 @@
         "description": "A tab's id or name, for where it goes when section is left out"
       },
       {
+        "name": "blocks",
+        "type": "object[]",
+        "required": false,
+        "description": "The page's blocks, top to bottom"
+      },
+      {
+        "name": "header",
+        "type": "boolean",
+        "required": false,
+        "description": "false: no Header and Footer from the sheet's components. True unless said"
+      },
+      {
         "name": "layers",
         "type": "object[]",
         "required": false,
-        "description": "Its top layers, in order, short or whole. Can be left out, and added with edit_frame"
+        "description": "Its top layers, in order, short or whole, before its blocks. Can be left out, and added with edit_frame"
       },
       {
         "name": "phone",
@@ -1994,7 +2006,7 @@
   },
   {
     "name": "edit_frame",
-    "summary": "CHANGE a page made of layers by path, all or none, and SEE it. Up to 100 ops, each {op, ...}: add {in?, at?, layer} (in is a stack or grid's path; the page's top when left out); set {path, ...properties, device?}; text {path, text}; move {path, in?, at?}; remove {path}; wrap {paths, in?: {stack properties}}; duplicate {path, name?}; rename {path, name}. A path is names from the top joined by /, like Hero/Headline, or #id; a wrong one is answered with the names there. A property set to null is taken away. device mobile (or tablet) makes a set hold on that device only. On a page's phone version, ops change the page, so both. Answers with what changed, the checks by path, and a picture (draw small or none for less). get_guide layers has every property.",
+    "summary": "CHANGE a page made of layers by path, all or none, and SEE it. Up to 100 ops, each {op, ...}: add {in?, at?, layer} (in is a stack or grid's path; the page's top when left out); set {path, ...properties, device?}; text {path, text}; move {path, in?, at?}; remove {path}; wrap {paths, in?: {stack properties}}; duplicate {path, name?}; rename {path, name}; place {in?, at?, block or component, way?, slots?, props?} puts a block or one of the sheet's components in; slots {path, slots} fills a placed one's slots (a slot set to null is emptied); swap {path, block or component, way?}; detach {path} makes a placed one plain layers of this page. A path is names from the top joined by /, like Hero/Headline, or #id; a wrong one is answered with the names there. A property set to null is taken away. device mobile (or tablet) makes a set hold on that device only. On a page's phone version, ops change the page, so both. Answers with what changed, the checks by path, and a picture (draw small or none for less). get_guide layers has every property.",
     "params": [
       {
         "name": "designId",
@@ -2025,6 +2037,42 @@
         "type": "string",
         "required": false,
         "description": "How it comes back: full, small (640 pixels a side; the default) or none. One of full, small, none."
+      }
+    ]
+  },
+  {
+    "name": "list_blocks",
+    "summary": "The blocks a page is made of, each in a line: block:header, block:hero, features, pricing, a footer and more, with their ways (variants) and slots (what a page fills in). With designId, the sheet's own components too. With block, one in full: its slots, a list's items, and its choices. Place them with add_page blocks, or edit_frame place.",
+    "params": [
+      {
+        "name": "designId",
+        "type": "string",
+        "required": false,
+        "description": "A design sheet, for its own components too"
+      },
+      {
+        "name": "block",
+        "type": "string",
+        "required": false,
+        "description": "One block (hero, block:hero) or one of the sheet's components, in full"
+      }
+    ]
+  },
+  {
+    "name": "edit_components",
+    "summary": "CHANGE the sheet's own components, all or none: the parts pages share, like its Header and Footer. Up to 20 ops: copy {block, name?, ways?} copies a block in to change it; make {frame, path, name, slots?} turns a layer of a page into a component, left in its place (slots: paths inside it whose words stay the page's); add {name, layers} or {name, html, css} for a code component (slots marked data-slot, data-slot-src, data-slot-href); set {component, name?, note?, props?, slots?} (slots: what it says on every page, like a header's links, unless a page says otherwise); replace {component, find, with, in?: html or css, way?} changes a code component, each find there once; addWay {component, name, copy?}; removeWay {component, way}; remove {component}, refused while a page uses it. Each way is a main frame in the Components section: change it with edit_frame, and every page that places it changes.",
+    "params": [
+      {
+        "name": "designId",
+        "type": "string",
+        "required": true,
+        "description": "The design sheet's id, like ds_01..., or its name"
+      },
+      {
+        "name": "ops",
+        "type": "object[]",
+        "required": true,
+        "description": ""
       }
     ]
   },

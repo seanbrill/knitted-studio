@@ -8,7 +8,8 @@
 // frame's page and apply changes through the same functions here.
 
 import { readableOn } from "./contrast.ts";
-import { compileLayers, editLayers, layersSize, LAYERS_LIMIT, LayerProblem, newPage, scalesCss, SCALE_TOKEN_NAMES, type LayerDevice, type Layer, type LayerOp } from "./layers-pure.ts";
+import { compileLayers, editLayers, expandUse, fillComponent, findLayer, layersSize, LAYERS_LIMIT, LayerProblem, makeLayer, newPage, nextIdFrom, scalesCss, SCALE_TOKEN_NAMES, walkLayers, type ComponentDef, type ComponentPropDef, type FindComponent, type LayerDevice, type Layer, type LayerOp, type SlotValue, type UseLayer } from "./layers-pure.ts";
+import { blocks, findBlock } from "./blocks.ts";
 import { colorFor, fontFor } from "./tokens.ts";
 import { COLOR_ROLES, SIZES, type Swatch } from "./types.ts";
 
@@ -67,6 +68,31 @@ export interface DesignFrame {
    * that frame's, kept in step; the rules for a phone in them make it right at its width.
    */
   of?: string;
+  /**
+   * The main frame of one of the sheet's components (its id): one of its ways, drawn. Changing
+   * this frame changes the component, and so every page that uses it.
+   */
+  component?: string;
+  updatedAt: string;
+}
+
+/**
+ * One of the sheet's own components: a part of pages, like the Header, kept on the sheet as its
+ * main frames, a frame a way. A page places it as a layer (type "use") with its own slots, and is
+ * drawn from it each time, so a change to a main frame reaches every page, on every tab, at once.
+ */
+export interface DesignComponent {
+  id: string;
+  /** Unique on the sheet. */
+  name: string;
+  /** Its ways (variants), each the frame that draws it: layers, or code. The first is the one a page gets unless it says. */
+  ways: { name: string; frame: string }[];
+  /** Choices a page makes, like Size: each option sets layer properties by path. */
+  props?: ComponentPropDef[];
+  note?: string;
+  /** The block it was copied from, like block:hero. */
+  from?: string;
+  by?: "human" | "model";
   updatedAt: string;
 }
 export interface DesignSection {
@@ -166,6 +192,8 @@ export interface Design {
   sections: DesignSection[];
   labels: DesignLabel[];
   labelStyles: LabelStyle[];
+  /** The sheet's own components, shared by every tab. */
+  components: DesignComponent[];
   version: number;
   /** Whether Undo has a version to go back to. */
   canUndo: boolean;
@@ -256,10 +284,16 @@ export function takeDocument(html: string, css: string | undefined): { html: str
 // A class in the HTML that no rule names is drawn as plain text and boxes: the commonest way
 // a frame comes out unstyled, as when its HTML is rewritten and its old CSS kept.
 const CLASS_ATTR = /\sclass\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/gi;
-/** The classes an HTML fragment uses, in order, once each. */
+/** An opening tag, whose quoted values may hold a > (comments are taken out first). */
+const OPEN_TAG = /<[a-zA-Z][^>"']*(?:(?:"[^"]*"|'[^']*')[^>"']*)*>/g;
+/**
+ * The classes an HTML fragment's tags use, in order, once each. Only in tags: words that read
+ * like code, as `&lt;p class="x"&gt;` shown in a frame, name no class.
+ */
 export function classesInHtml(html: string): string[] {
   const out = new Set<string>();
-  for (const m of html.matchAll(CLASS_ATTR)) for (const c of (m[1] ?? m[2] ?? m[3] ?? "").split(/\s+/)) if (c) out.add(c);
+  for (const tag of html.replace(/<!--[\s\S]*?-->/g, "").match(OPEN_TAG) ?? [])
+    for (const m of tag.matchAll(CLASS_ATTR)) for (const c of (m[1] ?? m[2] ?? m[3] ?? "").split(/\s+/)) if (c) out.add(c);
   return [...out];
 }
 /** The classes a stylesheet's selectors name, or null when it picks classes some other way ([class...]) and so cannot be told. */
@@ -358,8 +392,8 @@ ${withYarn(f.html)}
 
 // ── a sheet's parts, as kept ──────────────────────────────────────────────────
 /** A sheet's tabs, sections, labels and label styles: what is kept, and what changes take. */
-export interface SheetData { name: string; tabs: DesignTab[]; sections: DesignSection[]; labels: DesignLabel[]; labelStyles: LabelStyle[] }
-type SheetIn = { name: string; sections: DesignSection[]; tabs?: DesignTab[]; labels?: DesignLabel[]; labelStyles?: LabelStyle[] };
+export interface SheetData { name: string; tabs: DesignTab[]; sections: DesignSection[]; labels: DesignLabel[]; labelStyles: LabelStyle[]; components: DesignComponent[] }
+type SheetIn = { name: string; sections: DesignSection[]; tabs?: DesignTab[]; labels?: DesignLabel[]; labelStyles?: LabelStyle[]; components?: DesignComponent[] };
 
 /**
  * A sheet as it is read: a sheet kept before tabs is one tab, "Sheet 1", and every section says
@@ -372,7 +406,60 @@ export function sheetOf(d: SheetIn): SheetData {
   const kept = d.labelStyles ?? [];
   const labelStyles = [...BUILTIN_LABEL_STYLES.map((b) => kept.find((s) => s.id === b.id) ?? b), ...kept.filter((s) => !BUILTIN_LABEL_STYLES.some((b) => b.id === s.id))];
   const labels = (d.labels ?? []).filter((l) => tabIds.has(l.tab));
-  return { name: d.name, tabs, sections, labels, labelStyles };
+  return { name: d.name, tabs, sections, labels, labelStyles, components: d.components ?? [] };
+}
+
+/**
+ * The components a sheet's pages can use, by what they call them: a block (block:hero, drawn from
+ * blocks.ts), or one of the sheet's own by id or name, drawn from its main frames as they are now.
+ */
+export function componentFinder(sections: DesignSection[], components: DesignComponent[]): FindComponent {
+  const frames = new Map(sections.flatMap((s) => s.frames).map((f) => [f.id, f]));
+  const defs = new Map<string, ComponentDef>();
+  const defOf = (c: DesignComponent): ComponentDef => {
+    let d = defs.get(c.id);
+    if (!d) {
+      const ways = c.ways.flatMap((w) => {
+        const f = frames.get(w.frame);
+        if (!f || f.piece) return [];
+        return [f.layers ? { name: w.name, layers: f.layers } : { name: w.name, html: f.html, css: f.css }];
+      });
+      d = { id: c.id, name: c.name, ways, props: c.props };
+      defs.set(c.id, d);
+    }
+    return d;
+  };
+  return (ref) => {
+    const r = String(ref ?? "").trim();
+    if (/^block:/i.test(r)) return findBlock(r);
+    const c = components.find((x) => x.id === r) ?? components.find((x) => norm(x.name) === norm(r));
+    return c ? defOf(c) : null;
+  };
+}
+/**
+ * A page's layers with every component of its own sheet made plain layers (blocks stay placed):
+ * for a page copied to another sheet, which has not got those components.
+ */
+export function detachOwn(root: Layer, find: FindComponent): Layer {
+  let page = root;
+  for (let round = 0; round < 8; round++) {
+    const own = usesIn(page).filter((u) => !/^block:/i.test(u.component));
+    if (!own.length) return page;
+    const ops: LayerOp[] = [];
+    for (const u of own) {
+      // A code component has no layers to give, so it is not copied.
+      if (expandUse(u, find)?.root) ops.push({ op: "detach", path: `#${u.id}` });
+      else ops.push({ op: "remove", path: `#${u.id}` });
+    }
+    try { page = editLayers(page, ops, { components: find }).root; } catch { return page; }
+  }
+  return page;
+}
+/** Every layer that places a component, in a page's layers. */
+export function usesIn(root: Layer): UseLayer[] {
+  const out: UseLayer[] = [];
+  walkLayers(root, (l) => { if (l.type === "use") out.push(l); });
+  return out;
 }
 /** A tab's sections, in order. */
 export const sectionsOn = <S extends Pick<DesignSection, "tab">>(sections: S[], tab: string) => sections.filter((s) => s.tab === tab);
@@ -485,9 +572,31 @@ export type DesignOp =
    * A page made of layers, and (unless `phone` is false) its phone version beside it: a frame
    * that shows the same page at 390. `layers` are the page's top layers, short or whole.
    */
-  | { op: "addPage"; section: string; name: string; layers?: unknown[]; width?: number; phone?: boolean; note?: string; at?: number }
+  | { op: "addPage"; section: string; name: string; layers?: unknown[]; blocks?: PageBlock[]; header?: boolean; width?: number; phone?: boolean; note?: string; at?: number }
   /** Edits to a page's layers, by path, all or none. On a linked frame they change its source's. */
   | { op: "editFrame"; frameId: string; ops: LayerOp[]; device?: LayerDevice }
+  /**
+   * A block copied into the sheet as a component of its own, to change: a main frame for each of
+   * its ways (all, unless `ways` says), in the sheet's Components section unless `section` says.
+   */
+  | { op: "copyBlock"; block: string; name?: string; ways?: string[]; section?: string; tab?: string }
+  /** A component of the sheet's own: layers (one way, or `ways`), or code with data-slot marks. */
+  | { op: "addComponent"; name: string; layers?: unknown; ways?: { name: string; layers?: unknown; html?: string; css?: string }[]; html?: string; css?: string; props?: ComponentPropDef[]; note?: string; section?: string; tab?: string; width?: number }
+  /**
+   * A layer of a page made a component: its layers become the component's main frame, and a
+   * placed component stands where it was, with the words and pictures of `slots` (paths inside it,
+   * each made a slot named as its layer) given back to it, so the page looks as it did.
+   */
+  | { op: "makeComponent"; frameId: string; path: string; name: string; slots?: string[]; section?: string; tab?: string }
+  /**
+   * A component's name, note or choices; what it says on every page that does not say otherwise
+   * (`slots`, filled into its main frames, or the one `way` names); and, for a code component, small changes to its code:
+   * each `find` is there once in that way's html or css. `addWay` copies a way (the first, unless
+   * `copy` says) into a new main frame; `removeWay` takes one away.
+   */
+  | { op: "updateComponent"; component: string; name?: string; note?: string | null; props?: ComponentPropDef[] | null; slots?: Record<string, unknown>; way?: string; replace?: { find: string; with: string; in?: "html" | "css"; way?: string }[]; addWay?: { name: string; copy?: string }; removeWay?: string }
+  /** A component and its main frames, when no page uses it. */
+  | { op: "removeComponent"; component: string }
   /** Another version of a frame's page, at another width (a phone's, 390, unless said), after it. */
   | { op: "addVersion"; frameId: string; width?: number; name?: string }
   /**
@@ -650,9 +759,11 @@ function place2(s: DesignSection, x: unknown, y: unknown) {
 
 /** A section copied: where from, its copy, and each frame's copy by the old frame's id. */
 export interface SectionCopy { from?: string; section: string; to: string; frames: Record<string, string> }
+/** One block or component of a page made with add_page: what it is, its way, and what it says. */
+export interface PageBlock { block: string; way?: string; variant?: string; name?: string; props?: Record<string, string>; slots?: Record<string, unknown>; width?: number | "fill" | "hug" | "page" }
 /** The ids a change made: tabs, sections, frames, labels and label styles, and what each copied section became. */
 export interface DesignMade {
-  sections: string[]; frames: string[]; copies?: SectionCopy[]; tabs?: string[]; labels?: string[]; labelStyles?: string[];
+  sections: string[]; frames: string[]; copies?: SectionCopy[]; tabs?: string[]; labels?: string[]; labelStyles?: string[]; components?: string[];
   /** Each page whose layers were edited: the paths that changed, and those made. */
   edits?: { frame: string; changed: string[]; made: string[] }[];
 }
@@ -711,9 +822,10 @@ export function applyDesignOps(design: SheetIn, ops: DesignOp[], by: "human" | "
   const sections: DesignSection[] = structuredClone(start.sections);
   let labels: DesignLabel[] = structuredClone(start.labels);
   const labelStyles: LabelStyle[] = structuredClone(start.labelStyles);
+  const components: DesignComponent[] = structuredClone(start.components);
   const made: DesignMade = { sections: [], frames: [] };
   const lint: Record<string, DesignLint[]> = {};
-  const add = (k: "tabs" | "labels" | "labelStyles", id: string) => (made[k] ??= []).push(id);
+  const add = (k: "tabs" | "labels" | "labelStyles" | "components", id: string) => (made[k] ??= []).push(id);
   const tabOf = (ref: string | undefined, fallback: () => string) => (ref == null ? fallback() : findTab(tabs, ref).id);
   const lastTab = () => tabs[tabs.length - 1].id;
   /** A section by id or name. A name two sections have means the one made in this call, when one was. */
@@ -783,6 +895,106 @@ export function applyDesignOps(design: SheetIn, ops: DesignOp[], by: "human" | "
     if (!s) throw new DesignProblem(`"${String(status)}" is not one of ${st.name}'s statuses: ${st.statuses?.map((x) => x.name).join(", ")}. Add it to the style first (updateLabelStyle).`);
     return s.name;
   };
+
+  // ── components ──
+  const allFrames = () => sections.flatMap((x) => x.frames);
+  const compWords = () => (components.length ? `Its components: ${components.map((x) => `${x.name} (${x.id})`).join(", ")}.` : "It has none yet.");
+  /** One of the sheet's own components, by id or name. */
+  const findComp = (ref: unknown): DesignComponent => {
+    const r = String(ref ?? "").trim();
+    const c = components.find((x) => x.id === r) ?? components.find((x) => norm(x.name) === norm(r));
+    if (!c) throw new DesignProblem(/^block:/i.test(r) ? `${r} is a block, and blocks are read-only: copy it into the sheet first (copyBlock), and change the copy.` : `There is no component "${r}" on this sheet. ${compWords()}`);
+    return c;
+  };
+  const compName = (n: unknown, but?: DesignComponent) => {
+    const name = cleanName(n, "component");
+    if (components.some((x) => x !== but && norm(x.name) === norm(name))) throw new DesignProblem(`There is a component called ${name} already. Give this one another name.`);
+    return name;
+  };
+  const freeCompName = (n: string) => { let name = n, i = 2; while (components.some((x) => norm(x.name) === norm(name))) name = `${n} ${i++}`; return name; };
+  /** What a page names a component by, made the sheet's id, or a block's ref; a mistake lists what there is. */
+  const compRef = (ref: unknown): string => {
+    const r = String(ref ?? "").trim();
+    const own = /^block:/i.test(r) ? undefined : components.find((x) => x.id === r) ?? components.find((x) => norm(x.name) === norm(r));
+    if (own) return own.id;
+    const b = findBlock(r);
+    if (b) return b.id;
+    throw new DesignProblem(`There is no block or component "${r}". Blocks: ${[...blocks().keys()].join(", ")}. ${compWords()}`);
+  };
+  /** The section a component's main frames go in: the one asked for, else the sheet's Components section, made when there is none. */
+  const compSection = (o: { section?: string; tab?: string }): DesignSection => {
+    if (o.section) {
+      try { return sec(o.section); } catch (e) {
+        if (!noSuchSection(e)) throw e;
+        const s: DesignSection = { id: newSectionId(sections), name: cleanName(o.section, "section"), tab: tabOf(o.tab, () => tabs[0].id), frames: [] };
+        placeOnTab(sections, s); made.sections.push(s.id); return s;
+      }
+    }
+    const tab = o.tab != null ? findTab(tabs, o.tab).id : undefined;
+    const have = sections.find((x) => norm(x.name) === "components" && (!tab || x.tab === tab));
+    if (have) return have;
+    const s: DesignSection = { id: newSectionId(sections), name: "Components", tab: tab ?? tabs[0].id, frames: [] };
+    placeOnTab(sections, s); made.sections.push(s.id); return s;
+  };
+  const wayFrameName = (c: DesignComponent, way: string) => (norm(way) === "default" ? c.name : `${c.name}, ${way}`).slice(0, 120);
+  /** One layer from what was given: a layer, or a list of them (more than one, a column). */
+  const compLayers = (v: unknown, name: string): Layer => {
+    const list = Array.isArray(v) ? v : [v];
+    if (!list.length || list.some((x) => !x || typeof x !== "object")) throw new DesignProblem(`"layers" is the component's layer, like {"stack": "row", "name": "${name}", "children": [...]}.`);
+    const id = nextIdFrom(undefined);
+    const root = asDesign(() => (list.length === 1 ? makeLayer(list[0], { id, at: name }) : makeLayer({ stack: "column", name, children: list }, { id, at: name })), `${name}: `);
+    if (layersSize(root) > LAYERS_LIMIT) throw new DesignProblem(`${name}'s layers are ${Math.round(layersSize(root) / 1000)} KB. Keep a component under ${LAYERS_LIMIT / 1000} KB.`);
+    return root;
+  };
+  /** A main frame for one of a component's ways, in its section. */
+  const addWay = (c: DesignComponent, s: DesignSection, way: string, def: { layers?: Layer; html?: string; css?: string }, width?: number) => {
+    const name = cleanName(way, "way");
+    if (c.ways.some((w) => norm(w.name) === norm(name))) throw new DesignProblem(`${c.name} has a way called ${name} already.`);
+    const page = def.layers && (def.layers.type === "stack" || def.layers.type === "grid") && def.layers.width === "page";
+    const w = width != null ? cleanSize(width, undefined).width! : page || !def.layers ? DESIGN_DEVICES.desktop.width : 480;
+    const f: DesignFrame = { id: newFrameId(sections), name: wayFrameName(c, name), width: w, html: def.html ?? "", css: def.css ?? "", component: c.id, by, updatedAt: now };
+    if (def.layers) f.layers = def.layers;
+    else {
+      const problems = lintDesignCode(f.html, f.css);
+      const errors = problems.filter((p) => p.level === "error");
+      if (errors.length) throw new DesignProblem(`${c.name}, ${name}: ${errors.map((p) => p.message).join(" ")}`);
+      if (problems.length) lint[f.id] = problems;
+    }
+    s.frames.push(f); made.frames.push(f.id);
+    c.ways.push({ name, frame: f.id });
+    return f;
+  };
+  /** A component's choices, checked: each sets a property its layers have, to a value that property takes. */
+  const cleanProps = (v: unknown, c: DesignComponent): ComponentPropDef[] | undefined => {
+    if (v == null) return undefined;
+    if (!Array.isArray(v)) throw new DesignProblem(`"props" is a list of choices, like [{"name": "Size", "options": ["Small", "Large"], "default": "Small", "sets": [{"path": "Title", "prop": "style", "values": {"Small": "h3", "Large": "h1"}}]}].`);
+    if (v.length > 12) throw new DesignProblem("A component has at most 12 choices.");
+    const out: ComponentPropDef[] = [];
+    for (const raw of v as Record<string, unknown>[]) {
+      const pname = cleanName(raw?.name, "choice");
+      const options = Array.isArray(raw?.options) ? (raw.options as unknown[]).map((x) => cleanName(x, "option")) : [];
+      if (!options.length || options.length > 12) throw new DesignProblem(`${pname} has 1 to 12 options.`);
+      const def = options.find((x) => norm(x) === norm(raw?.default)) ?? options[0];
+      const sets = Array.isArray(raw?.sets) ? (raw.sets as Record<string, unknown>[]) : [];
+      for (const s of sets) {
+        if (typeof s?.path !== "string" || typeof s?.prop !== "string" || !s.values || typeof s.values !== "object") throw new DesignProblem(`${pname}: each of "sets" is {"path": a layer inside the component, "prop": a property of it, "values": {option: value}}.`);
+        for (const [opt, val] of Object.entries(s.values as Record<string, unknown>)) {
+          if (!options.some((x) => x === opt)) throw new DesignProblem(`${pname}: "${opt}" is not one of its options (${options.join(", ")}).`);
+          if (val === null) continue;
+          for (const w of c.ways) {
+            const f = allFrames().find((x) => x.id === w.frame);
+            if (!f?.layers) continue;
+            try { findLayer(f.layers, s.path); } catch { continue; }
+            asDesign(() => editLayers(f.layers!, [{ op: "set", path: String(s.path), [String(s.prop)]: val }]), `${c.name}, ${pname}: `);
+          }
+        }
+      }
+      out.push({ name: pname, options, default: def, sets: sets.map((s) => ({ path: String(s.path), prop: String(s.prop), values: structuredClone(s.values as Record<string, unknown>) })) });
+    }
+    return out.length ? out : undefined;
+  };
+  /** The frames whose pages place a component, each once. */
+  const usedBy = (c: DesignComponent): DesignFrame[] => allFrames().filter((f) => f.component !== c.id && f.layers && usesIn(f.layers).some((u) => u.component === c.id || norm(u.component) === norm(c.name)));
 
   for (const o of ops) {
     switch (o.op) {
@@ -951,7 +1163,25 @@ export function applyDesignOps(design: SheetIn, ops: DesignOp[], by: "human" | "
       case "addPage": {
         const s = sec(o.section);
         if (o.layers != null && !Array.isArray(o.layers)) throw new DesignProblem('"layers" is a list of the page\'s top layers, like [{"stack": "column", "name": "Hero", "children": [...]}].');
-        const root = asDesign(() => newPage(o.layers as unknown[] | undefined));
+        if (o.blocks != null && !Array.isArray(o.blocks)) throw new DesignProblem('"blocks" is a list of the page\'s blocks, top to bottom, like [{"block": "hero", "way": "Split", "slots": {"headline": "..."}}].');
+        let top = (o.layers as unknown[] | undefined) ?? [];
+        if (o.blocks?.length) {
+          const placed = o.blocks.map((b, i) => {
+            if (!b || typeof b !== "object") throw new DesignProblem(`Block ${i + 1}: give {"block": "hero"} and its slots.`);
+            const ref = compRef(b.block);
+            const def = componentFinder(sections, components)(ref)!;
+            const way = b.way ?? b.variant;
+            if (way != null && !def.ways.some((w) => norm(w.name) === norm(way))) throw new DesignProblem(`Block ${i + 1}: ${def.name} has no way "${way}". Its ways: ${def.ways.map((w) => w.name).join(", ")}.`);
+            return { use: ref, name: b.name ? String(b.name) : def.name, ...(way != null ? { way: def.ways.find((w) => norm(w.name) === norm(way))!.name } : {}), ...(b.props ? { props: b.props } : {}), ...(b.slots ? { slots: b.slots } : {}), ...(b.width != null ? { width: b.width } : {}) };
+          });
+          // A page made of blocks has the sheet's Header and Footer, unless it has its own or says not to.
+          const own = (n: string) => components.find((c) => norm(c.name) === n);
+          const has = (n: string) => placed.some((p) => p.use === `block:${n}` || p.use === own(n)?.id);
+          const head = o.header !== false && own("header") && !has("header") ? [{ use: own("header")!.id, name: own("header")!.name }] : [];
+          const foot = o.header !== false && own("footer") && !has("footer") ? [{ use: own("footer")!.id, name: own("footer")!.name }] : [];
+          top = [...head, ...top, ...placed, ...foot];
+        }
+        const root = asDesign(() => newPage(top));
         if (layersSize(root) > LAYERS_LIMIT) throw new DesignProblem(`The page's layers are ${Math.round(layersSize(root) / 1000)} KB. Keep a page under ${LAYERS_LIMIT / 1000} KB: split it into pages.`);
         const size = cleanSize(o.width, undefined);
         const f: DesignFrame = { id: newFrameId(sections), name: cleanName(o.name, "frame"), width: size.width ?? DESIGN_DEVICES.desktop.width, html: "", css: "", layers: root, by, updatedAt: now };
@@ -969,7 +1199,9 @@ export function applyDesignOps(design: SheetIn, ops: DesignOp[], by: "human" | "
         if (!src) throw new DesignProblem(`${found.frame.name} showed a page that is not on the sheet any more.`);
         if (src.piece) throw new DesignProblem(`${pieceWords(src)}: it has no layers. Change the thing itself, and the sheet shows it as it is.`);
         if (!src.layers) throw new DesignProblem(`${src.name} is a code frame: change its code with set_design_frame, or build it again as a page of layers with add_page.`);
-        const out = asDesign(() => editLayers(src.layers!, Array.isArray(o.ops) ? o.ops : [], { device: o.device }), `${src.name}: `);
+        // A component placed by name is placed by its id, so renaming it keeps the page.
+        const ops2 = (Array.isArray(o.ops) ? o.ops : []).map((x) => (x?.op === "swap" && typeof x.component === "string" ? { ...x, component: compRef(x.component) } : x));
+        const out = asDesign(() => editLayers(src.layers!, ops2, { device: o.device, components: componentFinder(sections, components) }), `${src.name}: `);
         if (layersSize(out.root) > LAYERS_LIMIT) throw new DesignProblem(`${src.name}'s layers would be ${Math.round(layersSize(out.root) / 1000)} KB. Keep a page under ${LAYERS_LIMIT / 1000} KB.`);
         src.layers = out.root; src.by = by; src.updatedAt = now;
         delete src.starter;
@@ -996,6 +1228,146 @@ export function applyDesignOps(design: SheetIn, ops: DesignOp[], by: "human" | "
         section.frames.splice(index + 1, 0, copy); made.frames.push(copy.id); break;
       }
       case "removeFrame": { const { section, index } = findFrame(sections, o.frameId); section.frames.splice(index, 1); break; }
+
+      // ── components ──
+      case "copyBlock": {
+        const b = findBlock(String(o.block ?? ""));
+        if (!b) throw new DesignProblem(`There is no block "${o.block}". The blocks: ${[...blocks().keys()].join(", ")}.`);
+        const pick = o.ways?.length
+          ? o.ways.map((w) => b.ways.find((x) => norm(x.name) === norm(w)) ?? (() => { throw new DesignProblem(`${b.name} has no way "${w}". Its ways: ${b.ways.map((x) => x.name).join(", ")}.`); })())
+          : b.ways;
+        const c: DesignComponent = { id: nextId(components.map((x) => x.id), "c"), name: o.name ? compName(o.name) : freeCompName(b.name), ways: [], from: b.id, by, updatedAt: now };
+        if (b.props) c.props = structuredClone(b.props);
+        components.push(c);
+        const s = compSection(o);
+        for (const w of pick) addWay(c, s, w.name, { layers: structuredClone(w.layers!) });
+        add("components", c.id);
+        break;
+      }
+      case "addComponent": {
+        const c: DesignComponent = { id: nextId(components.map((x) => x.id), "c"), name: compName(o.name), ways: [], by, updatedAt: now };
+        const note = cleanNote(o.note); if (note) c.note = note;
+        components.push(c);
+        const s = compSection(o);
+        const ways = o.ways?.length ? o.ways : [{ name: "Default", layers: o.layers, html: o.html, css: o.css }];
+        if (ways.length > 12) throw new DesignProblem("A component has at most 12 ways.");
+        for (const w of ways) {
+          const wname = cleanName(w?.name ?? "Default", "way");
+          if (w?.layers != null) addWay(c, s, wname, { layers: compLayers(w.layers, c.name) }, o.width);
+          else if (w?.html != null) {
+            const taken = takeDocument(String(w.html), w.css);
+            addWay(c, s, wname, { html: taken.html ?? "", css: taken.css ?? "" }, o.width);
+          } else throw new DesignProblem(`${c.name}, ${wname}: give its "layers", or its "html" and "css" for a code component (slots marked data-slot="headline", data-slot-src="photo").`);
+        }
+        c.props = cleanProps(o.props, c); if (!c.props) delete c.props;
+        add("components", c.id);
+        break;
+      }
+      case "makeComponent": {
+        const found = findFrame(sections, o.frameId);
+        const page = found.frame.of ? allFrames().find((x) => x.id === found.frame.of) : found.frame;
+        if (!page?.layers) throw new DesignProblem(`${found.frame.name} is not a page of layers: a component is made from a layer of one.`);
+        const at = asDesign(() => findLayer(page.layers!, String(o.path ?? "")), `${page.name}: `);
+        if (!at.parent) throw new DesignProblem(`Pick a layer inside ${page.name}, not the whole page: duplicate the frame to copy a page.`);
+        if (at.layer.type === "use") throw new DesignProblem(/^block:/i.test(at.layer.component) ? `"${at.path}" is the ${at.layer.component} block. Copy the block into the sheet (copyBlock) and swap to the copy, or detach it and make a component of its layers.` : `"${at.path}" is a component already.`);
+        const c: DesignComponent = { id: nextId(components.map((x) => x.id), "c"), name: compName(o.name), ways: [], by, updatedAt: now };
+        components.push(c);
+        const root = structuredClone(at.layer);
+        // Each layer named becomes a slot, and gives its words, picture or link back to the page.
+        const slots: Record<string, SlotValue> = {};
+        for (const p of o.slots ?? []) {
+          const l = asDesign(() => findLayer(root, p), `${c.name}: `).layer;
+          const sname = (l.slot ?? l.name).trim().toLowerCase();
+          if (slots[sname] !== undefined) throw new DesignProblem(`${c.name}: two slots would be called "${sname}". Rename one of the layers first.`);
+          l.slot = sname;
+          if (l.type === "text" || l.type === "button") slots[sname] = l.type === "button" && l.href ? { text: l.text, href: l.href } : l.text;
+          else if (l.type === "image") slots[sname] = l.alt ? { src: l.src, alt: l.alt } : l.src;
+          else if (l.type === "stack" && "image" in l && l.image) slots[sname] = l.image;
+          else if (l.type === "stack" && l.link) slots[sname] = { href: l.link };
+          else if (l.type === "icon") slots[sname] = l.icon;
+          else if (l.type === "field") slots[sname] = l.label;
+          else throw new DesignProblem(`${c.name}: "${p}" is a ${l.type}. A slot is words, a picture, a button, an icon, a field or a link.`);
+        }
+        addWay(c, compSection(o), "Default", { layers: root });
+        const use: UseLayer = { id: at.layer.id, type: "use", name: at.layer.name, component: c.id };
+        if (Object.keys(slots).length) use.slots = slots;
+        at.parent.children.splice(at.index, 1, use);
+        page.by = by; page.updatedAt = now; delete page.starter;
+        (made.edits ??= []).push({ frame: page.id, changed: [at.path], made: [] });
+        add("components", c.id);
+        break;
+      }
+      case "updateComponent": {
+        const c = findComp(o.component);
+        if (o.name !== undefined) {
+          const was = c.name;
+          c.name = compName(o.name, c);
+          for (const w of c.ways) { const f = allFrames().find((x) => x.id === w.frame); if (f && f.name === wayFrameName({ ...c, name: was }, w.name)) f.name = wayFrameName(c, w.name); }
+        }
+        if (o.note !== undefined) { const note = o.note === null ? undefined : cleanNote(o.note); if (note) c.note = note; else delete c.note; }
+        if (o.props !== undefined) { const p = o.props === null ? undefined : cleanProps(o.props, c); if (p) c.props = p; else delete c.props; }
+        if (o.slots !== undefined) {
+          if (!o.slots || typeof o.slots !== "object" || Array.isArray(o.slots)) throw new DesignProblem(`"slots" is what ${c.name} says on every page, by slot, like {"links": ["Shop", "About"]}.`);
+          const ways = o.way != null ? c.ways.filter((w) => norm(w.name) === norm(o.way)) : c.ways;
+          if (!ways.length) throw new DesignProblem(`${c.name} has no way "${o.way}". Its ways: ${c.ways.map((x) => x.name).join(", ")}.`);
+          for (const w of ways) {
+            const f = allFrames().find((x) => x.id === w.frame);
+            if (!f) continue;
+            if (!f.layers) throw new DesignProblem(`${c.name} is a code component: write what it says into its html, with replace.`);
+            f.layers = asDesign(() => fillComponent(f.layers!, o.slots!), `${c.name}: `);
+            f.by = by; f.updatedAt = now; delete f.starter;
+          }
+        }
+        for (const [i, r] of (o.replace ?? []).entries()) {
+          const w = r.way != null ? c.ways.find((x) => norm(x.name) === norm(r.way)) : c.ways[0];
+          if (!w) throw new DesignProblem(`${c.name} has no way "${r.way}". Its ways: ${c.ways.map((x) => x.name).join(", ")}.`);
+          const f = allFrames().find((x) => x.id === w.frame);
+          if (!f) throw new DesignProblem(`${c.name}'s ${w.name} has no main frame any more.`);
+          if (f.layers) throw new DesignProblem(`${c.name} is made of layers: change its main frame, ${f.name}, with edit_frame.`);
+          const part = r.in === "css" ? "css" : "html";
+          const find = String(r.find ?? "");
+          if (!find) throw new DesignProblem(`Change ${i + 1}: say what to find.`);
+          const code = f[part];
+          const at: number[] = [];
+          for (let k = code.indexOf(find); k >= 0 && at.length < 6; k = code.indexOf(find, k + 1)) at.push(code.slice(0, k).split("\n").length);
+          if (!at.length) throw new DesignProblem(`Change ${i + 1}: "${cut(find, 60)}" is not in ${f.name}'s ${part}.`);
+          if (at.length > 1) throw new DesignProblem(`Change ${i + 1}: "${cut(find, 60)}" is in ${f.name}'s ${part} ${at.length > 5 ? "more than 5" : at.length} times, on ${[...new Set(at)].length === 1 ? `line ${at[0]}` : `lines ${[...new Set(at)].join(", ")}`}. Give more of it, so it is there once.`);
+          f[part] = code.replace(find, () => String(r.with ?? ""));
+          const problems = lintDesignCode(f.html, f.css);
+          const errors = problems.filter((p) => p.level === "error");
+          if (errors.length) throw new DesignProblem(`Change ${i + 1}: ${errors.map((p) => p.message).join(" ")}`);
+          if (problems.length) lint[f.id] = problems; else delete lint[f.id];
+          f.by = by; f.updatedAt = now; delete f.starter;
+        }
+        if (o.addWay) {
+          const from = o.addWay.copy != null ? c.ways.find((x) => norm(x.name) === norm(o.addWay!.copy)) : c.ways[0];
+          if (!from) throw new DesignProblem(`${c.name} has no way "${o.addWay.copy}" to copy. Its ways: ${c.ways.map((x) => x.name).join(", ")}.`);
+          const f = allFrames().find((x) => x.id === from.frame)!;
+          const s = sections.find((x) => x.frames.includes(f))!;
+          const nf = addWay(c, s, o.addWay.name, f.layers ? { layers: structuredClone(f.layers) } : { html: f.html, css: f.css }, f.width);
+          // Beside the one it came from.
+          s.frames.splice(s.frames.indexOf(nf), 1); s.frames.splice(s.frames.indexOf(f) + 1, 0, nf);
+        }
+        if (o.removeWay != null) {
+          const w = c.ways.find((x) => norm(x.name) === norm(o.removeWay));
+          if (!w) throw new DesignProblem(`${c.name} has no way "${o.removeWay}". Its ways: ${c.ways.map((x) => x.name).join(", ")}.`);
+          if (c.ways.length === 1) throw new DesignProblem(`${w.name} is ${c.name}'s only way. Remove the component instead (removeComponent).`);
+          const using = allFrames().filter((f) => f.layers && usesIn(f.layers).some((u) => (u.component === c.id || norm(u.component) === norm(c.name)) && norm(u.way) === norm(w.name)));
+          if (using.length) throw new DesignProblem(`${using.map((f) => f.name).join(", ")} ${using.length === 1 ? "uses" : "use"} ${c.name}'s ${w.name}. Swap ${using.length === 1 ? "it" : "them"} to another way first.`);
+          c.ways.splice(c.ways.indexOf(w), 1);
+          const f = findFrame(sections, w.frame); f.section.frames.splice(f.index, 1);
+        }
+        c.by = by; c.updatedAt = now;
+        break;
+      }
+      case "removeComponent": {
+        const c = findComp(o.component);
+        const using = usedBy(c);
+        if (using.length) throw new DesignProblem(`${c.name} is on ${using.length === 1 ? "a page" : `${using.length} pages`}: ${listed(using.map((f) => f.name))}. Remove it from ${using.length === 1 ? "that page" : "them"}, or detach it there, first.`);
+        for (const w of c.ways) { try { const f = findFrame(sections, w.frame); f.section.frames.splice(f.index, 1); } catch { /* gone already */ } }
+        components.splice(components.indexOf(c), 1);
+        break;
+      }
 
       // ── labels ──
       case "addLabel": {
@@ -1116,7 +1488,9 @@ export function applyDesignOps(design: SheetIn, ops: DesignOp[], by: "human" | "
   // show a page keep in step with it. One whose page is gone keeps that page as its own.
   const before = new Map(start.sections.flatMap((x) => x.frames).map((f) => [f.id, f]));
   const frames = new Map(sections.flatMap((x) => x.frames).map((f) => [f.id, f]));
-  for (const f of frames.values()) if (f.layers) { const c = compileLayers(f.layers); if (c.html !== f.html || c.css !== f.css) { f.html = c.html; f.css = c.css; } }
+  settleComponents(components, frames, before);
+  const find = componentFinder(sections, components);
+  for (const f of frames.values()) if (f.layers) { const c = compileLayers(f.layers, { components: find, main: !!f.component }); if (c.html !== f.html || c.css !== f.css) { f.html = c.html; f.css = c.css; } }
   for (const f of frames.values()) {
     if (!f.of) continue;
     const src = frames.get(f.of);
@@ -1134,7 +1508,54 @@ export function applyDesignOps(design: SheetIn, ops: DesignOp[], by: "human" | "
     const tab = tabOfThing.get(l.on.frame ? `f:${l.on.frame}` : `s:${l.on.section}`);
     return tab ? [tab === l.tab ? l : { ...l, tab }] : [];
   });
-  return { name, tabs, sections, labels, labelStyles, made, lint };
+  return { name, tabs, sections, labels, labelStyles, components, made, lint };
+}
+
+/**
+ * The sheet's components, kept true after a change: a way whose main frame is gone goes with it, a
+ * copy of a main frame is a frame of its own, a component with no ways left goes unless a page
+ * uses it, and a page that places one by name places it by id. A page changed in this change may
+ * place only what there is, and no component may place itself.
+ */
+function settleComponents(components: DesignComponent[], frames: Map<string, DesignFrame>, before: Map<string, DesignFrame>) {
+  for (const c of components) c.ways = c.ways.filter((w) => frames.get(w.frame)?.component === c.id);
+  const mains = new Set(components.flatMap((c) => c.ways.map((w) => w.frame)));
+  for (const f of frames.values()) if (f.component && !mains.has(f.id)) delete f.component;
+  const pages = [...frames.values()].filter((f) => f.layers);
+  const using = (c: DesignComponent) => pages.filter((f) => f.component !== c.id && usesIn(f.layers!).some((u) => u.component === c.id || norm(u.component) === norm(c.name)));
+  for (const c of [...components]) {
+    if (c.ways.length) continue;
+    const on = using(c);
+    if (on.length) throw new DesignProblem(`That takes away ${c.name}'s last main frame, and ${listed(on.map((f) => f.name))} ${on.length === 1 ? "uses" : "use"} it. Detach or remove it there first.`);
+    components.splice(components.indexOf(c), 1);
+  }
+  // By id from here on, so a component renamed keeps its pages.
+  for (const f of pages) for (const u of usesIn(f.layers!)) {
+    if (/^block:/i.test(u.component) || components.some((c) => c.id === u.component)) continue;
+    const c = components.find((x) => norm(x.name) === norm(u.component));
+    if (c) u.component = c.id;
+  }
+  const sections = [{ id: "", name: "", frames: [...frames.values()] }];
+  const find = componentFinder(sections, components);
+  for (const f of pages) {
+    const was = before.get(f.id);
+    if (was && JSON.stringify(was.layers) === JSON.stringify(f.layers)) continue;
+    const missing = usesIn(f.layers!).filter((u) => !find(u.component));
+    if (missing.length) throw new DesignProblem(`${f.name} places ${listed([...new Set(missing.map((u) => `"${u.component}"`))])}, and there is no such block or component. Blocks: ${[...blocks().keys()].join(", ")}. ${components.length ? `The sheet's components: ${components.map((c) => `${c.name} (${c.id})`).join(", ")}.` : "The sheet has no components of its own yet."}`);
+  }
+  // A component may place others, but never, through them, itself.
+  const inside = new Map(components.map((c) => [c.id, [...new Set(c.ways.flatMap((w) => { const f = frames.get(w.frame); return f?.layers ? usesIn(f.layers).map((u) => u.component) : []; }))]]));
+  const clear = new Set<string>();
+  const walk = (id: string, trail: string[]) => {
+    if (clear.has(id)) return;
+    if (trail.includes(id)) {
+      const names = [...trail.slice(trail.indexOf(id)), id].map((x) => components.find((c) => c.id === x)?.name ?? x);
+      throw new DesignProblem(`${names[0]} would place itself: ${names.join(" > ")}. A component cannot hold itself.`);
+    }
+    for (const next of inside.get(id) ?? []) walk(next, [...trail, id]);
+    clear.add(id);
+  };
+  for (const c of components) walk(c.id, []);
 }
 
 // ── the board ─────────────────────────────────────────────────────────────────

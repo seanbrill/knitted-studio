@@ -12,7 +12,7 @@ import { tx } from "./db.ts";
 import { newId } from "./ids.ts";
 import { NotFoundError, ValidationError, type Store } from "./store.ts";
 import { activeSwatch } from "./swatch.ts";
-import { applyDesignOps, designStartSheet, DESIGN_LIMITS, DesignProblem, findLabelStyle, findSection, frameRev, PIECE_KINDS, sheetOf, styleOf, BUILTIN_LABEL_STYLES, type Design, type DesignFrame, type DesignLabel, type DesignLint, type DesignMade, type DesignMeta, type DesignOp, type DesignPiece, type DesignSection, type FrameCode, type FrameMeta, type LabelStyle, type PieceNow, type SheetData } from "./design-pure.ts";
+import { applyDesignOps, componentFinder, designStartSheet, detachOwn, DESIGN_LIMITS, DesignProblem, findLabelStyle, findSection, frameRev, PIECE_KINDS, sheetOf, styleOf, BUILTIN_LABEL_STYLES, type Design, type DesignFrame, type DesignLabel, type DesignLint, type DesignMade, type DesignMeta, type DesignOp, type DesignPiece, type DesignSection, type FrameCode, type FrameMeta, type LabelStyle, type PieceNow, type SheetData } from "./design-pure.ts";
 import { getPart } from "./parts.ts";
 import { getYarn } from "./yarn.ts";
 import { LIBRARY_ID, SIZES, type Actor } from "./types.ts";
@@ -25,7 +25,7 @@ const byOf = (actor: Actor): "human" | "model" => (actor === "model" ? "model" :
 
 /** What a sheet keeps in its row: its tabs, sections, labels and label styles. Its name is a column. */
 type Kept = Omit<SheetData, "name">;
-const keptOf = (d: Kept): Kept => ({ tabs: d.tabs, sections: d.sections, labels: d.labels, labelStyles: d.labelStyles });
+const keptOf = (d: Kept): Kept => ({ tabs: d.tabs, sections: d.sections, labels: d.labels, labelStyles: d.labelStyles, components: d.components });
 
 function toDesign(store: Store, r: Row): Design {
   // A sheet kept before tabs is read as one tab, unchanged until it is next changed.
@@ -148,6 +148,9 @@ function fillCopies(store: Store, d: Design, ops: DesignOp[]): DesignOp[] {
     try { source = findSection(from.sections, o.section, from.tabs); } catch (e) {
       throw new ValidationError(`In "${from.name}": ${(e as Error).message}`);
     }
+    // The other sheet's own components are not this one's: its pages keep them as plain layers.
+    const find = componentFinder(from.sections, from.components);
+    source = { ...source, frames: source.frames.map((f) => (f.layers ? { ...f, layers: detachOwn(f.layers, find) } : f)) };
     return { ...rest, source, sourceLabels: labelsFor(from, source, d.labelStyles) };
   });
 }
@@ -231,13 +234,13 @@ function keepVersion(store: Store, d: Design, actor: Actor, at: string) {
   const put = store.db.prepare("insert or ignore into design_code (design_id, hash, html, css) values (?, ?, ?, ?)");
   const sections = d.sections.map((s) => ({ ...s, frames: s.frames.map(({ html, css, ...f }) => { const code = codeHash(html, css); put.run(d.id, code, html, css); return { ...f, code }; }) }));
   store.db.prepare("insert or replace into design_versions (design_id, version, name, data, actor, at) values (?, ?, ?, ?, ?, ?)")
-    .run(d.id, d.version, d.name, JSON.stringify({ refs: 1, sections, tabs: d.tabs, labels: d.labels, labelStyles: d.labelStyles }), actor, at);
+    .run(d.id, d.version, d.name, JSON.stringify({ refs: 1, sections, tabs: d.tabs, labels: d.labels, labelStyles: d.labelStyles, components: d.components }), actor, at);
 }
 type KeptFrame = Omit<DesignFrame, "html" | "css"> & { code: string };
 /** A kept version, with its frames' code: from design_code, or in it, as versions were kept before. Kept before tabs, it has only sections. */
 function readVersion(store: Store, id: string, data: string): Partial<Kept> & { sections: DesignSection[] } {
   const v = JSON.parse(data) as Partial<Omit<Kept, "sections">> & { refs?: 1; sections: (Omit<DesignSection, "frames"> & { frames: (KeptFrame | DesignFrame)[] })[] };
-  const rest = { ...(v.tabs ? { tabs: v.tabs } : {}), ...(v.labels ? { labels: v.labels } : {}), ...(v.labelStyles ? { labelStyles: v.labelStyles } : {}) };
+  const rest = { ...(v.tabs ? { tabs: v.tabs } : {}), ...(v.labels ? { labels: v.labels } : {}), ...(v.labelStyles ? { labelStyles: v.labelStyles } : {}), ...(v.components ? { components: v.components } : {}) };
   if (!v.refs) return { ...rest, sections: (v.sections ?? []) as DesignSection[] };
   const get = store.db.prepare("select html, css from design_code where design_id = ? and hash = ?");
   return { ...rest, sections: v.sections.map((s) => ({ ...s, frames: (s.frames as KeptFrame[]).map(({ code, ...f }) => ({ ...f, ...((get.get(id, code) as { html: string; css: string } | undefined) ?? { html: "", css: "" }) })) })) };

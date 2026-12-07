@@ -69,11 +69,16 @@ export type LayerAlign = "start" | "center" | "end" | "stretch";
 export type LayerWidth = "fill" | "hug" | "page" | number;
 export type LayerRatio = "1:1" | "4:3" | "3:2" | "16:9" | "3:4" | "9:16" | "auto";
 export type LayerDevice = "tablet" | "mobile";
-export const LAYER_TYPES = ["stack", "grid", "text", "image", "button", "field", "icon", "divider", "spacer", "piece"] as const;
+export const LAYER_TYPES = ["stack", "grid", "text", "image", "button", "field", "icon", "divider", "spacer", "piece", "use"] as const;
 export type LayerType = (typeof LAYER_TYPES)[number];
 
 interface Base {
   id: string; name: string; hidden?: boolean;
+  /**
+   * In a component, what each page that uses it gives this layer: its words, its picture, its
+   * link, or (a stack or grid with `list`) its items. The rest of a component is its own.
+   */
+  slot?: string;
   /** Changes that hold on a tablet (and a phone), or on a phone only. */
   at?: { tablet?: Record<string, unknown>; mobile?: Record<string, unknown> };
 }
@@ -85,10 +90,12 @@ export interface StackLayer extends Base {
   tag?: "div" | "header" | "nav" | "main" | "section" | "footer" | "aside" | "form"; link?: string;
   /** Where a row turns into a column: on a phone unless this says. */
   collapse?: "mobile" | "tablet" | "never";
+  /** With `slot`: a list, its first layer drawn once for each item a page gives. */
+  list?: boolean;
   children: Layer[];
 }
-export interface GridLayer extends Base { type: "grid"; cols: number; min?: number; gap?: SpaceStep; width?: LayerWidth; children: Layer[] }
-export interface TextLayer extends Base { type: "text"; text: string; style: TextStyle; color?: ColorRole; align?: "start" | "center" | "end"; measure?: "narrow" | "normal" | "wide" | "none" }
+export interface GridLayer extends Base { type: "grid"; cols: number; min?: number; gap?: SpaceStep; width?: LayerWidth; list?: boolean; children: Layer[] }
+export interface TextLayer extends Base { type: "text"; text: string; style: TextStyle; level?: number; color?: ColorRole; align?: "start" | "center" | "end"; measure?: "narrow" | "normal" | "wide" | "none" }
 export interface ImageLayer extends Base { type: "image"; src: string; alt: string; fit?: "cover" | "contain"; ratio?: LayerRatio; radius?: LayerRadius; width?: LayerWidth }
 export interface ButtonLayer extends Base { type: "button"; text: string; href?: string; variant?: "primary" | "secondary" | "ghost" | "link"; size?: "sm" | "md" | "lg"; icon?: string; width?: "hug" | "fill" }
 export interface FieldLayer extends Base { type: "field"; kind: "text" | "email" | "search" | "textarea" | "select" | "checkbox"; label: string; placeholder?: string; options?: string[]; width?: "hug" | "fill" }
@@ -96,7 +103,26 @@ export interface IconLayer extends Base { type: "icon"; icon: string; size?: "sm
 export interface DividerLayer extends Base { type: "divider" }
 export interface SpacerLayer extends Base { type: "spacer"; size: SpaceStep }
 export interface PieceLayer extends Base { type: "piece"; kind: "pattern" | "part" | "yarn"; ref: string; size?: string; width?: LayerWidth }
-export type Layer = StackLayer | GridLayer | TextLayer | ImageLayer | ButtonLayer | FieldLayer | IconLayer | DividerLayer | SpacerLayer | PieceLayer;
+/** What a page gives a slot: words, a picture or a link, as a string or in parts; a list's items. */
+export type SlotPart = string | { text?: string; href?: string; src?: string; alt?: string };
+/** A list's item: its own slots, by name, which may hold a list of their own. */
+export type SlotItem = { [slot: string]: SlotValue };
+export type SlotValue = SlotPart | SlotItem[];
+/**
+ * A component placed on a page: a block ("block:hero") or one of the sheet's own, by id or name.
+ * It is drawn from the component each time, with this page's slots, way and choices, so a change
+ * to the component reaches every page that uses it.
+ */
+export interface UseLayer extends Base {
+  type: "use"; component: string;
+  /** Which of the component's ways (its variants): its first, unless this says. */
+  way?: string;
+  /** Its choices, by name: {"Size": "Large"}. */
+  props?: Record<string, string>;
+  slots?: Record<string, SlotValue>;
+  width?: LayerWidth;
+}
+export type Layer = StackLayer | GridLayer | TextLayer | ImageLayer | ButtonLayer | FieldLayer | IconLayer | DividerLayer | SpacerLayer | PieceLayer | UseLayer;
 export type LayerParent = StackLayer | GridLayer;
 export const hasChildren = (l: Layer): l is LayerParent => l.type === "stack" || l.type === "grid";
 
@@ -118,9 +144,14 @@ type Prop =
   | { kind: "role"; what: string }
   | { kind: "bool"; what: string }
   | { kind: "list"; what: string }
-  | { kind: "src"; what: string };
+  | { kind: "src"; what: string }
+  | { kind: "slot"; what: string }
+  | { kind: "map"; what: string }
+  | { kind: "slots"; what: string };
 const ROLE: Prop = { kind: "role", what: `a colour role: ${COLOR_ROLES.join(", ")}` };
 const RADIUS: Prop = { kind: "enum", choices: ["none", "sm", "md", "lg", "full"], what: "the corners: none, sm, md (the brand's), lg or full" };
+const SLOT: Prop = { kind: "slot", what: "in a component, the name of what each page gives this layer, like headline: a letter, then letters, digits, spaces or dashes, up to 40" };
+const LIST: Prop = { kind: "bool", what: "with slot: a list, its first layer drawn once for each item a page gives" };
 export const LAYER_PROPS: Record<LayerType, Record<string, Prop>> = {
   stack: {
     dir: { kind: "enum", choices: ["row", "column"], what: "row (side by side) or column (one under another)" },
@@ -139,6 +170,8 @@ export const LAYER_PROPS: Record<LayerType, Record<string, Prop>> = {
     tag: { kind: "enum", choices: ["div", "header", "nav", "main", "section", "footer", "aside", "form"], what: "what it is on the page, for its HTML" },
     link: { kind: "text", max: 500, what: "where it goes when pressed, making the whole of it a link", empty: true },
     collapse: { kind: "enum", choices: ["mobile", "tablet", "never"], what: "where a row turns into a column" },
+    slot: SLOT,
+    list: LIST,
     hidden: { kind: "bool", what: "true: not shown" },
   },
   grid: {
@@ -146,6 +179,8 @@ export const LAYER_PROPS: Record<LayerType, Record<string, Prop>> = {
     min: { kind: "int", min: 80, max: 800, what: "the narrowest a column may be, in pixels: as many columns fit as room allows" },
     gap: { kind: "space", what: "the space between its cells" },
     width: { kind: "width", page: true, what: "fill, hug, page, or pixels" },
+    slot: SLOT,
+    list: LIST,
     hidden: { kind: "bool", what: "true: not shown" },
   },
   text: {
@@ -154,6 +189,8 @@ export const LAYER_PROPS: Record<LayerType, Record<string, Prop>> = {
     color: ROLE,
     align: { kind: "enum", choices: ["start", "center", "end"], what: "its alignment" },
     measure: { kind: "enum", choices: ["narrow", "normal", "wide", "none"], what: "how long its lines may get" },
+    level: { kind: "int", min: 0, max: 6, what: "its heading level, when not its style's: a card's title in h4's look under an h2 is level 3; 0 for a big number or a price that is not a heading" },
+    slot: SLOT,
     hidden: { kind: "bool", what: "true: not shown" },
   },
   image: {
@@ -163,6 +200,7 @@ export const LAYER_PROPS: Record<LayerType, Record<string, Prop>> = {
     ratio: { kind: "enum", choices: ["1:1", "4:3", "3:2", "16:9", "3:4", "9:16", "auto"], what: "its shape" },
     radius: RADIUS,
     width: { kind: "width", what: "fill, hug or pixels" },
+    slot: SLOT,
     hidden: { kind: "bool", what: "true: not shown" },
   },
   button: {
@@ -172,6 +210,7 @@ export const LAYER_PROPS: Record<LayerType, Record<string, Prop>> = {
     size: { kind: "enum", choices: ["sm", "md", "lg"], what: "sm, md or lg" },
     icon: { kind: "enum", choices: Object.keys(LAYER_ICONS), what: "an icon after its words" },
     width: { kind: "enum", choices: ["hug", "fill"], what: "hug its words, or fill the width" },
+    slot: SLOT,
     hidden: { kind: "bool", what: "true: not shown" },
   },
   field: {
@@ -180,12 +219,14 @@ export const LAYER_PROPS: Record<LayerType, Record<string, Prop>> = {
     placeholder: { kind: "text", max: 120, what: "the grey words in it", empty: true },
     options: { kind: "list", what: "a select's choices" },
     width: { kind: "enum", choices: ["hug", "fill"], what: "hug or fill" },
+    slot: SLOT,
     hidden: { kind: "bool", what: "true: not shown" },
   },
   icon: {
     icon: { kind: "enum", choices: Object.keys(LAYER_ICONS), what: "which icon" },
     size: { kind: "enum", choices: ["sm", "md", "lg"], what: "16, 24 or 32 pixels" },
     color: ROLE,
+    slot: SLOT,
     hidden: { kind: "bool", what: "true: not shown" },
   },
   divider: { hidden: { kind: "bool", what: "true: not shown" } },
@@ -195,6 +236,14 @@ export const LAYER_PROPS: Record<LayerType, Record<string, Prop>> = {
     ref: { kind: "text", max: 40, what: "its id" },
     size: { kind: "text", max: 40, what: "a pattern at another of its sizes", empty: true },
     width: { kind: "width", what: "fill, hug or pixels" },
+    hidden: { kind: "bool", what: "true: not shown" },
+  },
+  use: {
+    component: { kind: "text", max: 80, what: "the component: a block like block:hero, or one of the sheet's own by id or name" },
+    way: { kind: "text", max: 40, what: "which of its ways (its variants), like split", empty: true },
+    props: { kind: "map", what: "its choices by name, like {\"Size\": \"Large\"}" },
+    slots: { kind: "slots", what: "what this page gives its slots: words, a picture (yarn:<id>), a link, or {text, href, src, alt}; a list slot takes a list of items, each {slot: value}" },
+    width: { kind: "width", page: true, what: "fill, hug, page, or pixels" },
     hidden: { kind: "bool", what: "true: not shown" },
   },
 };
@@ -220,8 +269,37 @@ function checkProp(type: LayerType, key: string, v: unknown, at: string): unknow
     case "role": return COLOR_ROLES.includes(v as ColorRole) ? v : bad();
     case "bool": return typeof v === "boolean" ? v : bad();
     case "list": return Array.isArray(v) && v.length <= 40 && v.every((x) => typeof x === "string" && x.length <= 120) ? v : bad();
-    case "src": return typeof v === "string" && /^yarn:(logo|yn_[0-9A-Z]{20})$/.test(v) ? v : bad();
+    case "src": return typeof v === "string" && (v === "" || /^yarn:(logo|yn_[0-9A-Z]{20})$/.test(v)) ? v : bad();
+    case "slot": return typeof v === "string" && SLOT_NAME.test(v.trim()) ? v.trim().toLowerCase() : bad();
+    case "map": return v && typeof v === "object" && !Array.isArray(v) && Object.keys(v).length <= 20
+      && Object.entries(v).every(([k, x]) => k.length <= 40 && typeof x === "string" && x.length <= 40) ? v : bad();
+    case "slots": return cleanSlots(v, at);
   }
+}
+/** A slot's name: lower case, so Headline and headline are one. */
+const SLOT_NAME = /^[a-zA-Z][a-zA-Z0-9 -]{0,39}$/;
+const slotPart = (v: unknown): boolean => typeof v === "string" ? v.length <= 4000
+  : !!v && typeof v === "object" && !Array.isArray(v) && Object.entries(v).every(([k, x]) => ["text", "href", "src", "alt"].includes(k) && typeof x === "string" && x.length <= 4000);
+/** What a page gives a component's slots, checked: names as slots are named, values in reason, lists two deep. */
+function cleanSlots(v: unknown, at: string, deep = 0): Record<string, SlotValue> {
+  if (!v || typeof v !== "object" || Array.isArray(v)) fail(`${at}: "slots" is an object, like {"headline": "Coffee by Friday", "picture": "yarn:..."}.`);
+  const out: Record<string, SlotValue> = {};
+  for (const [k, x] of Object.entries(v as Record<string, unknown>)) {
+    const name = k.trim().toLowerCase();
+    if (!SLOT_NAME.test(name) && !(deep && name === "_")) fail(`${at}: "${k}" is not a slot's name.`);
+    if (Array.isArray(x)) {
+      if (deep > 1) fail(`${at}: "${k}" is a list inside a list inside a list: two deep at most.`);
+      if (x.length > 40) fail(`${at}: "${k}" has ${x.length} items: at most 40.`);
+      out[name] = x.map((item, i) => {
+        if (typeof item === "string") return { _: item };
+        if (!item || typeof item !== "object" || Array.isArray(item)) fail(`${at}: item ${i + 1} of "${k}" is an object of its slots, like {"title": "...", "body": "..."}.`);
+        return cleanSlots(item, `${at}, "${k}" item ${i + 1}`, deep + 1);
+      });
+    } else if (x === null) continue;
+    else if (slotPart(x)) out[name] = x as SlotPart;
+    else fail(`${at}: "${k}" is words, a picture (yarn:<id>), a link, {"text", "href", "src", "alt"}, or a list of items.`);
+  }
+  return out;
 }
 
 // ── names, ids and short forms ────────────────────────────────────────────────
@@ -242,7 +320,14 @@ function nameFor(l: Layer): string {
     case "divider": return "Divider";
     case "spacer": return "Space";
     case "piece": return l.kind === "yarn" ? "Yarn" : l.kind === "part" ? "Part" : "Pattern";
+    case "use": return componentWords(l.component);
   }
+}
+/** A component's ref in words: block:call-to-action is "Call to action"; a sheet's own by name is its name. */
+export function componentWords(ref: string): string {
+  const r = ref.trim();
+  if (/^block:/i.test(r)) { const w = r.slice(6).replace(/[-_]+/g, " ").trim(); return w ? w[0].toUpperCase() + w.slice(1) : "Block"; }
+  return /^c\d+$/.test(r) ? "Component" : r.slice(0, 60) || "Component";
 }
 /** Not one already taken: "Text", then "Text 2". Names hold no slash: paths are made of them. */
 function freeName(want: string, taken: Set<string>): string {
@@ -269,7 +354,7 @@ export function makeLayer(input: unknown, o: { id: () => string; at?: string; ta
   let type = raw.type as LayerType | undefined;
   if (!type) {
     const short = LAYER_TYPES.find((t) => t in raw);
-    if (!short) fail(`${at}: say what it is with "type", or a short form: {"text": ...}, {"image": "yarn:..."}, {"button": ...}, {"stack": "row"}, {"grid": 3}, {"field": "email"}, {"icon": "arrow-right"}, {"divider": true}, {"spacer": 4} or {"piece": "pattern", "ref": "pt_..."}.`);
+    if (!short) fail(`${at}: say what it is with "type", or a short form: {"text": ...}, {"image": "yarn:..."}, {"button": ...}, {"stack": "row"}, {"grid": 3}, {"field": "email"}, {"icon": "arrow-right"}, {"divider": true}, {"spacer": 4}, {"piece": "pattern", "ref": "pt_..."} or {"use": "block:hero"}.`);
     type = short!;
     const v = raw[type];
     delete raw[type];
@@ -282,6 +367,7 @@ export function makeLayer(input: unknown, o: { id: () => string; at?: string; ta
     else if (type === "icon") raw.icon = v;
     else if (type === "spacer") raw.size = v;
     else if (type === "piece") raw.kind = v;
+    else if (type === "use") raw.component = v;
   } else delete raw.type;
   if (!LAYER_TYPES.includes(type)) fail(`${at}: there is no layer of type "${type}". The types are ${LAYER_TYPES.join(", ")}.`);
   const { id: _id, name, children, at: devices, ...props } = raw as Record<string, unknown> & { name?: unknown; children?: unknown; at?: unknown };
@@ -298,6 +384,7 @@ export function makeLayer(input: unknown, o: { id: () => string; at?: string; ta
   if (type === "icon" && props.icon == null) fail(`${at}: an icon layer needs "icon": one of ${Object.keys(LAYER_ICONS).slice(0, 12).join(", ")} and more.`);
   if (type === "spacer") out.size = 4;
   if (type === "piece" && (props.kind == null || props.ref == null)) fail(`${at}: a piece needs "kind" (pattern, part or yarn) and "ref", its id.`);
+  if (type === "use" && (typeof props.component !== "string" || !props.component.trim())) fail(`${at}: a component placed on a page needs "use": a block like block:hero, or one of the sheet's own by name.`);
   for (const [k, v] of Object.entries(props)) if (v !== undefined && v !== null) out[k] = checkProp(type, k, v, at);
   if (devices != null) out.at = checkDevices(type, devices, at);
   if (hasChildren(out as unknown as Layer)) {
@@ -374,14 +461,17 @@ export type LayerOp =
   | { op: "remove"; path: string }
   | { op: "wrap"; paths: string[]; in?: Record<string, unknown> }
   | { op: "duplicate"; path: string; name?: string }
-  | { op: "rename"; path: string; name: string };
-export const LAYER_OPS = ["add", "set", "text", "move", "remove", "wrap", "duplicate", "rename"] as const;
+  | { op: "rename"; path: string; name: string }
+  | { op: "slots"; path: string; slots: Record<string, unknown> }
+  | { op: "swap"; path: string; component: string; way?: string }
+  | { op: "detach"; path: string };
+export const LAYER_OPS = ["add", "set", "text", "move", "remove", "wrap", "duplicate", "rename", "slots", "swap", "detach"] as const;
 
 /**
  * Edits to a page's layers, all or none: a copy is changed, and given back with the paths of
  * what changed. `device` on a set writes a change that holds on that device alone.
  */
-export function editLayers(root: Layer, ops: LayerOp[], o: { device?: LayerDevice } = {}): { root: Layer; changed: string[]; made: string[] } {
+export function editLayers(root: Layer, ops: LayerOp[], o: { device?: LayerDevice; components?: FindComponent } = {}): { root: Layer; changed: string[]; made: string[] } {
   if (!Array.isArray(ops) || !ops.length) fail("Give at least one op, like {\"op\": \"text\", \"path\": \"Hero/Headline\", \"text\": \"...\"}.");
   if (ops.length > 100) fail("At most 100 ops at once.");
   const page = clone(root);
@@ -471,6 +561,35 @@ export function editLayers(root: Layer, ops: LayerOp[], o: { device?: LayerDevic
       copy.name = freeName(typeof op.name === "string" && op.name.trim() ? op.name : f.layer.name, namesIn(f.parent!));
       f.parent!.children.splice(f.index + 1, 0, copy);
       made.push(copy.id); touched.add(copy.id);
+    } else if (op.op === "slots" || op.op === "swap" || op.op === "detach") {
+      const f = findLayer(page, op.path);
+      if (f.layer.type !== "use") fail(`Op ${n}: "${f.path || "the page"}" is a ${f.layer.type}, not a component placed on the page.`);
+      const u = f.layer as UseLayer;
+      if (op.op === "slots") {
+        const given = cleanSlots(op.slots, `Op ${n}, "${f.path}"`);
+        const nulls = Object.entries((op.slots ?? {}) as Record<string, unknown>).filter(([, v]) => v === null).map(([k]) => k.trim().toLowerCase());
+        const next: Record<string, SlotValue> = { ...u.slots, ...given };
+        for (const k of nulls) delete next[k];
+        if (Object.keys(next).length) u.slots = next; else delete u.slots;
+      } else if (op.op === "swap") {
+        if (typeof op.component !== "string" || !op.component.trim()) fail(`Op ${n}: say which component to swap "${f.path}" for: "component".`);
+        if (o.components && !o.components(op.component)) fail(`Op ${n}: there is no component "${op.component}".`);
+        u.component = op.component.trim();
+        if (op.way != null) u.way = String(op.way); else delete u.way;
+      } else {
+        if (!o.components) fail(`Op ${n}: a component can be detached only on a sheet.`);
+        const ex = expandUse(u, o.components!);
+        if (!ex) fail(`Op ${n}: there is no component "${u.component}" to detach "${f.path}" from.`);
+        if (!ex!.root) fail(`Op ${n}: ${ex!.def.name} is a code component, and has no layers to detach into. Remove it, or build those layers with add.`);
+        const plain = renumber(ex!.root!, id);
+        walkLayers(plain, (x) => { delete x.slot; if (hasChildren(x)) delete x.list; });
+        plain.name = u.name;
+        if (!f.parent) fail(`Op ${n}: the page itself is not a component.`);
+        f.parent!.children.splice(f.index, 1, plain);
+        made.push(plain.id); touched.add(plain.id);
+        return;
+      }
+      touched.add(u.id);
     } else if (op.op === "wrap") {
       if (!Array.isArray(op.paths) || !op.paths.length) fail(`Op ${n}: "paths" lists the layers to wrap, side by side in one stack or grid.`);
       const found = op.paths.map((p) => findLayer(page, p));
@@ -538,10 +657,12 @@ const steps = (p: StackLayer["pad"]): boolean => p != null && (Array.isArray(p) 
  * How a layer sizes itself in its parent: along a row, or across a column. Not said, it follows
  * its parent's "align", as in Figma: a centred column centres it, the default stretches it.
  */
+/** The room at the sides of a layer as wide as the page: its content in the centred column. */
+const PAGE_SIDES = "padding-inline:max(var(--page-side),calc((100% - var(--page)) / 2))";
 function sizing(width: LayerWidth | "hug" | "fill" | undefined, parent: LayerParent | null, fallback?: "fill" | "hug"): string[] {
   const w = width ?? fallback;
   const row = parent?.type === "stack" && parent.dir === "row";
-  if (w === "page") return ["align-self:stretch", "width:auto", "padding-inline:max(var(--page-side),calc((100% - var(--page)) / 2))"];
+  if (w === "page") return ["align-self:stretch", "width:auto", PAGE_SIDES];
   if (typeof w === "number") return [`width:${w}px`, "max-width:100%", "flex:0 0 auto"];
   if (!parent) return [];
   if (parent.type === "grid") return w === "hug" ? ["justify-self:start", "width:fit-content"] : ["min-width:0"];
@@ -559,7 +680,13 @@ const small = (l: Layer): boolean => l.type === "button" || l.type === "icon" ||
   || (l.type === "image" && typeof l.width === "number" && l.width <= 240)
   || (l.type === "text" && ["label", "small", "eyebrow"].includes(l.style));
 /** Where a row turns into a column: as it says, or on a phone unless all it holds is small. */
-export const collapseOf = (l: StackLayer): "mobile" | "tablet" | "never" => l.collapse ?? (l.children.length && l.children.every(small) ? "never" : "mobile");
+/** Whether a layer is seen on a phone: what is hidden there does not decide how its row lays out. */
+const onPhone = (l: Layer) => (l.at?.mobile?.hidden ?? l.at?.tablet?.hidden ?? l.hidden) !== true;
+export const collapseOf = (l: StackLayer): "mobile" | "tablet" | "never" => {
+  if (l.collapse) return l.collapse;
+  const seen = l.children.filter(onPhone);
+  return seen.length && seen.every(small) ? "never" : "mobile";
+};
 
 /** A layer's own CSS, its tablet changes and its phone changes, as declarations. */
 function declsFor(l: Layer, parent: LayerParent | null, v: Record<string, unknown>, device: LayerDevice | null): string[] {
@@ -694,9 +821,230 @@ function collapsedChild(l: Layer, parent: LayerParent | null, device: LayerDevic
   const collapse = collapseOf(parent);
   if (!(collapse === "tablet" || (collapse === "mobile" && device === "mobile"))) return [];
   const w = (l as { width?: LayerWidth }).width;
-  if (typeof w === "number") return ["width:auto", "max-width:100%"];
+  // A small picture (a logo, a face) keeps its size; a wider box takes the column's width.
+  if (typeof w === "number") return l.type === "image" && w <= 240 ? ["max-width:100%"] : ["width:auto", "max-width:100%"];
   if (l.type === "button" || l.type === "icon" || l.type === "field") return [];
   return ["flex:0 0 auto", "align-self:stretch"];
+}
+
+// ── components: a layer that is one, drawn from it ────────────────────────────
+/** One way of a component (a variant): its layers, or, for a code component, its HTML and CSS. */
+export interface ComponentWayDef { name: string; layers?: Layer; html?: string; css?: string }
+/** A choice a page makes of a component, like Size: each option sets layer properties by path. */
+export interface ComponentPropDef { name: string; options: string[]; default: string; sets: { path: string; prop: string; values: Record<string, unknown> }[] }
+/** What drawing a component needs of it: a block or one of the sheet's own. */
+export interface ComponentDef { id: string; name: string; ways: ComponentWayDef[]; props?: ComponentPropDef[] }
+/** A component by what a page calls it (block:hero, c3, Header), or null when there is none. */
+export type FindComponent = (ref: string) => ComponentDef | null;
+export type SlotKind = "text" | "image" | "button" | "link" | "icon" | "field" | "list";
+export interface SlotInfo { name: string; kind: SlotKind; layer: string; item?: SlotInfo[] }
+
+const SLOT_KIND: Record<string, SlotKind> = { text: "text", image: "image", button: "button", icon: "icon", field: "field", stack: "link", grid: "link" };
+/** A stack's slot is the picture behind it when it has one ("image"), else where it links. */
+const kindOf = (l: Layer): SlotKind | undefined => (l.type === "stack" && "image" in l ? "image" : SLOT_KIND[l.type]);
+/** A component's slots, in order, each once: a list's are its items', from its first layer. */
+export function slotsIn(root: Layer): SlotInfo[] {
+  const out: SlotInfo[] = [], seen = new Set<string>();
+  const visit = (l: Layer) => {
+    if (l.slot && !seen.has(l.slot)) {
+      seen.add(l.slot);
+      if (hasChildren(l) && l.list) { out.push({ name: l.slot, kind: "list", layer: l.name, item: l.children[0] ? slotsIn(l.children[0]) : [] }); return; }
+      const kind = kindOf(l);
+      if (kind) out.push({ name: l.slot, kind, layer: l.name });
+    }
+    if (hasChildren(l) && !(l.slot && l.list)) for (const c of l.children) visit(c);
+  };
+  visit(root);
+  return out;
+}
+/** A code component's slots: data-slot (words), data-slot-src (a picture) and data-slot-href (a link). */
+export function slotsInCode(html: string): SlotInfo[] {
+  const out: SlotInfo[] = [], seen = new Set<string>();
+  for (const m of html.matchAll(/\sdata-slot(-src|-href)?="([^"]+)"/g)) {
+    const name = m[2].trim().toLowerCase();
+    if (seen.has(name)) continue;
+    seen.add(name);
+    out.push({ name, kind: m[1] === "-src" ? "image" : m[1] === "-href" ? "link" : "text", layer: name });
+  }
+  return out;
+}
+/** A component's slots: its first way's, then any another way has besides. */
+export function slotsOf(c: ComponentDef): SlotInfo[] {
+  const out: SlotInfo[] = [];
+  for (const w of c.ways) for (const x of w.layers ? slotsIn(w.layers) : slotsInCode(w.html ?? "")) if (!out.some((y) => y.name === x.name)) out.push(x);
+  return out;
+}
+
+const SRC = /^yarn:(logo|yn_[0-9A-Z]{20})$/;
+const partText = (v: SlotPart | undefined, k: "text" | "href" | "src" = "text") => (typeof v === "string" ? v : v?.[k]);
+/** A slot given what the page gives it, or marked empty, drawn as its name. */
+function putSlot(l: Layer, v: SlotValue | undefined, empty: Map<Layer, string>) {
+  const part = Array.isArray(v) ? undefined : v;
+  switch (l.type) {
+    case "text": { const t = partText(part); if (t?.trim()) l.text = t; break; }
+    case "button": { const t = partText(part); if (t?.trim()) l.text = t; const h = typeof part === "object" ? part.href : undefined; if (h) l.href = h; break; }
+    case "image": { const src = typeof part === "string" ? part : part?.src; if (src && SRC.test(src)) l.src = src; if (typeof part === "object" && part.alt != null) l.alt = part.alt; break; }
+    case "icon": { const ic = partText(part); if (ic && LAYER_ICONS[ic]) l.icon = ic; break; }
+    case "field": { const t = partText(part); if (t?.trim()) l.label = t; break; }
+    case "stack": {
+      if ("image" in l) { const src = typeof part === "string" ? part : part?.src; if (src && SRC.test(src)) l.image = src; else if (!l.image) delete l.image; break; }
+      const h = typeof part === "string" ? part : part?.href; if (h) l.link = h; break;
+    }
+  }
+  if ((l.type === "text" || l.type === "button") && !l.text.trim()) empty.set(l, l.name);
+  if (l.type === "image" && !l.src) empty.set(l, l.name);
+}
+const tpl0 = (l: LayerParent) => l.children[0];
+/** A component's layers given a page's slots: a list's first layer once for each item. */
+function fillSlots(l: Layer, values: Record<string, SlotValue>, empty: Map<Layer, string>) {
+  if (l.slot && hasChildren(l) && l.list) {
+    const items = values[l.slot];
+    if (Array.isArray(items) && items.length && l.children.length) {
+      const inItem = slotsIn(tpl0(l)), first = (inItem.find((x) => x.kind === "text" || x.kind === "button") ?? inItem[0])?.name;
+      const tpl = l.children[0];
+      l.children = items.map((item, i) => {
+        const c = clone(tpl);
+        walkLayers(c, (x) => { x.id = `${x.id}_${i}`; });
+        if (i) c.name = `${tpl.name} ${i + 1}`;
+        const own: Record<string, SlotValue> = {};
+        for (const [k, x] of Object.entries(item)) own[k === "_" && first ? first : k] = x;
+        fillSlots(c, own, empty);
+        return c;
+      });
+    } else for (const c of l.children) fillSlots(c, {}, empty);
+    return;
+  }
+  if (l.slot) putSlot(l, values[l.slot], empty);
+  if (hasChildren(l)) for (const c of l.children) fillSlots(c, values, empty);
+}
+/** A component drawn for one page: its layers, or its code, and the slots left empty, by id. */
+export interface Expansion { def: ComponentDef; way: string; wayKnown: boolean; root?: Layer; code?: { html: string; css: string; scope: string }; empty: Map<string, string> }
+/**
+ * A component placed on a page, as that page draws it: its way, its choices set, its slots
+ * filled, and every id made the page's own (the instance's, then the component's, so a page that
+ * uses it twice has no id twice). Null when there is no such component.
+ */
+export function expandUse(use: UseLayer, find: FindComponent): Expansion | null {
+  const def = find(use.component);
+  if (!def || !def.ways.length) return null;
+  const want = use.way?.trim().toLowerCase();
+  const known = want ? def.ways.find((w) => w.name.toLowerCase() === want) : undefined;
+  const way = known ?? def.ways[0];
+  const values = use.slots ?? {};
+  if (way.layers == null) {
+    const scope = `kc_${def.id.replace(/[^a-zA-Z0-9]/g, "")}`;
+    const filled = fillCode(way.html ?? "", values);
+    return { def, way: way.name, wayKnown: !want || !!known, code: { html: filled.html, css: scopeCss(way.css ?? "", `.${scope}`), scope }, empty: new Map(filled.empty.map((n) => [`${use.id}:${n}`, n])) };
+  }
+  const root = clone(way.layers);
+  for (const p of def.props ?? []) {
+    const asked = Object.entries(use.props ?? {}).find(([k]) => k.toLowerCase() === p.name.toLowerCase())?.[1];
+    const chosen = p.options.find((x) => x.toLowerCase() === String(asked ?? "").toLowerCase()) ?? p.default;
+    for (const set of p.sets) {
+      let at: Layer | null = null;
+      try { at = findLayer(root, set.path).layer; } catch { at = null; }
+      if (!at || !(chosen in set.values)) continue;
+      const v = set.values[chosen];
+      if (v === null) delete (at as unknown as Record<string, unknown>)[set.prop]; else (at as unknown as Record<string, unknown>)[set.prop] = v;
+    }
+  }
+  const holes = new Map<Layer, string>();
+  fillSlots(root, values, holes);
+  walkLayers(root, (x) => { x.id = `${use.id}_${x.id}`; });
+  root.name = use.name;
+  if (use.width != null && (root.type === "stack" || root.type === "grid")) root.width = use.width;
+  if (use.hidden) root.hidden = true;
+  if (use.at) for (const d of ["tablet", "mobile"] as const) if (use.at[d]) root.at = { ...root.at, [d]: { ...root.at?.[d], ...use.at[d] } };
+  return { def, way: way.name, wayKnown: !want || !!known, root, empty: new Map([...holes].map(([l, n]) => [l.id, n])) };
+}
+/**
+ * What a placed component leaves empty, by the names a page fills them by: each empty slot, and
+ * each list given no items once (not each layer of the one item drawn in its place), with where
+ * it is inside the component and the list it is an item's slot of.
+ */
+export function emptyOf(use: UseLayer, ex: Expansion): { slot: string; at: string; list?: string; whole?: boolean }[] {
+  if (!ex.root) return [...new Set(ex.empty.values())].map((n) => ({ slot: n, at: "" }));
+  const out: { slot: string; at: string; list?: string; whole?: boolean }[] = [], done = new Set<string>();
+  const walk = (l: Layer, path: string, list: string | undefined) => {
+    if (l.slot && hasChildren(l) && l.list) {
+      const given = list ? undefined : use.slots?.[l.slot];
+      const inside: string[] = [];
+      walkLayers(l, (x) => { if (ex.empty.has(x.id)) inside.push(x.id); });
+      if (!(Array.isArray(given) && given.length) && inside.length && !list) {
+        inside.forEach((x) => done.add(x));
+        out.push({ slot: l.slot, at: path, whole: true });
+        return;
+      }
+      for (const c of l.children) walk(c, path ? `${path}/${c.name}` : c.name, l.slot);
+      return;
+    }
+    if (ex.empty.has(l.id) && !done.has(l.id)) out.push({ slot: l.slot ?? ex.empty.get(l.id)!.toLowerCase(), at: path, ...(list ? { list } : {}) });
+    if (hasChildren(l)) for (const c of l.children) walk(c, path ? `${path}/${c.name}` : c.name, list);
+  };
+  walk(ex.root, "", undefined);
+  return out;
+}
+/**
+ * A component's own layers with slots filled, for what it says on every page that does not say
+ * otherwise (a header's links, say). Its slots stay slots, and a list's items each get ids of
+ * their own. Given as a page gives them: "_" in a list's item is its first words.
+ */
+export function fillComponent(root: Layer, values: Record<string, unknown>): Layer {
+  const given = cleanSlots(values, "slots");
+  const out = clone(root);
+  fillSlots(out, given, new Map());
+  const id = nextIdFrom(root);
+  const seen = new Set<string>();
+  walkLayers(out, (x) => { if (x.id.includes("_") || seen.has(x.id)) x.id = id(); seen.add(x.id); });
+  return out;
+}
+/** A code component's HTML with a page's slots: words in data-slot, pictures in data-slot-src, links in data-slot-href. */
+function fillCode(html: string, values: Record<string, SlotValue>): { html: string; empty: string[] } {
+  const empty: string[] = [];
+  const val = (n: string) => { const v = values[n.trim().toLowerCase()]; return Array.isArray(v) ? undefined : v; };
+  let out = html.replace(/<([a-zA-Z][a-zA-Z0-9]*)\b([^>]*?)\sdata-slot="([^"]+)"([^>]*)>([\s\S]*?)<\/\1>/g, (all, tag: string, a: string, name: string, b: string, inner: string) => {
+    const t = partText(val(name));
+    if (t?.trim()) return `<${tag}${a} data-slot="${name}"${b}>${inlineText(t)}</${tag}>`;
+    if (inner.replace(/<[^>]*>/g, "").trim()) return all;
+    empty.push(name);
+    return `<${tag}${a} data-slot="${name}"${b} data-empty="${escAttr(name)}">${escHtml(name)}</${tag}>`;
+  });
+  out = out.replace(/<img\b([^>]*?)\sdata-slot-src="([^"]+)"([^>]*)>/g, (all, a: string, name: string, b: string) => {
+    const v = val(name), src = typeof v === "string" ? v : v?.src;
+    if (!src || !SRC.test(src)) return all;
+    const alt = typeof v === "object" && v.alt != null ? v.alt : null;
+    const strip = (x: string) => x.replace(/\ssrc="[^"]*"/g, "").replace(alt != null ? /\salt="[^"]*"/g : /$^/, "");
+    return `<img${strip(a)} src="${escAttr(src)}"${alt != null ? ` alt="${escAttr(alt)}"` : ""} data-slot-src="${name}"${strip(b)}>`;
+  });
+  out = out.replace(/<a\b([^>]*?)\sdata-slot-href="([^"]+)"([^>]*)>/g, (all, a: string, name: string, b: string) => {
+    const h = partText(val(name), "href");
+    return h ? `<a${a.replace(/\shref="[^"]*"/g, "")} href="${escAttr(h)}" data-slot-href="${name}"${b.replace(/\shref="[^"]*"/g, "")}>` : all;
+  });
+  return { html: out, empty };
+}
+/**
+ * CSS kept to one component: every selector put under `scope`, inside @media and @supports too;
+ * html, body and :root become the component itself. @keyframes and @font-face stand as they are.
+ */
+export function scopeCss(css: string, scope: string): string {
+  const text = css.replace(/\/\*[\s\S]*?\*\//g, "");
+  let out = "", i = 0;
+  const block = (from: number): number => { let d = 0; for (let j = from; j < text.length; j++) { if (text[j] === "{") d++; else if (text[j] === "}" && --d === 0) return j; } return text.length - 1; };
+  while (i < text.length) {
+    const open = text.indexOf("{", i);
+    if (open < 0) break;
+    const head = text.slice(i, open).trim(), end = block(open);
+    const body = text.slice(open + 1, end);
+    if (/^@(media|supports|container|layer)\b/i.test(head)) out += `${head}{${scopeCss(body, scope)}}`;
+    else if (head.startsWith("@")) out += `${head}{${body}}`;
+    else {
+      const sels = head.split(/,(?![^(]*\))/).map((x) => x.trim()).filter(Boolean)
+        .map((x) => (/^(html|body|:root)\b/.test(x) ? x.replace(/^(html|body|:root)(\s+(body)\b)?/, scope) : `${scope} ${x}`));
+      out += `${[...new Set(sels)].join(",")}{${body}}`;
+    }
+    i = end + 1;
+  }
+  return out;
 }
 
 export interface Compiled {
@@ -705,6 +1053,10 @@ export interface Compiled {
   /** Each layer's path, by id. */
   paths: Record<string, string>;
 }
+/** How a slot no page has filled is drawn on the sheet: dashed, in its layer's place. A page put to use hides it (EMPTY_HIDE). */
+const EMPTY_CSS = "[data-empty]{outline:2px dashed color-mix(in srgb,currentColor 40%,transparent)!important;outline-offset:-2px;color:color-mix(in srgb,currentColor 60%,transparent)!important;background:color-mix(in srgb,currentColor 5%,transparent)!important;box-shadow:none!important}div[data-empty]{display:flex!important;align-items:center;justify-content:center;min-height:120px;font:600 14px/1.3 var(--font-body)}";
+/** For a page put to use (the download): what a page left empty is not there. */
+export const EMPTY_HIDE = "[data-empty]{display:none!important}";
 const TABLET = "@media (max-width:1024px)";
 const PHONE = "@media (max-width:600px)";
 /**
@@ -712,28 +1064,60 @@ const PHONE = "@media (max-width:600px)";
  * its path in data-k, and CSS only from its properties and the brand's tokens. The rules for a
  * tablet and a phone are media queries, so the same code is right at any width.
  */
-export function compileLayers(root: Layer, o: { pieceSrc?: (p: PieceLayer) => string } = {}): Compiled {
+export function compileLayers(root: Layer, o: { pieceSrc?: (p: PieceLayer) => string; components?: FindComponent; main?: boolean } = {}): Compiled {
   const css: string[] = [], tablet: string[] = [], phone: string[] = [], paths: Record<string, string> = {};
   const rule = (sel: string, decls: string[]) => (decls.length ? `${sel}{${dedupe(decls).join(";")}}` : "");
-  const html = (l: Layer, parent: LayerParent | null, path: string): string => {
+  // Components drawn on this page: the slots they leave empty, their code's CSS, and how deep they go.
+  const holes = new Map<string, string>(), codeCss = new Map<string, string>();
+  // A component's main frame: its own slots with nothing in them are drawn as their names.
+  if (o.main) walkLayers(root, (l) => {
+    if (!l.slot) return;
+    if ((l.type === "text" || l.type === "button") && !l.text.trim()) holes.set(l.id, l.name);
+    if (l.type === "image" && !l.src) holes.set(l.id, l.name);
+  });
+  let depth = 0, missing = false;
+  const html = (l: Layer, parent: LayerParent | null, path: string, also = ""): string => {
     paths[l.id] = path;
+    if (l.type === "use") {
+      const ex = depth < 6 && o.components ? expandUse(l, o.components) : null;
+      const at = ` class="k${l.id}${also ? ` ${also}` : ""}" data-k="${escAttr(path)}"`;
+      if (!ex) { missing = true; return `<div${at} data-missing="${escAttr(l.component)}">${escHtml(depth >= 6 ? `${l.name}: components inside components go six deep at most` : `${l.name}: there is no component "${l.component}"`)}</div>`; }
+      for (const [id, name] of ex.empty) holes.set(id, name);
+      if (ex.code) {
+        codeCss.set(ex.code.scope, ex.code.css);
+        css.push(rule(`.k${l.id}`, [l.hidden ? "display:none" : "display:block", ...sizing(l.width ?? "fill", parent, "fill")]));
+        return `<div class="k${l.id} ${ex.code.scope}${also ? ` ${also}` : ""}" data-k="${escAttr(path)}">${ex.code.html}</div>`;
+      }
+      depth++;
+      const out = html(ex.root!, parent, path, `k${l.id}${also ? ` ${also}` : ""}`);
+      depth--;
+      return out;
+    }
     const cls = `k${l.id}`, sel = `.${cls}`;
     const merged = (dev: LayerDevice | null): Record<string, unknown> => ({ ...l, ...(dev === "tablet" || dev === "mobile" ? l.at?.tablet : {}), ...(dev === "mobile" ? l.at?.mobile : {}) });
     css.push(rule(sel, declsFor(l, parent, l as unknown as Record<string, unknown>, null)));
     for (const dev of ["tablet", "mobile"] as const) {
       const own = l.at?.[dev] ? declsFor({ ...l, at: { [dev]: { ...(dev === "mobile" ? l.at?.tablet : {}), ...l.at[dev] } } } as Layer, parent, merged(dev), dev) : [];
       const decls = [...autoRules(merged(dev) as unknown as Layer, dev), ...collapsedChild(l, parent, dev), ...own];
+      // Padding changed on a device is all four sides: a page-wide layer keeps its room at the sides.
+      if (merged(dev).width === "page" && decls.some((x) => x.startsWith("padding:"))) decls.push(PAGE_SIDES);
       (dev === "tablet" ? tablet : phone).push(rule(sel, decls));
     }
-    const k = ` class="${cls}" data-k="${escAttr(path)}"`;
+    const k = ` class="${cls}${also ? ` ${also}` : ""}" data-k="${escAttr(path)}"`;
     const kids = () => (hasChildren(l) ? l.children.map((c) => html(c, l, path ? `${path}/${c.name}` : c.name)).join("") : "");
+    // A slot no page has filled: drawn as its name, in a dashed box, and left out of a page put to use.
+    const hole = holes.get(l.id);
+    if (hole != null) {
+      const tag = l.type === "text" ? textTag(l) : l.type === "button" ? "span" : "div";
+      return `<${tag}${k} data-empty="${escAttr(hole)}">${escHtml(hole)}</${tag}>`;
+    }
     switch (l.type) {
       case "stack": {
         const tag = l.link ? "a" : l.tag ?? "div";
         return `<${tag}${k}${l.link ? ` href="${escAttr(l.link)}"` : ""}>${kids()}</${tag}>`;
       }
       case "grid": return `<div${k}>${kids()}</div>`;
-      case "text": { const tag = TEXT_STYLES[l.style].tag; return `<${tag}${k}>${inlineText(l.text)}</${tag}>`; }
+      case "text": { const tag = textTag(l); return `<${tag}${k}>${inlineText(l.text)}</${tag}>`; }
       case "image": return `<img${k} src="${escAttr(l.src)}" alt="${escAttr(l.alt)}">`;
       case "button": return `<a${k} href="${escAttr(l.href || "#")}"><span>${escHtml(l.text)}</span>${l.icon ? iconSvg(l.icon, 18) : ""}</a>`;
       case "field": {
@@ -752,10 +1136,17 @@ export function compileLayers(root: Layer, o: { pieceSrc?: (p: PieceLayer) => st
     }
   };
   const body = html(root, null, "");
-  const base = `[data-k]{box-sizing:border-box}[data-k] a{color:inherit}`;
+  // Kept weaker than any layer's own rule (:where weighs nothing), so a button's colour is its own.
+  const base = `[data-k]{box-sizing:border-box}:where([data-k]) a{color:inherit}`;
   const media = (q: string, list: string[]) => { const r = list.filter(Boolean).join(""); return r ? `${q}{${r}}` : ""; };
-  return { html: body, css: [base, ...css.filter(Boolean), media(TABLET, tablet), media(PHONE, phone)].filter(Boolean).join("\n"), paths };
+  const marks = [
+    holes.size ? EMPTY_CSS : "",
+    missing ? "[data-missing]{display:block;padding:24px;outline:2px dashed #c8281a;outline-offset:-2px;color:#c8281a;font:600 14px/1.4 var(--font-body)}" : "",
+  ];
+  return { html: body, css: [base, ...codeCss.values(), ...css.filter(Boolean), media(TABLET, tablet), media(PHONE, phone), ...marks].filter(Boolean).join("\n"), paths };
 }
+/** The element a text layer is: its style's, or a heading of its own level. */
+const textTag = (l: TextLayer) => (l.level != null && TEXT_STYLES[l.style].tag.startsWith("h") ? (l.level ? `h${l.level}` : "p") : TEXT_STYLES[l.style].tag);
 function iconSvg(name: string, size: number): string {
   const inner = LAYER_ICONS[name] ?? LAYER_ICONS["circle-check"];
   return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
@@ -763,7 +1154,7 @@ function iconSvg(name: string, size: number): string {
 
 // ── an outline, for a model ───────────────────────────────────────────────────
 /** One line for each layer, indented: its type, its name, and a few words of what it holds. */
-export function outlineLayers(root: Layer, o: { max?: number } = {}): string {
+export function outlineLayers(root: Layer, o: { max?: number; components?: FindComponent } = {}): string {
   const lines: string[] = [];
   const max = o.max ?? 400;
   const line = (l: Layer, depth: number) => {
@@ -778,6 +1169,15 @@ export function outlineLayers(root: Layer, o: { max?: number } = {}): string {
     if (l.type === "icon") bits.push(l.icon);
     if (l.type === "spacer") bits.push(`size ${l.size}`);
     if (l.type === "piece") bits.push(l.kind, l.ref);
+    if (l.type === "use") {
+      const ex = o.components ? expandUse(l, o.components) : null;
+      bits.push(ex && !/^block:/i.test(ex.def.id) ? `${ex.def.name}, ${ex.def.id}` : l.component, ...(ex ? [`way ${ex.way}`] : l.way ? [`way ${l.way}`] : []));
+      const given = Object.keys(l.slots ?? {});
+      if (given.length) bits.push(`slots ${given.join(", ")}`);
+      const empty = ex ? [...new Set(emptyOf(l, ex).map((x) => (x.list ? `${x.list}/${x.slot}` : x.whole ? `${x.slot} [no items]` : x.slot)))] : [];
+      if (empty.length) bits.push(`empty: ${empty.join(", ")}`);
+      if (o.components && !ex) bits.push("no such component");
+    }
     if (l.hidden) bits.push("hidden");
     if (l.at) bits.push(`changes on ${Object.keys(l.at).map((d) => (d === "mobile" ? "phone" : d)).join(" and ")}`);
     lines.push(`${"  ".repeat(depth)}- ${l.type} "${l.name}"${bits.length ? ` (${bits.join(", ")})` : ""}`);
@@ -815,12 +1215,40 @@ function onHex(swatch: Swatch, f: LayerFill): string | null {
  * it sits on, pictures without alt text, empty words, headings out of order, small type and
  * small buttons on a phone, and more than one primary button in a view.
  */
-export function checkLayers(root: Layer, swatch: Swatch): LayerCheck[] {
+export function checkLayers(root: Layer, swatch: Swatch, o: { components?: FindComponent } = {}): LayerCheck[] {
   const out: LayerCheck[] = [];
-  const say = (level: LayerCheck["level"], path: string, message: string) => out.push({ level, path, message: `"${path || "the page"}": ${message}` });
+  // Inside a placed component, a problem is fixed in the component, or through its slots.
+  let inside: { name: string; block: boolean } | null = null;
+  const say = (level: LayerCheck["level"], path: string, message: string, own = false) => out.push({ level, path, message: `"${path || "the page"}": ${message}${inside && !own ? ` It is inside ${inside.block ? `the ${inside.name} block: detach it, or copy the block (edit_components copy), to change it` : `${inside.name}: change it on its main frame, and every page has it`}.` : ""}` });
   let lastHeading = 0, h1s = 0;
+  const holes = new Set<string>();
   const visit = (l: Layer, path: string, bg: string, ink: string, hiddenBy: boolean) => {
+    if (l.type === "use") {
+      const ex = o.components ? expandUse(l, o.components) : null;
+      if (!ex) { if (o.components) say("error", path, `there is no component "${l.component}". list_blocks names the blocks and this sheet's components.`); return; }
+      if (!ex.wayKnown) say("warning", path, `${ex.def.name} has no way "${l.way}", so it is drawn ${ex.way}. Its ways: ${ex.def.ways.map((w) => w.name).join(", ")}.`);
+      const known = new Set(slotsOf(ex.def).map((x) => x.name));
+      for (const k of Object.keys(l.slots ?? {})) if (!known.has(k)) say("warning", path, `${ex.def.name} has no slot "${k}". Its slots: ${[...known].join(", ") || "none"}.`);
+      if (!ex.root) {
+        for (const n of new Set(ex.empty.values())) if (!(l.hidden || hiddenBy)) say("warning", path, `its slot "${n}" is empty: give it with {"op": "slots", "path": "${path}", "slots": {"${n}": "..."}}, or it is left out of the page.`, true);
+        return;
+      }
+      for (const id of ex.empty.keys()) holes.add(id);
+      if (!(l.hidden || hiddenBy)) for (const e of emptyOf(l, ex)) {
+        const at = e.at ? `${path}/${e.at}` : path;
+        say("warning", at, e.whole
+          ? `the list "${e.slot}" has no items: one is drawn as dashed boxes here, and the list is left out of the page. Give them with {"op": "slots", "path": "${path}", "slots": {"${e.slot}": [...]}}.`
+          : e.list ? `the slot "${e.slot}" of this item of "${e.list}" is empty: it is drawn as a dashed box here, and left out of the page. Give it in that item, with the slots op on "${path}".`
+          : `the slot "${e.slot}" is empty: it is drawn as a dashed box here, and left out of the page. Give it with {"op": "slots", "path": "${path}", "slots": {"${e.slot}": "..."}}.`, true);
+      }
+      const was = inside;
+      inside = { name: ex.def.name, block: /^block:/i.test(ex.def.id) };
+      visit(ex.root, path, bg, ink, hiddenBy);
+      inside = was;
+      return;
+    }
     const hidden = hiddenBy || l.hidden === true;
+    if (holes.has(l.id)) return;
     let here = bg, color = ink;
     if (l.type === "stack" && l.fill && l.fill !== "none") { here = fillHex(swatch, l.fill) ?? bg; color = onHex(swatch, l.fill) ?? ink; }
     if (l.type === "stack" && l.image) here = "";
@@ -834,17 +1262,21 @@ export function checkLayers(root: Layer, swatch: Swatch): LayerCheck[] {
         const r = contrastOf(fg, here);
         if (r < need) say("error", path, `its text (${fg}) on ${here} is ${r.toFixed(1)} to 1, and it needs ${need}. ${l.color ? `Try "color": "text", or another fill behind it.` : "Give it a \"color\", or change the fill behind it."}`);
       } else if (!l.color) say("warning", path, "it sits on a picture: check it reads, or put it on a fill.");
-      const level = look.tag.startsWith("h") ? Number(look.tag.slice(1)) : 0;
+      const tag = textTag(l);
+      const level = tag.startsWith("h") ? Number(tag.slice(1)) : 0;
       if (level) {
         if (level === 1) h1s++;
-        if (lastHeading && level > lastHeading + 1) say("warning", path, `a heading of level ${level} after level ${lastHeading}: a level is skipped. Use ${TEXT_STYLE_NAMES.find((s) => TEXT_STYLES[s].tag === `h${lastHeading + 1}`)}.`);
+        if (lastHeading && level > lastHeading + 1) say("warning", path, `a heading of level ${level} after level ${lastHeading}: a level is skipped. Use ${TEXT_STYLE_NAMES.find((s) => TEXT_STYLES[s].tag === `h${lastHeading + 1}`)}, or keep its look and give it "level": ${lastHeading + 1}.`);
         if (!lastHeading && level > 1) say("warning", path, `the first heading on the page is level ${level}: start with h1 or display.`);
         lastHeading = level;
       }
       const phonePx = TEXT_STYLES[(l.at?.mobile?.style as TextStyle) ?? (l.at?.tablet?.style as TextStyle) ?? l.style].phone;
       if (phonePx < 16 && l.text.length > 140) say("warning", path, `${l.text.length} characters at ${phonePx}px reads small on a phone: use "body" for running text.`);
     }
-    if (!hidden && l.type === "image" && !l.alt.trim()) say("warning", path, "the picture has no alt text: say what it shows.");
+    if (!hidden && l.type === "image" && !l.alt.trim()) {
+      if (inside && l.slot) say("warning", path, `the picture has no alt text: give it with its picture, {"${l.slot}": {"src": "${l.src || "yarn:..."}", "alt": "what it shows"}}.`, true);
+      else say("warning", path, "the picture has no alt text: say what it shows.");
+    }
     if (!hidden && l.type === "button") {
       if (!l.text.trim()) say("error", path, "the button has no words.");
       const size = (l.at?.mobile?.size as string) ?? l.size ?? "md";

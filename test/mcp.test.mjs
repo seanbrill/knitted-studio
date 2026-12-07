@@ -994,6 +994,54 @@ test("pages of layers: a page built in five small calls, changed by path, with i
   assert.match(JSON.stringify(guide), /Spacing steps: 0 is 0, 1 is 4/);
 });
 
+test("blocks and components: a whole page from blocks in one call, the sheet's Header on it, its slots filled by path, and a component changed once for every page", async () => {
+  const engine = { renderDesign: async () => Buffer.from("png"), forModel: async (b) => b };
+  const t = toolByName();
+  const d = await tools.create_design({ projectId: project.id, name: "Blocks" });
+  const list = await t.list_blocks.handler({}, { store });
+  assert.ok(list.blocks.some((l) => /^block:hero \(Hero\): .*Ways: Centred, Split, Picture behind, With a form\. Slots: eyebrow \(text\), headline \(text\)/.test(l)));
+  const hero = await t.list_blocks.handler({ block: "hero" }, { store });
+  assert.deepEqual(hero.ways, ["Centred", "Split", "Picture behind", "With a form"]);
+  assert.ok(hero.slots.some((x) => x.name === "picture" && x.kind === "image"));
+  const made = await t.edit_components.handler({ designId: d.id, ops: [{ op: "copy", block: "header", ways: ["Logo left"] }, { op: "copy", block: "footer", ways: ["Simple"] }] }, { store });
+  assert.deepEqual(made.made, ["Header (c1)", "Footer (c2)"]);
+  assert.match(made.components[0], /^Header \(c1\): ways Logo left \(main frame f\d+\); slots logo \(image\), links \[link \(link\), label \(text\)\]/);
+  assert.match(made.next, /view_design/);
+  const args = { designId: d.id, name: "Home", blocks: [
+    { block: "hero", way: "Split", slots: { headline: "Coffee roasted on Tuesday", body: "In your cup by Friday.", button: { text: "Order", href: "/order" } } },
+    { block: "features", slots: { title: "Why Northwind", items: [{ title: "Fresh", body: "Roasted weekly." }, { title: "Fair", body: "Bought direct." }] } },
+  ] };
+  assert.ok(JSON.stringify(args).length / 4 < 1000, "a whole page in a small call");
+  const page = await t.add_page.handler({ ...args, draw: "none" }, { store, engine });
+  assert.match(page.saved, /Its layers:\n- use "Header" \(Header, c1, way Logo left, empty: links \[no items\]\)\n- use "Hero" \(block:hero, way Split, slots headline, body, button, empty: eyebrow, second button, picture\)/);
+  assert.match(page.saved, /"Hero\/Columns\/Words\/Eyebrow": the slot "eyebrow" is empty: .* Give it with \{"op": "slots", "path": "Hero", "slots": \{"eyebrow": "\.\.\."\}\}/);
+  assert.match(page.saved, /"Header\/Links": the list "links" has no items/);
+  // The Header's links are said once, on the component.
+  await t.edit_components.handler({ designId: d.id, ops: [{ op: "set", component: "Header", slots: { links: [{ label: "Shop", link: "/shop" }], logo: { src: "yarn:logo", alt: "Northwind" } } }] }, { store });
+  const home = page.frameId;
+  // Slots by path, a block placed, swapped and detached.
+  const filled = await t.edit_frame.handler({ designId: d.id, frameId: home, ops: [{ op: "slots", path: "Hero", slots: { eyebrow: "New this week" } }, { op: "place", block: "call-to-action", way: "Card", slots: { headline: "Visit us" } }], draw: "none" }, { store, engine });
+  assert.doesNotMatch(filled.saved, /"Hero\/Columns\/Words\/Eyebrow"/);
+  assert.doesNotMatch(filled.saved, /"Header\//, "the Header has nothing left to fix");
+  assert.match(filled.saved, /- use "Call to action"/);
+  await t.edit_frame.handler({ designId: d.id, frameId: home, ops: [{ op: "swap", path: "Call to action", block: "newsletter" }, { op: "detach", path: "Features" }], draw: "none" }, { store, engine });
+  const one = await tools.get_design({ designId: d.id, frameId: home });
+  assert.deepEqual(one.frame.layers.children.map((l) => [l.type, l.name]), [["use", "Header"], ["use", "Hero"], ["stack", "Features"], ["use", "Call to action"], ["use", "Footer"]]);
+  assert.equal(one.frame.layers.children[3].component, "block:newsletter");
+  // The Header changed once: the page changes with it.
+  const before = (await tools.get_design({ designId: d.id, frameId: home, code: true })).frame.css;
+  const main = (await tools.get_design({ designId: d.id })).sections.flatMap((s) => s.frames).find((f) => f.component?.startsWith("Header (c1)"));
+  assert.equal(main.kind, "main frame of a component");
+  await t.edit_frame.handler({ designId: d.id, frameId: main.id, ops: [{ op: "set", path: "", fill: "primary" }], draw: "none" }, { store, engine });
+  assert.notEqual((await tools.get_design({ designId: d.id, frameId: home, code: true })).frame.css, before);
+  await assert.rejects(t.edit_components.handler({ designId: d.id, ops: [{ op: "remove", component: "Header" }] }, { store }), /Header is on a page: Home/);
+  await assert.rejects(t.edit_components.handler({ designId: d.id, ops: [{ op: "paint" }] }, { store }), /"paint" is not a change edit_components makes/);
+  const code = await t.edit_components.handler({ designId: d.id, ops: [{ op: "add", name: "Ticker", html: '<p class="t" data-slot="words"></p>', css: ".t{font:var(--text-h4)/1.2 var(--font-display)}" }, { op: "replace", component: "Ticker", find: "h4", with: "h3", in: "css" }] }, { store });
+  assert.match(code.components.at(-1), /^Ticker \(c3\): ways Default \(main frame f\d+\); slots words \(text\)/);
+  const { describeCall } = await import("../packages/mcp/src/activity.mjs");
+  assert.equal(describeCall("edit_components", { designId: d.id, ops: [{ op: "copy", block: "block:hero" }] }, store).summary, 'Copying the hero block in on "Blocks"');
+});
+
 test("a model that reads only words is told in words what is off in a frame, and fixes it from that", async () => {
   // The engine measures in a browser (test/render/design.test.mjs); here it says what a broken frame measured.
   let measure = {};

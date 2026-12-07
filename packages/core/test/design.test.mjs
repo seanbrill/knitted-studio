@@ -367,6 +367,8 @@ test("a pattern on a sheet can be shown at another of its sizes, laid out there,
 
 test("a class no CSS rule names is said, and new HTML over the CSS a frame had is said, naming the starter's", () => {
   assert.deepEqual(unstyledClasses('<div class="color-grid"><i class="btn  x"></i><b class=solo></b></div>', ".btn:hover,.grid>a{color:red}@media (max-width:37.5em){.color-grid{gap:1px}}"), ["x", "solo"]);
+  // Code shown as words in a frame names no class, nor does a comment; a > in a value is not the tag's end.
+  assert.deepEqual(unstyledClasses('<pre class="code">&lt;article class="page"&gt;</pre><!-- <i class="old"> --><a title="a > b" class="go">x</a>', ".code{x:1}"), ["go"]);
   assert.deepEqual([...classesInCss(".md\\:flex{display:flex} a[href='.no']{x:1} /* .gone{} */ :is(.a,.b) .c::before{content:'.d{'}")], ["md:flex", "a", "b", "c"]);
   assert.equal(classesInCss("[class^=col]{x:1}"), null, "picked some other way, it cannot be told");
   // The starter is styled throughout.

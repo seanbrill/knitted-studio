@@ -25,6 +25,7 @@ export * from "./stock-pure.ts";
 export * from "./gen-pure.ts";
 export * from "./design-pure.ts";
 export * from "./layers-pure.ts";
+export * from "./blocks.ts";
 export * from "./layer-icons.ts";
 export * from "./design-styles.ts";
 export type { SocialAccount, SocialPost, PostMetrics, PostChange } from "./social.ts";

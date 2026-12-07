@@ -182,82 +182,29 @@ Tabs and labels:
 - Labels are words on the board for the person: a Title over each area, a Note or Callout beside a frame to say what to look at, and a Status on each page (Draft, In review, Approved). addLabel {text, style, frame or section}: a label on a frame or section moves with it. Keep each page's Status true as you work: updateLabel with its status. Status shows as a chip by the frame's name.
 - The sheet's label styles are in get_design. A style change (updateLabelStyle) restyles every label in it.
 
-Pages are made of layers (add_page, edit_frame): get_guide layers has every property.
+Pages are made of blocks and layers (add_page, edit_frame): get_guide layers has every property.
 - A page is a tree: stacks (rows and columns with auto layout) and grids, holding text, pictures, buttons, fields, icons, dividers and spacers. knitted writes its HTML and CSS from it, in the brand's type styles, colours and spacing, and works out the phone and tablet: rows stack, grids drop columns, big type and padding step down.
+- The fastest page is made of blocks: list_blocks names them (a header, heroes, features, pricing, a footer and more), each with its ways and slots. add_page with blocks: [{"block": "hero", "way": "Split", "slots": {"headline": "...", "body": "...", "picture": "yarn:..."}}, ...] makes the whole page in one call. A slot left empty is a dashed box with its name on the sheet, and left out of the page: fill it, never with made-up words.
 - add_page makes the page and its phone version beside it (390 wide), kept in step: change the page and both change. A change for the phone alone is a set with "device": "mobile".
-- Build in small calls. add_page with the page's top parts, each a named stack ("Header", "Hero", "Features", "Footer"), then fill each with edit_frame add, a part a call. Change by path: text {path, text}, set {path, gap: 6}. Never resend the page.
+- Change by path: text {path, text}, set {path, gap: 6}, slots {path, slots} on a placed block. Never resend the page.
 - The brand's words for everything: a type style (display, h1 to h4, lead, body, small, label, eyebrow, quote), a colour role (primary, secondary, accent, neutral, background, text, or a tint like primary/8), and spacing in steps of the scale (4 is 16 pixels, 6 is 32, 8 is 64, 9 is 96).
 - A section of the page: {"stack": "column", "name": "Hero", "width": "page", "pad": [9, 0], "gap": 5}. width page is a centred column of 1200, with its fill across the whole page.
 - Each answer has the checks by path: fix each one it names.
 
-Code frames, for what is truly custom (set_design_frame):
+Components: the parts every page shares.
+- Copy the header and footer blocks into the sheet first (edit_components copy): they become the sheet's Header and Footer, each drawn in a main frame in the Components section, and add_page puts them at the top and bottom of every page made of blocks. Say what they say once, on the component: edit_components set {"component": "Header", "slots": {"links": [{"label": "Shop", "link": "/shop"}, ...], "logo": {"src": "yarn:logo", "alt": "the brand's name"}}}. A page says otherwise only where it gives that slot itself. Change a main frame (edit_frame on it) and every page that uses it changes, on every tab, in one change.
+- A part repeated on several pages, made by hand: edit_components make, from a layer of a page; it stays in its place, now placed from the component.
+- On a page: edit_frame place puts a block or component in, swap changes it for another, detach makes it plain layers of that page alone.
+
+Code frames and code components, for what is truly custom:
 - html is only what goes inside <body>, and the styles go in css; send its css with its html. Use the brand's CSS variables (var(--color-primary), var(--font-display), var(--space-6), var(--text-h2), var(--radius)), never hex values. Pictures are yarn:<id>, the logo yarn:logo, with alt text. No scripts and nothing from the web: a state is a frame of its own ("Menu, open").
-- Each code frame is its own page with its own CSS: copy the header and footer into each. A phone version is a frame of its own at 390 (or a page of layers does it for you).
+- A code component (edit_components add, with html and css) is placed like a block: its slots are marked data-slot="title" (words), data-slot-src="photo" (a picture) and data-slot-href="more" (a link), and its CSS is kept to it. Change it with edit_components replace: find and with, each find there once.
+- A code frame (set_design_frame) is its own page with its own CSS: copy the header and footer into each. A phone version is a frame of its own at 390 (or a page of layers does it for you).
 
 A good page, either way:
 - Widths: desktop 1440, tablet 834, mobile 390. Real structure: header, nav, main, section, footer; headings in order, one h1. Text on its background at 4.5 to 1.
 - One main action per view, in the primary colour. Room between sections (64 to 128 on desktop). Every page gets a phone version.
 - Height: leave it out, and the frame is as tall as its page. A fixed height (844 on a phone) is for one screen: an app screen, a menu open.
-
-Checking, every time:
-- draw_svg shows it on white and on dark, and a square one at 16 to 64 pixels. Look before going on. Does it read at 24? Is it centred? Does it vanish on dark?
-- view_sheet shows a set side by side at one size: the same stroke weight, the same size in the box, the same corners. Fix the odd one out with draw_svg and redraw: its id. It keeps its id, so every pattern that uses it changes too.
-- Name each for what it shows ("Sunny, waving"; "Cup, steaming"), put a set in one folder ("Icons/Cafe"), and give from: the reference ids. Tags are added for you ("drawn").
-
-The person sees each drawing marked as drawn by their model, with what they asked for.`,
-
-  making: `# Making photos and video
-
-generate_image and generate_video make new photos and clips with the person's own provider key, set in Settings, Photos and video. They cost the person real money, so choose the cheapest way that serves the post:
-- An icon, a badge, a flat illustration, a mascot in a new pose: draw_svg. It is free, and stays sharp.
-- A real photo of something common (coffee, a beach, hands typing): search_stock. It is free.
-- The brand's own product, mascot or place in a new scene, or something no stock has: generate_image, from their pictures.
-- Movement nothing else has: generate_video.
-
-Money:
-1. Run it with estimate: true first and say the price in a line ("4 photos, about 20 cents").
-2. Ask before anything over a dollar in a go, and ALWAYS before a video.
-3. Try an idea with one draft photo before four at best quality. Each one is kept in Yarn, and nothing made can be taken back.
-
-Prompts that work:
-- Say the subject, the setting, the light, the framing and the lens like a photographer would: "the latte from the reference on a white marble counter, morning window light from the left, shot from above, shallow depth of field, room for a headline at the top".
-- With from, say what to keep: "keep the mascot exactly as in the picture: its face, its proportions, its colours". A reference makes it theirs instead of an invented one.
-- For a video, say what happens in order, how the camera moves, and the sound ("soft cafe chatter, a cup set down at 2 seconds"). One clear action per clip.
-- Leave words out of the picture: set them in the pattern, where they are sharp and can change.
-- Never ask for a real person's likeness, or for brands that are not the person's.
-
-After:
-- generate_image shows what it made. Look at each with view_yarn before using it: hands, text and logos are where they go wrong.
-- Name them for what they show and put them in a folder.
-- Everything made carries an invisible mark saying it was made with AI. Some platforms ask for AI-made posts to be labelled: say so when it is the main picture of a post.`,
-
-  designing: `# Designing a site: design sheets
-
-A design sheet is a whole site's UI on one board, like a Figma file: labelled sections of frames. A frame is a page, a screen or a piece of one (a header, a pricing card), written as HTML and CSS at a device's width. The person sees the board change as you save each frame, and can undo any change.
-
-Before designing:
-1. get_brief for what the business does, offers and says, and get_brand_guidelines for its voice. Every word on a page is the business's own, from the brief: never "Lorem ipsum", never a feature it does not have.
-2. list_yarn for its pictures: the logo, products, the team, the place. A design with the real photos is the design; grey boxes are a sketch. Find more with search_stock, or make them (get_guide making), only when asked.
-3. list_designs: change the sheet the person means. A new one: create_design with start "brand", which already has two tabs: Foundations, with the sections Foundations (colours, type, buttons and fields) and Components (header and footer), and Pages (a home page on a computer and a phone, marked Draft), all in the brand. view_design to see where you start.
-
-Sections: Foundations for the brand's colours, type and controls; Components for what pages share; then Pages, or a section per part of the site ("Home", "Shop", "Checkout") when there are many pages. Name frames for what they are: "Home", "Home, mobile", "Pricing card".
-
-Tabs and labels:
-- A sheet has tabs, like pages in a Figma file, each its own board of sections. Give each part of a big site its own tab (addTab, then addSection with tab, or moveSection with tab), and keep Foundations on its own. view_design shows one tab at a time (tab names it); get_design lists them all.
-- Labels are words on the board for the person: a Title over each area, a Note or Callout beside a frame to say what to look at, and a Status on each page (Draft, In review, Approved). addLabel {text, style, frame or section}: a label on a frame or section moves with it. Keep each page's Status true as you work: updateLabel with its status. Status shows as a chip by the frame's name.
-- The sheet's label styles are in get_design. A style change (updateLabelStyle) restyles every label in it.
-
-Writing a frame (set_design_frame):
-- html is only what goes inside <body>, and the styles go in css. Sent a whole page (<!doctype>, <head>, <style>), knitted keeps the body, moves each <style> into css, leaves out <meta>, <title> and <link>, and says so: send it split next time.
-- Changing a frame, send its css with its html. Left out, the frame keeps its old CSS, written for its old html, and the answer names the classes no rule styles.
-- The brand is in CSS variables, so a change to the Swatch restyles every frame: var(--color-primary), --color-secondary, --color-accent, --color-neutral, --color-background, --color-text, var(--color-on-primary) (and on-secondary, on-accent, on-neutral) for text on a coloured fill, var(--font-display) for headings, var(--font-body), var(--font-mono), var(--radius), --radius-sm, --radius-lg. Use them, not hex values. A tint: color-mix(in srgb, var(--color-primary) 12%, var(--color-background)).
-- Pictures: <img src="yarn:yn_..." alt="what it shows">, or background-image: url(yarn:yn_...). The logo is yarn:logo. Give every picture alt text.
-- Each frame is its own page: its CSS is its own, so a page carries the styles of its header and footer too. Copy the Components' code into each page, and keep them the same.
-- Widths: desktop 1440, tablet 834, mobile 390. Lay a desktop page out in a centred column, about 1200 wide, with room at the sides. A phone page is one column, 20 pixels at the sides, text no smaller than 16. Every page gets a phone version.
-- Height: leave it out, and the frame is as tall as its page. A fixed height (844 on a phone) is for one screen: an app screen, a menu open.
-- Real HTML: header, nav, main, section, footer, h1 to h3 in order, buttons and links that say what they do. Contrast that passes: text on its background at 4.5 to 1.
-- No scripts and nothing from the web: a state is a frame of its own ("Menu, open"). Animation and hover do not show: show the state that matters.
-- One main action per screen, in the primary colour. Room between sections (80 to 120 on desktop). Type sizes from Foundations, Type.
 
 Checking, every time: add_page, edit_frame and set_design_frame draw what they saved back to you. Look at it: is the text the business's, does it fit, does the hierarchy read, are the pictures right, does the phone version work? Fix it by path with edit_frame (a code frame with set_design_frame and its frameId). view_design with a sectionId shows a section's frames side by side, to check they belong together. arrange_design renames, moves, copies and removes sections and frames, and places sections: anywhere on the board (placeSection, on a 40 pixel grid), and with a width so their frames wrap into rows. Sections not placed stand in a column under the placed ones. A sheet takes as many frames as the site needs: the board loads only what the person is looking at.
 
@@ -281,6 +228,8 @@ A page is a stack (a column) holding its top layers. Each layer has a type, a na
 Short forms read the type from the key: {"text": "Words", "style": "h1"}, {"image": "yarn:yn_...", "alt": "What it shows"}, {"button": "Shop now", "href": "/shop"}, {"stack": "row", "children": [...]}, {"grid": 3, "children": [...]}, {"field": "email", "label": "Email"}, {"icon": "arrow-right"}, {"divider": true}, {"spacer": 6}, {"piece": "pattern", "ref": "pt_..."}. Whole: {"type": "text", "text": "...", "style": "h1"}.
 
 ${layerProps()}
+
+A block or component placed on a page is a layer too: {"use": "block:hero", "way": "Split", "slots": {...}}, or {"use": "Header"} for one of the sheet's own. What a slot takes: words as a string; a picture "yarn:yn_..." or {"src": "yarn:...", "alt": "..."}; a button {"text": "...", "href": "/..."}; a list [...] of items, each {"title": "...", "body": "..."}, or a string for its first words. Its inside is the component's: change the component's main frame, or detach it to change it on one page. In a component's own layers, "slot": "headline" makes a layer a slot, and a stack or grid with "slot" and "list": true repeats its first layer once for each item.
 
 Every layer takes hidden (true: not shown) and "at": {"tablet": {...}, "mobile": {...}}, changes that hold on that device only (or set with "device"). These can change on a device alone: dir, gap, pad, align, justify, wrap, width, minHeight, cols, min, style, measure, ratio, size, hidden, fill, text.
 

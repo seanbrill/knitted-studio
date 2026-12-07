@@ -278,3 +278,26 @@ test("the store: a page's layers come with its code, not with the board's list, 
   const back = undoDesign(store, d.id);
   assert.match(back.sections[0].frames[1].html, /Hello/);
 });
+
+test("on a phone: a page-wide section keeps its room at the sides, a row whose other layers are hidden there stays a row, and a logo keeps its size", () => {
+  const page = newPage([
+    { stack: "column", name: "Features", width: "page", pad: [9, 0], children: [{ text: "Hi", style: "h2" }] },
+    { stack: "row", name: "Header", children: [{ image: "yarn:logo", alt: "Brand", width: 132 }, { stack: "row", name: "Links", at: { mobile: { hidden: true } }, children: [{ text: "Shop", style: "label" }, { text: "About", style: "body" }] }, { icon: "menu", hidden: true, at: { mobile: { hidden: false } } }] },
+    { stack: "row", name: "Top", children: [{ image: "yarn:logo", alt: "Brand", width: 112, name: "Logo" }, { text: "A sentence that is long enough to be running text.", style: "body" }] },
+  ]);
+  const c = compileLayers(page);
+  const phone = c.css.slice(c.css.indexOf("@media (max-width:600px)"));
+  const cls = (path) => Object.entries(c.paths).find(([, p]) => p === path)[0];
+  const rule = (path) => phone.match(new RegExp(`\\.k${cls(path)}\\{([^}]*)\\}`))?.[1] ?? "";
+  assert.match(rule("Features"), /padding:[^;]+;padding-inline:max\(var\(--page-side\)/, "its sides after its padding");
+  assert.doesNotMatch(rule("Header"), /flex-direction:column/, "the header stays a row");
+  assert.match(rule("Top"), /flex-direction:column/, "a row of a logo and running text stacks");
+  assert.doesNotMatch(rule("Top/Logo"), /width:auto/, "and its logo keeps its width");
+});
+
+test("a button's words are the colour readable on it: the rule that makes links take their text's colour weighs less than the button's own", () => {
+  const c = compileLayers(newPage([{ button: "Order now" }]));
+  assert.match(c.css, /:where\(\[data-k\]\) a\{color:inherit\}/);
+  assert.doesNotMatch(c.css, /(^|\})\[data-k\] a\{/);
+  assert.match(c.css, /color:var\(--color-on-primary\)/);
+});

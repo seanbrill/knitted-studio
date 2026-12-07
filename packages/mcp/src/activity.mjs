@@ -61,6 +61,13 @@ const SAY = {
     return `Changing ${ls.length === 1 ? `${ls[0].split("/").pop()} on ${page}` : ls.length > 1 ? `${ls.length} layers of ${page}` : page}${c.design ? ` in ${quote(c.design)}` : ""}`;
   },
   arrange_design: (a, c) => `Arranging ${c.design ? quote(c.design) : "a design"}`,
+  list_blocks: (a) => (a.block ? `Reading the ${String(a.block).replace(/^block:/i, "")} block` : "Looking through the blocks"),
+  edit_components: (a, c) => {
+    const ops = Array.isArray(a.ops) ? a.ops : [];
+    const one = ops.length === 1 ? ops[0] : null;
+    const what = one?.op === "copy" ? `Copying the ${String(one.block ?? "").replace(/^block:/i, "")} block in` : one?.op === "make" ? `Making ${quote(one.name ?? "a component")}` : one?.component ? `Changing ${quote(one.component)}` : "Changing the components";
+    return `${what}${c.design ? ` on ${quote(c.design)}` : ""}`;
+  },
   list_comments: () => "Reading the comments",
   view_comment: () => "Looking at a comment",
   reply_comment: (a) => (a.resolve ? "Answering a comment, and resolving it" : "Answering a comment"),

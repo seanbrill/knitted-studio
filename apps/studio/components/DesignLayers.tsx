@@ -14,15 +14,15 @@ import {
 } from "@knitted/core";
 import { Button, IconButton, Input, Menu, SegmentedControl, Select, Slider, Switch, Textarea, icons, type MenuItems } from "@knitted/ui";
 
-const { AlertTriangle, ChevronDown, ChevronRight, Columns3, Copy, Eye, EyeOff, Image, LayoutGrid, Link2, Minus, MoreHorizontal, MoveVertical, PanelLeft, PanelRight, Pencil, Plus, Puzzle, RectangleHorizontal, RotateCcw, Rows3, Shapes, TextCursorInput, Trash2, Type, X } = icons;
+const { AlertTriangle, ChevronDown, ChevronRight, Columns3, Copy, Diamond, Eye, EyeOff, Image, LayoutGrid, Link2, Minus, MoreHorizontal, MoveVertical, PanelLeft, PanelRight, Pencil, Plus, Puzzle, RectangleHorizontal, RotateCcw, Rows3, Shapes, TextCursorInput, Trash2, Type, X } = icons;
 
 // ── what each layer is called ─────────────────────────────────────────────────
-export const LAYER_WORDS: Record<LayerType, string> = { stack: "Stack", grid: "Grid", text: "Text", image: "Picture", button: "Button", field: "Field", icon: "Icon", divider: "Divider", spacer: "Space", piece: "Pattern or part" };
+export const LAYER_WORDS: Record<LayerType, string> = { stack: "Stack", grid: "Grid", text: "Text", image: "Picture", button: "Button", field: "Field", icon: "Icon", divider: "Divider", spacer: "Space", piece: "Pattern or part", use: "Component" };
 /** A few words on what a stack or a grid is, beside its name. */
-const kindOf = (l: Layer) => (l.type === "stack" ? l.dir : l.type === "grid" ? (l.min ? "columns that fit" : `${l.cols} column${l.cols === 1 ? "" : "s"}`) : l.type === "piece" ? l.kind : "");
+const kindOf = (l: Layer) => (l.type === "stack" ? l.dir : l.type === "grid" ? (l.min ? "columns that fit" : `${l.cols} column${l.cols === 1 ? "" : "s"}`) : l.type === "piece" ? l.kind : l.type === "use" ? l.way ?? "" : "");
 export function LayerIcon({ l, size = 14 }: { l: Layer; size?: number }) {
   const I = l.type === "stack" ? (l.dir === "row" ? Columns3 : Rows3) : l.type === "grid" ? LayoutGrid : l.type === "text" ? Type : l.type === "image" ? Image
-    : l.type === "button" ? RectangleHorizontal : l.type === "field" ? TextCursorInput : l.type === "icon" ? Shapes : l.type === "divider" ? Minus : l.type === "spacer" ? MoveVertical : Puzzle;
+    : l.type === "button" ? RectangleHorizontal : l.type === "field" ? TextCursorInput : l.type === "icon" ? Shapes : l.type === "divider" ? Minus : l.type === "spacer" ? MoveVertical : l.type === "use" ? Diamond : Puzzle;
   return <I size={size} aria-hidden className="layer-icon" />;
 }
 
@@ -169,7 +169,7 @@ export function TypeInPlace({ frameId, id, text, label, onDone }: { frameId: str
 
 // ── adding ────────────────────────────────────────────────────────────────────
 /** A new layer of each kind, ready to show: something to see and to write over. */
-export const NEW_LAYER: Record<Exclude<LayerType, "image" | "piece">, () => Record<string, unknown>> = {
+export const NEW_LAYER: Record<Exclude<LayerType, "image" | "piece" | "use">, () => Record<string, unknown>> = {
   stack: () => ({ stack: "column", gap: 4, children: [{ text: "Something new", style: "h3" }, { text: "A sentence or two about it.", style: "body" }] }),
   grid: () => ({ grid: 3, gap: 5, children: [1, 2, 3].map((n) => ({ stack: "column", name: `Card ${n}`, gap: 2, pad: 5, radius: "md", border: "neutral", children: [{ text: "A title", style: "h4" }, { text: "A sentence or two about it.", style: "body" }] })) }),
   text: () => ({ text: "New text", style: "body" }),
@@ -186,7 +186,7 @@ export function addWords(page: Layer, picked: string | null, pageName: string): 
   return p.after ? `Add after ${p.after}, in ${into}` : p.parent === page.id ? `Add at the end of ${pageName}` : `Add inside ${into}`;
 }
 /** The Add menu: the kinds of layer, each with what it is. */
-export function addItems(o: { add: (type: Exclude<LayerType, "image" | "piece">) => void; pick: (kind: "yarn" | "pattern" | "part") => void }): MenuItems {
+export function addItems(o: { add: (type: Exclude<LayerType, "image" | "piece" | "use">) => void; pick: (kind: "yarn" | "pattern" | "part") => void }): MenuItems {
   const icon = (type: LayerType, extra: Record<string, unknown> = {}) => <LayerIcon l={{ type, id: "", name: "", ...extra } as unknown as Layer} />;
   return [
     { label: "Stack", hint: "A row or a column", icon: icon("stack", { dir: "column" }), onSelect: () => o.add("stack") },
@@ -424,7 +424,7 @@ const words = (v: unknown) => CHOICE[String(v)] ?? String(v).replace(/^./, (c) =
 /** What a phone or tablet can change, first, for each kind; the rest are behind "Other". */
 const DEVICE_FIRST: Record<LayerType, string[]> = {
   stack: ["dir", "gap", "pad", "align", "hidden"], grid: ["cols", "gap", "hidden"], text: ["style", "align", "hidden"], image: ["ratio", "hidden"],
-  button: ["size", "hidden"], field: ["hidden"], icon: ["size", "hidden"], divider: ["hidden"], spacer: ["size", "hidden"], piece: ["hidden"],
+  button: ["size", "hidden"], field: ["hidden"], icon: ["size", "hidden"], divider: ["hidden"], spacer: ["size", "hidden"], piece: ["hidden"], use: ["width", "hidden"],
 };
 const STRENGTHS = ["", "50", "24", "12", "8", "4"];
 
