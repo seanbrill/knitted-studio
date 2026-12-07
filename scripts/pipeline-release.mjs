@@ -27,6 +27,7 @@
 
 import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
+import { realpathSync } from "node:fs";
 import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -42,6 +43,13 @@ const run = (cmd, args) => {
   if (r.status !== 0) fail(`${cmd} ${args.join(" ")} did not succeed.`);
 };
 const upload = !process.argv.includes("--no-upload");
+// electron-builder asks npm (npm prefix -w) which folder the project is in, and npm prints
+// anything shaped like a UUID as ***, so a path with one leads it to a folder that is not
+// there: "Hook module path ../../scripts/after-pack.mjs resolves outside the workspace
+// root". EZPIPELINE names its run folders on the Mac by the pipeline's id; the pipeline's
+// "Fetch the code" puts the code where no UUID is, and ./knitted points there.
+const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+if (UUID.test(realpathSync(root))) fail(`this checkout is in ${realpathSync(root)}, a path with a UUID in it, which npm prints as *** and electron-builder then cannot find. Build from a folder whose path has none (the pipeline's "Fetch the code" does this).`);
 const onMac = process.platform === "darwin";
 const { version } = JSON.parse(await readFile(join(root, "apps/studio/package.json"), "utf8"));
 const inFolder = () => published(version).catch((e) => fail(`the release folder could not be read the way the apps read it: ${e.message}`));

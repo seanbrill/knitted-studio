@@ -77,9 +77,23 @@ steps:
     run: |
       set -euo pipefail
       rm -rf knitted
+      # npm prints anything shaped like a UUID as ***, its paths too, and electron-builder
+      # asks npm which folder the project is in. EZPIPELINE names the run folder on the Mac by
+      # the pipeline's id, so there the code goes in a folder of the Mac's caches named for
+      # this workspace, and ./knitted points to it: every step after this runs in it.
+      here=$(pwd -P)
+      into=knitted
+      if printf '%s' "$here" | grep -qiE '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'; then
+        if [ "$(uname)" = Darwin ]; then caches="$HOME/Library/Caches"; else caches="${XDG_CACHE_HOME:-$HOME/.cache}"; fi
+        into="$caches/knitted-release/$(printf '%s' "$here" | shasum | cut -c1-12)/knitted"
+        rm -rf "$into"
+        mkdir -p "$(dirname "$into")"
+        echo "This folder's path has a UUID, which npm prints as ***, so the code goes in $into."
+      fi
       # Every commit, without their files until they are needed: the version needs the
       # history since the commit that set the last one.
-      git clone --branch "${KNITTED_BRANCH:-main}" --filter=blob:none "$KNITTED_REPO_URL" knitted
+      git clone --branch "${KNITTED_BRANCH:-main}" --filter=blob:none "$KNITTED_REPO_URL" "$into"
+      [ "$into" = knitted ] || ln -s "$into" knitted
       git -C knitted --no-pager log -1 --format='building %H %s'
 
   - name: Give the app its next version
