@@ -3,7 +3,7 @@
 import { useMemo, useRef, useState } from "react";
 import { api, knitFileUrl, knitPosterUrl, type KnitRecord } from "@knitted/core/client";
 import { KNIT_SIZES, foldersIn, isInside, nameOf, sizeNamed } from "@knitted/core";
-import { Button, ConfirmDialog, ContextMenu, EmptyState, IconButton, Input, Menu, Select, SkeletonSection, icons, useToast, type MenuItems } from "@knitted/ui";
+import { Button, ContextMenu, EmptyState, IconButton, Input, Menu, Select, SkeletonSection, icons, useToast, type MenuItems } from "@knitted/ui";
 import { formatBytes, timeAgo, useLive } from "@/lib/hooks";
 import { FolderCrumbs, FolderDialogs, FolderList, NewFolderButton, useFolders } from "./Folders";
 import { KnitPicture } from "./KnitPicture";
@@ -16,6 +16,8 @@ import { keyText } from "./Shortcuts";
 import { PostDialog } from "./PostDialog";
 import { ModelMark } from "./ModelMark";
 import { leadOf, useMarks } from "@/lib/agent";
+import { KnitsTrash } from "./KnitsTrash";
+import { ReviewView } from "./ReviewView";
 
 const KNIT_SORTS: SortBy<KnitRecord>[] = [
   { value: "newest", label: "Made", key: (k) => k.createdAt, desc: true, ways: ["newest first", "oldest first"] },
@@ -23,7 +25,7 @@ const KNIT_SORTS: SortBy<KnitRecord>[] = [
   { value: "size", label: "Size on disk", key: (k) => k.bytes, desc: true, ways: ["biggest first", "smallest first"] },
 ];
 
-const { Download, Trash2, AlertTriangle, FolderInput, MessageSquare, Check, Send, Star, Copy, Sparkles, Maximize2, MoreHorizontal, Tag } = icons;
+const { Download, Trash2, AlertTriangle, FolderInput, MessageSquare, Check, Send, Star, Copy, Sparkles, Maximize2, MoreHorizontal, Tag, Inbox } = icons;
 
 /** A knit's star: press to make it a favourite, again to take it off. */
 function FavoriteStar({ k, onToggle, inRow }: { k: KnitRecord; onToggle: (k: KnitRecord) => void; inRow?: boolean }) {
@@ -49,9 +51,10 @@ const SIZE_LABELS: Record<string, string> = {
  * ember, with when), its other formats, each with its scale ("+ PNG 2x"), and a pattern changed
  * since. Listing every file, which version each one is.
  */
-type KnitChip = { text: string; tone?: "new" | "warn" };
+type KnitChip = { text: string; tone?: "new" | "warn" | "review" };
 function knitChips(k: KnitRecord, every: boolean): KnitChip[] {
   const n = k.versions ?? 1, out: KnitChip[] = [];
+  if (k.review === "waiting") out.push({ text: "Waiting for review", tone: "review" });
   if (every) { if (n > 1) out.push({ text: `Version ${k.versionNo} of ${n}` }); }
   else {
     if (n > 1) out.push(k.versionNo !== n ? { text: `Version ${k.versionNo} of ${n}` } : !k.seenAt ? { text: `Version ${n}, ${timeAgo(k.createdAt)}`, tone: "new" } : { text: `${n} versions` });
@@ -96,6 +99,12 @@ export function KnitsView({ projectId }: { projectId: string }) {
   const kit = useFolders(projectId, "knits", knits, { onChanged: refresh, peek: (t) => { const k = t as KnitRecord; return k.kind === "image" ? knitFileUrl(k) : knitPosterUrl(k); }, zipOf: (f) => `/api/projects/${projectId}/knits/zip?folder=${encodeURIComponent(f)}` });
 
   const view = useView<KnitRecord>("knits", KNIT_SORTS);
+  // All of them, the ones waiting for review, or the Trash.
+  const [which, setWhich] = useState<"all" | "waiting" | "trash">("all");
+  const { data: trash, refresh: refreshTrash } = useLive(() => api.trash.list(projectId), [projectId]);
+  const waiting = new Set((knits ?? []).filter((k) => k.review === "waiting").map((k) => k.unit ?? k.id)).size;
+  // Review these: the same cards as Review, over the knits listed here or the ones picked.
+  const [reviewing, setReviewing] = useState<KnitRecord[] | null>(null);
   const [q, setQ] = useState("");
   const [format, setFormat] = useState("all");
   const [kind, setKind] = useState<"all" | "image" | "video">("all");
@@ -106,8 +115,8 @@ export function KnitsView({ projectId }: { projectId: string }) {
   const kinds = useMemo(() => new Set((knits ?? []).map((k) => k.kind)), [knits]);
   const sizes = useMemo(() => { const has = new Set((knits ?? []).map((k) => sizeNamed(k.width, k.height) ?? "Other")); return KNIT_SIZES.filter((s) => has.has(s)); }, [knits]);
   // A search or a filter looks in the folder the person is in and every folder inside it.
-  const filtering = !!q.trim() || format !== "all" || kind !== "all" || size !== "all" || !!tag || (onlyNew && unseen > 0) || onlyFavorites || every;
-  const here = view.sorted((knits ?? []).filter((k) => (filtering ? isInside(k.folder, kit.here) && k.label.toLowerCase().includes(q.trim().toLowerCase()) && (format === "all" || k.format === format) && (kind === "all" || k.kind === kind) && (size === "all" || (sizeNamed(k.width, k.height) ?? "Other") === size) && (!tag || k.tags.includes(tag)) && (!onlyNew || !unseen || !k.seenAt) && (!onlyFavorites || k.favorite) : k.folder === kit.here)));
+  const filtering = !!q.trim() || format !== "all" || kind !== "all" || size !== "all" || !!tag || (onlyNew && unseen > 0) || onlyFavorites || every || which === "waiting";
+  const here = view.sorted((knits ?? []).filter((k) => (filtering ? isInside(k.folder, kit.here) && k.label.toLowerCase().includes(q.trim().toLowerCase()) && (format === "all" || k.format === format) && (kind === "all" || k.kind === kind) && (size === "all" || (sizeNamed(k.width, k.height) ?? "Other") === size) && (!tag || k.tags.includes(tag)) && (!onlyNew || !unseen || !k.seenAt) && (!onlyFavorites || k.favorite) && (which !== "waiting" || k.review === "waiting") : k.folder === kit.here)));
   // Batches are kept together only newest first: sorted another way, each knit stands on its own.
   const batched = view.sort === "newest" && !view.reverse;
   // A batch of several is a set under its own header. The knits between batches share one grid, keyed by the
@@ -134,7 +143,18 @@ export function KnitsView({ projectId }: { projectId: string }) {
     onPointerEnter: () => setPointed(id), onPointerLeave: () => setPointed((p) => (p === id ? null : p)),
     onFocus: () => setPointed(id), onBlur: () => setPointed((p) => (p === id ? null : p)),
   });
-  const [deleteFor, setDeleteFor] = useState<KnitRecord[] | null>(null);
+  // Deleting moves to the Trash, with Undo: only the Trash deletes for good.
+  const moveToTrash = async (them: KnitRecord[]) => {
+    const ids: string[] = [];
+    let bytes = 0;
+    try { for (const k of them) { const r = await api.knit.remove(k.id, every ? "file" : "all"); ids.push(...r.ids); bytes += r.bytes; } }
+    catch (e) { toast.problem((e as Error).message); }
+    if (them.some((k) => sel.has(k.id))) sel.clear();
+    await Promise.all([refresh(), refreshTrash()]);
+    if (!ids.length) return;
+    const what = them.length === 1 ? them[0]!.label : `${them.length} ${every ? "files" : "knits"}`;
+    toast(`Moved ${what} to the Trash, ${formatBytes(bytes)}`, { label: "Undo", onClick: () => void api.trash.restore(projectId, ids).then(() => Promise.all([refresh(), refreshTrash()]), (e) => toast.problem((e as Error).message)) }, 10_000);
+  };
   const [asking, setAsking] = useState<KnitRecord | null>(null);
   // What is being posted: the open knit, or the picked ones together.
   const [posting, setPosting] = useState<KnitRecord[] | null>(null);
@@ -150,7 +170,7 @@ export function KnitsView({ projectId }: { projectId: string }) {
       await refresh();
       toast(them.length > 1 ? (on ? `Added ${them.length} to your favourites` : `Took ${them.length} off your favourites`) : on ? `${them[0]!.label} is a favourite` : `Took ${them[0]!.label} off your favourites`);
     },
-    delete: (them: KnitRecord[]) => setDeleteFor(them),
+    delete: (them: KnitRecord[]) => void moveToTrash(them),
   };
   useListKeys(here, sel, { move: act.move, tag: act.tag, favourite: (t) => void act.favourite(t), delete: act.delete });
   /**
@@ -177,12 +197,10 @@ export function KnitsView({ projectId }: { projectId: string }) {
       { label: allFav ? (many ? `Take ${n} off favourites` : "Take off favourites") : (many ? `Add ${n} to favourites` : "Favourite"), icon: <Star size={14} aria-hidden />, shortcut: "F", onSelect: () => act.favourite(them) },
       { label: many ? `Download ${n}, as a zip` : "Download", icon: <Download size={14} aria-hidden />, onSelect: () => saveHref(many ? `/api/projects/${projectId}/knits/zip?ids=${them.map((x) => x.id).join(",")}` : knitFileUrl(k, true)) },
       "separator",
-      { label: every ? (many ? `Delete ${n} files` : "Delete this file") : many ? `Delete ${n} knits` : deep ? "Delete, every version" : "Delete", icon: <Trash2 size={14} aria-hidden />, danger: true, shortcut: keyText(["Delete"]), onSelect: () => act.delete(them) },
+      { label: every ? (many ? `Move ${n} files to Trash` : "Move this file to Trash") : many ? `Move ${n} knits to Trash` : deep ? "Move to Trash, every version" : "Move to Trash", icon: <Trash2 size={14} aria-hidden />, danger: true, shortcut: keyText(["Delete"]), onSelect: () => act.delete(them) },
     ];
   };
   const more = (k: KnitRecord, inRow?: boolean) => <Menu trigger={<IconButton label={`Actions for ${k.label}`} className={`card-more${inRow ? " in-row" : ""}`}><MoreHorizontal size={16} /></IconButton>} items={menuFor(k)} />;
-  // A folder downloads as a zip of it and the folders in it, each a folder in the zip.
-  const nameIn = (folder: string) => ["Knits", ...(folder ? folder.split("/") : [])].join(" / ");
   const anything = kit.here ? kit.countIn(kit.here) > 0 : (knits ?? []).length > 0;
 
   return (
@@ -190,6 +208,7 @@ export function KnitsView({ projectId }: { projectId: string }) {
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "var(--space-3)", flexWrap: "wrap", marginBottom: "var(--space-4)" }}>
         <h2 className="h2">Knits</h2>
         <div style={{ display: "flex", gap: "var(--space-2)", flexWrap: "wrap", alignItems: "center" }}>
+          {which !== "trash" && here.length > 0 && <Button tip={sel.count ? `Go through the ${sel.count} picked one at a time: left moves one to the Trash, right keeps it` : "Go through the knits listed here one at a time: left moves one to the Trash, right keeps it"} onClick={() => setReviewing(sel.count ? sel.picked : here)}><Inbox size={14} aria-hidden /> Review these</Button>}
           {unseen > 0 && <Button variant="ghost" tip="Take the New badge off every knit in this project" onClick={async () => { await api.knit.allSeen(projectId); setOnlyNew(false); await refresh(); }}><Check size={14} aria-hidden /> Mark all seen</Button>}
           <NewFolderButton kit={kit} />
           {anything && (kit.here
@@ -201,6 +220,15 @@ export function KnitsView({ projectId }: { projectId: string }) {
 
       <KnitQueue jobs={active ?? []} />
 
+      {(waiting > 0 || (trash?.items.length ?? 0) > 0 || which !== "all") && (
+        <div className="knit-shows" role="group" aria-label="Which knits">
+          <button type="button" className="chip-btn" aria-pressed={which === "all"} onClick={() => setWhich("all")}>All knits</button>
+          {(waiting > 0 || which === "waiting") && <button type="button" className="chip-btn" aria-pressed={which === "waiting"} onClick={() => setWhich("waiting")}>Waiting for review <span className="chip-count">{waiting}</span></button>}
+          {((trash?.items.length ?? 0) > 0 || which === "trash") && <button type="button" className="chip-btn" aria-pressed={which === "trash"} onClick={() => setWhich("trash")}><Trash2 size={13} aria-hidden /> Trash <span className="chip-count">{trash?.items.length ?? 0}</span></button>}
+        </div>
+      )}
+
+      {which === "trash" ? <KnitsTrash projectId={projectId} trash={trash} onChanged={async () => { await Promise.all([refresh(), refreshTrash()]); }} /> : <>
       {(knits?.length ?? 0) > 0 && (
         <div style={{ display: "flex", gap: "var(--space-3)", alignItems: "center", flexWrap: "wrap", marginBottom: "var(--space-4)" }}>
           <Input aria-label={kit.here ? `Search ${nameOf(kit.here)} and the folders in it` : "Search knits"} placeholder="Search knits" value={q} onChange={(e) => setQ(e.target.value)} style={{ width: 220 }} />
@@ -221,7 +249,8 @@ export function KnitsView({ projectId }: { projectId: string }) {
         <Button size="sm" onClick={() => setPosting(sel.picked)}><Send size={13} aria-hidden /> Post together</Button>
         <a className="btn btn-secondary btn-sm" href={`/api/projects/${projectId}/knits/zip?ids=${sel.picked.map((k) => k.id).join(",")}`}><Download size={13} aria-hidden /> Download</a>
         {pickedNew.length > 0 && <Button size="sm" onClick={async () => { for (const k of pickedNew) await api.knit.seen(k.id); await refresh(); }}><Check size={13} aria-hidden /> Mark seen</Button>}
-        <Button size="sm" variant="danger" onClick={() => setDeleteFor(sel.picked)}><Trash2 size={13} aria-hidden /> Delete</Button>
+        <Button size="sm" onClick={() => setReviewing(sel.picked)}><Inbox size={13} aria-hidden /> Review these</Button>
+        <Button size="sm" variant="danger" onClick={() => void moveToTrash(sel.picked)}><Trash2 size={13} aria-hidden /> Move to Trash</Button>
       </SelectionBar>
       {filtering ? (kit.here && <p className="body-sm" style={{ margin: "0 0 var(--space-3)", color: "var(--ink-muted)" }}>Looking in {nameOf(kit.here)} and the folders in it.</p>) : <FolderList kit={kit} />}
       {!knits || !kit.folders ? <SkeletonSection filters={!knits} tiles={kit.folders ? 0 : 3} min={190} list={view.mode === "list"} /> : knits.length === 0 && kit.folders.length === 0 ? (
@@ -292,28 +321,17 @@ export function KnitsView({ projectId }: { projectId: string }) {
         </div>
       )}
 
+      </>}
+
       {open && <KnitView knit={open} here={here} onOpen={show} onClose={() => setOpen(null)} onChanged={() => void refresh()}
         onMove={(k) => { kit.askMove([k], k.label); setOpen(null); }} onPost={(k) => setPosting([k])} onFavorite={(k) => void favorite(k)} />}
       <TagDialog open={!!tagFor} onOpenChange={(o) => !o && setTagFor(null)} what={tagFor?.length === 1 ? tagFor[0]!.label : `${tagFor?.length ?? 0} knits`} where="Knits"
         items={tagFor ?? []} known={(knits ?? []).map((k) => k.tags)} pics={(tagFor ?? []).map((k) => kit.peekOf(k)).filter((x): x is string => !!x)}
         onSave={async (id, tags) => { await api.knit.tag(id, tags); }} onDone={async (a, r) => { await refresh(); toast(tagWords(a, r)); }} />
-      {(() => {
-        const them = deleteFor ?? [];
-        const n = them.length;
-        const one = n === 1 ? them[0]! : null;
-        const deep = them.some((k) => (k.versions ?? 1) > 1 || (k.formats?.length ?? 1) > 1);
-        return (
-          <ConfirmDialog open={!!deleteFor} onOpenChange={(o) => !o && setDeleteFor(null)}
-            title={one ? `Delete ${one.label}?` : every ? `Delete ${n} files?` : `Delete ${n} knits?`}
-            sub={one ? [nameIn(one.folder), ...(every ? [formatName(one)] : [])].join(" · ") : undefined}
-            description={every ? `${n === 1 ? "The file is" : "Each file picked is"} removed from disk. Where it was the one shown for its knit, the newest one left is shown.` : `${deep ? `Every version and format of ${n === 1 ? "it" : "each"} goes. ` : ""}The files are removed from disk. You can knit ${n === 1 ? "it" : "them"} again from ${n === 1 ? "its pattern" : "their patterns"}.`}
-            confirmLabel={every ? (n === 1 ? "Delete the file" : `Delete ${n} files`) : n === 1 ? (deep ? "Delete every version" : "Delete the knit") : `Delete ${n} knits`}
-            onConfirm={async () => { for (const k of them) await api.knit.remove(k.id, every ? "file" : "all"); if (them.some((k) => sel.has(k.id))) sel.clear(); await refresh(); toast("Deleted"); }} />
-        );
-      })()}
       <AskModelDialog about={asking ? aboutKnit(asking) : null} onOpenChange={(o) => !o && setAsking(null)} />
       <FolderDialogs kit={kit} />
       {posting && <PostDialog key={posting.map((k) => k.id).join()} projectId={projectId} knits={posting} open onOpenChange={(o) => !o && setPosting(null)} />}
+      {reviewing && <div className="review-over"><ReviewView these={reviewing} onClose={() => { setReviewing(null); void refresh(); void refreshTrash(); }} /></div>}
     </div>
   );
 }

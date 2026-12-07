@@ -9,7 +9,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { api, knitFileUrl, knitPosterUrl, type KnitIssue, type KnitRecord } from "@knitted/core/client";
 import { KnitPicture } from "./KnitPicture";
-import { Button, Chip, ConfirmDialog, IconButton, Input, Menu, SegmentedControl, TabPanel, Tabs, Viewer, icons, useToast, type MenuItems } from "@knitted/ui";
+import { Button, Chip, IconButton, Input, Menu, SegmentedControl, TabPanel, Tabs, Viewer, icons, useToast, type MenuItems } from "@knitted/ui";
 import { formatBytes, timeAgo, useLive } from "@/lib/hooks";
 import { KnitPost } from "./KnitPost";
 import { AskModelButton, aboutKnit } from "./AskModel";
@@ -82,7 +82,15 @@ export function KnitView({ knit, here, onOpen, onClose, onChanged, onMove, onPos
   const choose = async (f: KnitRecord, said: string) => {
     try { await api.knit.choose(f.id); setViewingId(null); await changed(); toast(said); } catch (e) { toast.problem((e as Error).message); }
   };
-  const [confirm, setConfirm] = useState<null | { id: string; what: "file" | "version" | "earlier" | "all"; title: string; description: string; label: string }>(null);
+  // Deleting here moves to the Trash, with Undo: only the Trash deletes for good.
+  const trash = async (id: string, what: "file" | "version" | "earlier" | "all", said: string) => {
+    try {
+      const r = await api.knit.remove(id, what);
+      toast(`${said}, ${formatBytes(r.bytes)}`, { label: "Undo", onClick: () => void api.trash.restore(knit.projectId, r.ids).then(() => onChanged(), (e) => toast.problem((e as Error).message)) }, 10_000);
+      if (what === "all") { onChanged(); onClose(); return; }
+      setViewingId(null); await changed();
+    } catch (e) { toast.problem((e as Error).message); }
+  };
   const copyPicture = async () => {
     try { const blob = await (await fetch(knitFileUrl(viewing))).blob(); await navigator.clipboard.write([new ClipboardItem({ [blob.type]: blob })]); toast("Copied. Paste it anywhere."); }
     catch { toast("Your browser would not copy that. Use Download instead."); }
@@ -99,8 +107,8 @@ export function KnitView({ knit, here, onOpen, onClose, onChanged, onMove, onPos
     { label: "Move to folder", icon: <FolderInput size={14} aria-hidden />, onSelect: () => onMove(knit) },
     ...(viewing.kind === "image" ? [{ label: "Copy the picture", icon: <Copy size={14} aria-hidden />, onSelect: () => void copyPicture() }] : []),
     "separator",
-    { label: n > 1 || files.length > 1 ? "Delete this knit, every version" : "Delete this knit", icon: <Trash2 size={14} aria-hidden />, danger: true,
-      onSelect: () => setConfirm({ id: knit.id, what: "all", title: `Delete ${knit.label}?`, description: files.length > 1 ? `Its ${files.length} files go: every version and format. You can knit it again from its pattern.` : "The file is removed from disk. You can knit it again from its pattern.", label: files.length > 1 ? `Delete ${files.length} files` : "Delete the file" }) },
+    { label: n > 1 || files.length > 1 ? "Move to Trash, every version" : "Move to Trash", icon: <Trash2 size={14} aria-hidden />, danger: true,
+      onSelect: () => void trash(knit.id, "all", `Moved ${knit.label} to the Trash${files.length > 1 ? `, its ${files.length} files` : ""}`) },
   ];
 
   return (
@@ -170,7 +178,7 @@ export function KnitView({ knit, here, onOpen, onClose, onChanged, onMove, onPos
                 const items: MenuItems = [
                   ...(!isCurrent ? [{ label: "Use this one", icon: <Check size={14} aria-hidden />, onSelect: () => void choose(shown, `Version ${v.no} is the one shown now`) }] : []),
                   { label: "Download", icon: <Download size={14} aria-hidden />, onSelect: () => saveHref(knitFileUrl(shown, true)) },
-                  ...(n > 1 ? ["separator" as const, { label: "Delete this version", icon: <Trash2 size={14} aria-hidden />, danger: true, onSelect: () => setConfirm({ id: shown.id, what: "version", title: `Delete version ${v.no}?`, description: `${v.files.length === 1 ? "Its file goes" : `Its ${v.files.length} files go`}, ${formatBytes(v.files.reduce((m, f) => m + f.bytes, 0))}.${isCurrent ? " The version before it is shown in its place." : ""}`, label: "Delete the version" }) }] : []),
+                  ...(n > 1 ? ["separator" as const, { label: "Move this version to Trash", icon: <Trash2 size={14} aria-hidden />, danger: true, onSelect: () => void trash(shown.id, "version", `Moved version ${v.no} to the Trash${isCurrent ? ". The version before it is shown" : ""}`) }] : []),
                 ];
                 return (
                   <li key={v.look} className="kv-row" data-active={looking || undefined}>
@@ -189,7 +197,7 @@ export function KnitView({ knit, here, onOpen, onClose, onChanged, onMove, onPos
             {n > 1 && current && (
               <div className="kv-foot">
                 <span>{n - 1 === 1 ? `1 ${others} version` : `${n - 1} ${others} versions`}, {formatBytes(earlierBytes)}</span>
-                <Button size="sm" variant="ghost" onClick={() => setConfirm({ id: current.files[0]!.id, what: "earlier", title: `Delete the ${n - 1 === 1 ? `${others} version` : `${n - 1} ${others} versions`}?`, description: `Version ${current.no} stays, and every file of the ${n - 1 === 1 ? "other one" : "others"} goes: ${formatBytes(earlierBytes)}.`, label: "Delete them" })}><Trash2 size={13} aria-hidden /> Delete the {others} versions</Button>
+                <Button size="sm" variant="ghost" tip={`Version ${current.no} stays. The Trash keeps the ${n - 1 === 1 ? "other one" : "others"} until it is emptied.`} onClick={() => void trash(current.files[0]!.id, "earlier", `Moved the ${n - 1 === 1 ? `${others} version` : `${n - 1} ${others} versions`} to the Trash`)}><Trash2 size={13} aria-hidden /> Move the {others} versions to Trash</Button>
               </div>
             )}
           </TabPanel>
@@ -197,7 +205,7 @@ export function KnitView({ knit, here, onOpen, onClose, onChanged, onMove, onPos
           <TabPanel value="formats" className="viewer-panel">
             {version && <FormatsTab knit={knit} files={version.files} isCurrent={!other} size={info?.size} row={info?.row ?? null} versionNo={version.no} versions={n}
               onUse={(f) => void choose(f, `${formatName(f)} is the one shown and posted now`)}
-              onDelete={(f) => setConfirm({ id: f.id, what: "file", title: `Delete the ${formatName(f)}?`, description: `${dims(f)}, ${formatBytes(f.bytes)}. The other ${version.files.length - 1 === 1 ? "format stays" : "formats stay"}.`, label: "Delete the file" })} />}
+              onDelete={(f) => void trash(f.id, "file", `Moved the ${formatName(f)} to the Trash`)} />}
           </TabPanel>
 
           <TabPanel value="comments" className="viewer-panel">
@@ -214,16 +222,6 @@ export function KnitView({ knit, here, onOpen, onClose, onChanged, onMove, onPos
         </Tabs>
       </div>
 
-      <ConfirmDialog open={!!confirm} onOpenChange={(o) => !o && setConfirm(null)} title={confirm?.title ?? ""} description={confirm?.description} confirmLabel={confirm?.label ?? "Delete"}
-        onConfirm={async () => {
-          const d = confirm!;
-          try {
-            const r = await api.knit.remove(d.id, d.what);
-            if (d.what === "all") { toast(`Deleted ${knit.label}`); onChanged(); onClose(); return; }
-            setViewingId(null); await changed();
-            toast(`Deleted ${r.deleted === 1 ? "1 file" : `${r.deleted} files`}, ${formatBytes(r.bytes)}`);
-          } catch (e) { toast.problem((e as Error).message); }
-        }} />
     </Viewer>
   );
 }
@@ -259,7 +257,7 @@ function FormatsTab({ knit, files, isCurrent, size, row, versionNo, versions, on
           </span>
           {i > 0 && isCurrent && <Button size="sm" variant="ghost" tip="Show this one in Knits, and post it" onClick={() => onUse(f)}>Use this one</Button>}
           <a className="btn btn-secondary btn-sm" href={knitFileUrl(f, true)} aria-label={`Download the ${formatName(f)}`}><Download size={13} aria-hidden /> Download</a>
-          {files.length > 1 && <IconButton label={`Delete the ${formatName(f)}`} onClick={() => onDelete(f)}><Trash2 size={14} /></IconButton>}
+          {files.length > 1 && <IconButton label={`Move the ${formatName(f)} to Trash`} onClick={() => onDelete(f)}><Trash2 size={14} /></IconButton>}
         </li>
       ))}
     </ul>

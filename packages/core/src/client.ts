@@ -6,7 +6,9 @@
 import type { Actor, AgentState, Brief, ColorRole, CommentThread, CropBox, Part, Pattern, Project, Refusal, Shelf, Size, Swatch, Yarn } from "./types.ts";
 import type { FolderSection } from "./folders-pure.ts";
 import type { SiteProposal } from "./site.ts";
-import type { KnitFormat, KnitIssue, KnitRecord } from "./knits.ts";
+import type { KnitFormat, KnitIssue, KnitRecord, TrashItem } from "./knits.ts";
+import type { ReviewResult, ReviewTo, ReviewWas } from "./review.ts";
+import type { PlanSlot, PostPlan } from "./review-pure.ts";
 import type { ClaimsCheck } from "./claims.ts";
 import type { Command } from "./commands.ts";
 import type { SpendLimits, UsageSummary } from "./usage.ts";
@@ -41,7 +43,8 @@ export const api = {
   projects: {
     list: (q: { archived?: boolean; deleted?: boolean } = {}) =>
       call<ProjectSummary[]>("GET", `/api/projects?${new URLSearchParams({ ...(q.archived ? { archived: "1" } : {}), ...(q.deleted ? { deleted: "1" } : {}) })}`),
-    get: (id: string) => call<Project & { newKnits: number }>("GET", `/api/projects/${id}`),
+    /** `review`: how many of its knits wait in Review. */
+    get: (id: string) => call<Project & { newKnits: number; review: number }>("GET", `/api/projects/${id}`),
     create: (b: { name: string; description?: string; starter?: "blank" | "social" }) => call<Project>("POST", "/api/projects", b),
     update: (id: string, b: { name?: string; description?: string; swatchId?: string | null; coverYarnId?: string | null }) => call<Project>("PATCH", `/api/projects/${id}`, b),
     action: (id: string, action: "duplicate" | "archive" | "restore" | "undelete", b: { name?: string } = {}) => call<Project>("POST", `/api/projects/${id}/actions`, { action, ...b }),
@@ -176,7 +179,8 @@ export const api = {
     /** Each knit once, as the file shown for it, with its versions and formats counted; `every` lists every file. */
     list: (projectId: string, q: { pattern?: string; batch?: string; every?: boolean } = {}) => call<KnitRecord[]>("GET", `/api/projects/${projectId}/knits?${new URLSearchParams(Object.entries({ ...q, every: q.every ? "1" : undefined }).filter(([, v]) => v) as [string, string][])}`),
     /** `file`: this file; `version`: its version, every format; `earlier`: every version but the current one; `all`: the whole knit. */
-    remove: (id: string, what: "file" | "version" | "earlier" | "all" = "file") => call<{ ok: true; deleted: number; bytes: number }>("DELETE", `/api/knits/${id}${what === "file" ? "" : `?what=${what}`}`),
+    /** To the Trash, which restores it, or deletes it for good. */
+    remove: (id: string, what: "file" | "version" | "earlier" | "all" = "file") => call<{ ok: true; trashed: number; bytes: number; ids: string[] }>("DELETE", `/api/knits/${id}${what === "file" ? "" : `?what=${what}`}`),
     /** A knit's versions, oldest first, each with its files, the one shown first. */
     versions: (id: string) => call<KnitVersions>("GET", `/api/knits/${id}/versions`),
     /** Show this file for its knit: its version current, and it the file posted. */
@@ -189,6 +193,26 @@ export const api = {
     allSeen: (projectId: string) => call<{ marked: number }>("POST", `/api/projects/${projectId}/knits/seen`, {}),
     writePost: (id: string, ask?: string, signal?: AbortSignal) => call<KnitRecord>("POST", `/api/knits/${id}/post`, ask ? { ask } : {}, signal),
     setPost: (id: string, post: { caption?: string; hashtags?: string[]; audioId?: string | null }) => call<KnitRecord>("PUT", `/api/knits/${id}/post`, post),
+  },
+  /** Knits waiting for the person to approve or trash them, one card at a time. Every move answers with what undoes it. */
+  review: {
+    list: (projectId?: string) => call<{ knits: ReviewKnit[]; counts: Record<string, number>; total: number }>("GET", `/api/review${projectId ? `?project=${encodeURIComponent(projectId)}` : ""}`),
+    counts: () => call<{ counts: Record<string, number>; total: number }>("GET", "/api/review?only=counts"),
+    move: (ids: string[], to: ReviewTo) => call<ReviewResult>("POST", "/api/review", { ids, to }),
+    undo: (was: ReviewWas[]) => call<{ undone: number; notes: string[] }>("POST", "/api/review/undo", { was }),
+  },
+  /** Where a project's approved posts go, and when. */
+  postPlan: {
+    get: (projectId: string) => call<PostPlanView>("GET", `/api/projects/${projectId}/post-plan`),
+    /** `dryRun`: only what the plan would be, and its next times, unsaved. */
+    save: (projectId: string, change: Partial<PostPlan>, dryRun = false) => call<PostPlanView>("PUT", `/api/projects/${projectId}/post-plan`, { ...change, ...(dryRun ? { dryRun } : {}) }),
+  },
+  /** A project's Trash: what it restores, or deletes for good. */
+  trash: {
+    list: (projectId: string) => call<{ items: TrashItem[]; bytes: number; days: number }>("GET", `/api/projects/${projectId}/trash`),
+    restore: (projectId: string, ids: string[]) => call<{ restored: number }>("POST", `/api/projects/${projectId}/trash`, { action: "restore", ids }),
+    /** For good: these files, or everything in the project's Trash. */
+    empty: (projectId: string, ids?: string[]) => call<{ deleted: number; bytes: number; kept: number }>("POST", `/api/projects/${projectId}/trash`, { action: "empty", ...(ids ? { ids } : {}) }),
   },
   agent: {
     config: () => call<ModelConfig>("GET", "/api/agent/model"),
@@ -265,7 +289,9 @@ export const api = {
     insights: (projectId?: string) => call<Insights>("GET", `/api/insights${projectId ? `?projectId=${encodeURIComponent(projectId)}` : ""}`),
   },
   fonts: () => call<{ family: string; category: string; file: string; style: string; weight: [number, number]; license: string }[]>("GET", "/api/fonts"),
-  storage: () => call<{ root: string; bytes: number; projects: number }>("GET", "/api/storage"),
+  storage: () => call<{ root: string; bytes: number; projects: number; trashDays: number }>("GET", "/api/storage"),
+  /** How many days a knit stays in the Trash: 7, 30 or 90, or 0 for until the person empties it. */
+  setTrashDays: (days: number) => call<{ trashDays: number }>("PUT", "/api/storage", { trashDays: days }),
   backups: {
     list: () => call<BackupItem[]>("GET", "/api/storage/backups"),
     create: () => call<BackupItem>("POST", "/api/storage/backups", {}),
@@ -387,7 +413,10 @@ export const knitFileUrl = (k: { id: string }, download = false) => `/api/knits/
 export const knitPosterUrl = (k: { id: string }) => `/api/knits/${k.id}/poster`;
 /** The picture of the file a knit job is drawing now; `n` is progress.preview, so a new file is a new address. */
 export const jobPreviewUrl = (jobId: string, n: number) => `/api/jobs/${jobId}/preview?file=${n}`;
-export type { KnitRecord, KnitIssue, KnitFormat };
+export type { KnitRecord, KnitIssue, KnitFormat, TrashItem, ReviewResult, ReviewTo, ReviewWas, PlanSlot, PostPlan };
+/** A knit waiting in Review, with its project's name and what made it. */
+export interface ReviewKnit extends KnitRecord { projectName: string; madeBy: { automation: { id: string; name: string } | null; run: { id: string; startedAt: string } | null } }
+export interface PostPlanView { plan: PostPlan; slots: PlanSlot[] }
 export interface KnitVersions { size: Size; row: number | null; current: number; versions: { no: number; look: string; createdAt: string; files: KnitRecord[] }[] }
 export type { SpendLimits, UsageSummary };
 

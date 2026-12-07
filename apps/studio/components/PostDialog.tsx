@@ -31,7 +31,7 @@ function tomorrowNine() {
 const PRIVACY: Record<string, string> = { PUBLIC_TO_EVERYONE: "Everyone", MUTUAL_FOLLOW_FRIENDS: "Friends", FOLLOWER_OF_CREATOR: "Followers", SELF_ONLY: "Only me" };
 
 /** Open it with a key per set of knits: each opening starts from the first knit's own caption and hashtags. */
-export function PostDialog({ projectId, knits, open, onOpenChange }: { projectId: string; knits: KnitRecord[]; open: boolean; onOpenChange: (o: boolean) => void }) {
+export function PostDialog({ projectId, knits, open, onOpenChange, onPosted }: { projectId: string; knits: KnitRecord[]; open: boolean; onOpenChange: (o: boolean) => void; onPosted?: () => void }) {
   const toast = useToast();
   const { data: accounts } = useLive(() => api.social.accounts(), []);
   const first = knits[0];
@@ -75,6 +75,7 @@ export function PostDialog({ projectId, knits, open, onOpenChange }: { projectId
       toast(when === "draft" ? `Saved ${made.length === 1 ? "a draft" : `${made.length} drafts`}.` : when === "at" ? `Scheduled for ${new Date(at).toLocaleString()}.` : "Posting now. See it in Posts.");
       onOpenChange(false);
       setPicked([]);
+      onPosted?.();
     } catch (e) { toast.problem((e as Error).message); } finally { setBusy(false); }
   };
 
@@ -188,7 +189,8 @@ export function PostDialog({ projectId, knits, open, onOpenChange }: { projectId
   );
 }
 
-function AccountRow({ a, on, why, toggle }: { a: SocialAccount; on: boolean; why?: string; toggle: (on: boolean) => void }) {
+/** An account to pick: `why` it can't be picked, or a `note` on what it takes. */
+export function AccountRow({ a, on, why, note, toggle }: { a: SocialAccount; on: boolean; why?: string; note?: string; toggle: (on: boolean) => void }) {
   const page = isLinkedInPage(a);
   const label = `${PLATFORMS[a.platform].name}${a.handle ? `, @${a.handle}` : a.name ? `, ${a.name}` : ""}${page ? ", company page" : ""}`;
   const off = !!why || a.status === "reconnect";
@@ -198,7 +200,7 @@ function AccountRow({ a, on, why, toggle }: { a: SocialAccount; on: boolean; why
       <PlatformMark p={a.platform} />
       <span className="acc-text">
         <b>{PLATFORMS[a.platform].name}</b>
-        <small>{a.handle ? `@${a.handle}` : a.name}{page ? " · company page" : ""}{a.status === "reconnect" ? " · connect it again in Settings first" : why ? ` · ${why}` : ""}</small>
+        <small>{a.handle ? `@${a.handle}` : a.name}{page ? " · company page" : ""}{a.status === "reconnect" ? " · connect it again in Settings first" : why ? ` · ${why}` : note ? ` · ${note}` : ""}</small>
       </span>
     </label>
   );

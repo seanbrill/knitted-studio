@@ -216,10 +216,11 @@ steps:
         sleep 4
       done
       [ -n "$id" ] || { echo "The Windows check did not start. Run it by hand: gh workflow run windows-installed -f version=$v"; exit 1; }
-      echo "Checking v$v on Windows: $(gh run view "$id" --json url -q .url)"
+      echo "Checking v$v on Windows: https://github.com/$(gh repo view --json nameWithOwner -q .nameWithOwner)/actions/runs/$id"
       # A line every 30 seconds, so EZPIPELINE knows the step is alive while Windows works.
+      # GitHub can answer 404 for a run it has only just started: that is asked again, not a failure.
       for i in $(seq 1 60); do
-        state=$(gh run view "$id" --json status,conclusion -q '.status + " " + .conclusion')
+        state=$(gh run view "$id" --json status,conclusion -q '.status + " " + .conclusion' 2>/dev/null) || state="not listed yet"
         echo "windows-installed: $state"
         case "$state" in
           "completed success") echo "v$v installs and opens on Windows."; exit 0 ;;

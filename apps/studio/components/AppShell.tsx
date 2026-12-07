@@ -3,13 +3,15 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
+import { api } from "@knitted/core/client";
 import { CommandPalette, IconButton, LogoMark, Wordmark, icons, useTheme, type CommandAction } from "@knitted/ui";
+import { useLive } from "@/lib/hooks";
 import { ModelAtWork } from "./ModelAtWork";
 import { ModelPresence } from "./ModelPresence";
 import { ShortcutsHost } from "./Shortcuts";
 import { UpdateCard, VersionPill } from "./Updates";
 
-const { LayoutGrid, Settings, Moon, Sun, Plus, Command, Sparkles, ChartNoAxesColumn, Library, Images } = icons;
+const { LayoutGrid, Settings, Moon, Sun, Plus, Command, Sparkles, ChartNoAxesColumn, Library, Images, Inbox } = icons;
 
 const NAV = [
   { href: "/", label: "Projects", Icon: LayoutGrid, match: (p: string) => p === "/" || p.startsWith("/projects") },
@@ -19,12 +21,17 @@ const NAV = [
   { href: "/insights", label: "Insights", Icon: ChartNoAxesColumn, match: (p: string) => p.startsWith("/insights") },
   { href: "/settings", label: "Settings", Icon: Settings, match: (p: string) => p.startsWith("/settings") },
 ];
+/** Every project's Review, in the rail while anything waits in one. */
+const REVIEW = { href: "/review", label: "Review", Icon: Inbox, match: (p: string) => p === "/review" };
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const { theme, setTheme } = useTheme();
   const [collapsed, setCollapsed] = useState(false);
+  const { data: review } = useLive(() => api.review.counts(), []);
+  const waiting = review?.total ?? 0;
+  const nav = waiting > 0 || REVIEW.match(pathname) ? [...NAV.slice(0, -1), REVIEW, NAV.at(-1)!] : NAV;
 
   useEffect(() => {
     // Read after mount on purpose: the server cannot know this preference, and
@@ -46,6 +53,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       { id: "go-stock", label: "Find free stock", group: "Pages", icon: <Images size={15} />, keywords: "photos video sound music pixabay pexels openverse royalty free search", run: () => router.push("/stock") },
       { id: "go-ask", label: "Ask your model", group: "Pages", icon: <Sparkles size={15} />, keywords: "chat model claude", run: () => router.push("/ask") },
       { id: "go-insights", label: "Go to Insights", group: "Pages", icon: <ChartNoAxesColumn size={15} />, keywords: "analytics numbers views posts what works", run: () => router.push("/insights") },
+      { id: "go-review", label: "Go to Review", group: "Pages", icon: <Inbox size={15} />, keywords: "approve trash waiting queue swipe automations", run: () => router.push("/review") },
       { id: "go-settings", label: "Go to Settings", group: "Pages", icon: <Settings size={15} />, run: () => router.push("/settings") },
       { id: "new-project", label: "New project", group: "Actions", icon: <Plus size={15} />, keywords: "create", run: () => router.push("/?new=1") },
       { id: "theme", label: theme === "day" ? "Switch to Night" : "Switch to Day", group: "Actions", icon: theme === "day" ? <Moon size={15} /> : <Sun size={15} />, keywords: "theme dark light", run: () => setTheme(theme === "day" ? "night" : "day") },
@@ -76,16 +84,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </Link>
           {!collapsed && <VersionPill />}
         </div>
-        {NAV.map(({ href, label, Icon, match }) => {
+        {nav.map(({ href, label, Icon, match }) => {
           const on = match(pathname);
+          const count = href === REVIEW.href ? waiting : 0;
           return (
             <Link
               key={href}
               href={href}
               aria-current={on ? "page" : undefined}
-              title={collapsed ? label : undefined}
+              title={collapsed ? (count ? `${label}, ${count} waiting` : label) : undefined}
               style={{
-                display: "flex", alignItems: "center", gap: 12, padding: "9px 12px", borderRadius: "var(--radius-md)",
+                display: "flex", alignItems: "center", gap: 12, padding: "9px 12px", borderRadius: "var(--radius-md)", position: "relative",
                 fontWeight: 600, fontSize: 13,
                 background: on ? "var(--rail-active)" : "transparent",
                 color: on ? "var(--rail-active-ink)" : "var(--on-rail-muted)",
@@ -93,6 +102,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             >
               <Icon size={18} aria-hidden />
               {!collapsed && label}
+              {count > 0 && <span className="rail-count" data-small={collapsed || undefined} aria-label={`, ${count} waiting`}>{count}</span>}
             </Link>
           );
         })}

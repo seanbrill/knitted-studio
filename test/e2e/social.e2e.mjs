@@ -323,3 +323,42 @@ test("Settings, Social: LinkedIn asks who posts; a company page's own app connec
   assert.equal(await dialog.getByRole("combobox", { name: "Who can see it on LinkedIn" }).count(), 0);
   await page.keyboard.press("Escape");
 });
+
+test("Review: the post plan is picked in its dialog; Up approves a knit and schedules it at the plan's next free time, Z cancels that, and with Post it on, right posts", async () => {
+  const x = (await j("GET", "/api/social/accounts")).body.find((a) => a.platform === "x");
+  const sent = tweets.length;
+  await j("PUT", `/api/knits/${knitId}/post`, { caption: "Fresh from Review", hashtags: [] });
+  await j("POST", "/api/review", { ids: [knitId], to: "waiting" });
+  await page.goto(`${studio.url}/projects/${projectId}/review`);
+  await page.getByText("To post one with Up, pick where posts go.", { exact: false }).waitFor();
+  await page.getByRole("button", { name: "When posts go out" }).click();
+  const dlg = page.getByRole("dialog", { name: "When approved posts go out" });
+  await dlg.getByRole("checkbox", { name: "X, @knitted" }).check();
+  // The next free times are worked out as the plan changes, before it is saved.
+  const times = dlg.getByRole("region", { name: "The next free times" });
+  await times.getByText("X", { exact: true }).first().waitFor();
+  await dlg.getByRole("button", { name: "Save the plan" }).click();
+  await dlg.waitFor({ state: "detached" });
+  await page.getByText(/Up posts one instead: to X @knitted at the next free time/).waitFor();
+  assert.deepEqual(await axeProblems(page), []);
+  const plan = (await j("GET", `/api/projects/${projectId}/post-plan`)).body;
+  assert.deepEqual(plan.plan.accounts, [x.id]);
+  const first = plan.slots.find((s) => s.free).at;
+
+  await page.keyboard.press("ArrowUp");
+  const posts = await serverHas(studio, `/api/projects/${projectId}/posts`, (ps) => ps.some((p) => p.status === "scheduled" && p.caption === "Fresh from Review"));
+  const made = posts.find((p) => p.status === "scheduled" && p.caption === "Fresh from Review");
+  assert.equal(made.scheduledAt, first, "at the plan's first free time");
+  assert.equal(made.accountId, x.id);
+  await page.getByRole("button", { name: /Undo: Approved to post/ }).waitFor();
+  await page.keyboard.press("z");
+  await serverHas(studio, `/api/projects/${projectId}/posts`, (ps) => ps.find((p) => p.id === made.id)?.status === "cancelled");
+  assert.equal((await j("GET", `/api/knits/${knitId}`)).body.review, "waiting");
+
+  await page.getByRole("radio", { name: "Post it" }).click();
+  await page.getByText(/Approved knits post to X @knitted at the next free times/).waitFor();
+  await page.keyboard.press("ArrowRight");
+  await serverHas(studio, `/api/projects/${projectId}/posts`, (ps) => ps.filter((p) => p.status === "scheduled" && p.caption === "Fresh from Review").length === 1);
+  assert.equal((await j("GET", `/api/knits/${knitId}`)).body.approvedTo, "post");
+  assert.equal(tweets.length, sent, "nothing went to X: it is scheduled");
+});

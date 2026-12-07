@@ -175,7 +175,7 @@ test("a modifier click picks knits without opening them, and the picked ones are
   // A right-click on one of them acts on both, and says so; Esc that closes the menu lets go of nothing.
   await open.nth(1).click({ button: "right" });
   await page.getByRole("menuitem", { name: "Tag 2" }).waitFor();
-  await page.getByRole("menuitem", { name: "Delete 2 knits" }).waitFor();
+  await page.getByRole("menuitem", { name: "Move 2 knits to Trash" }).waitFor();
   await page.keyboard.press("Escape");
   await page.getByRole("menu").waitFor({ state: "detached" });
   await bar.getByText("2 selected").waitFor();
@@ -184,7 +184,7 @@ test("a modifier click picks knits without opening them, and the picked ones are
   await bar.waitFor({ state: "detached" });
 });
 
-test("keys act on the knit in focus: F favourites it, T tags it, M moves it, Delete asks first; typed in a field they are only letters", async () => {
+test("keys act on the knit in focus: F favourites it, T tags it, M moves it, Delete moves it to the Trash with Undo; typed in a field they are only letters", async () => {
   await page.goto(`${studio.url}/projects/${projectId}/knits`);
   const first = page.getByRole("button", { name: /^Open / }).first();
   await first.waitFor();
@@ -220,10 +220,10 @@ test("keys act on the knit in focus: F favourites it, T tags it, M moves it, Del
 
   await first.focus();
   await page.keyboard.press("Delete");
-  await page.getByRole("dialog", { name: `Delete ${label}?` }).waitFor();
-  await page.keyboard.press("Escape");
-  await page.getByRole("dialog").waitFor({ state: "detached" });
-  assert.ok((await j("GET", `/api/projects/${projectId}/knits`)).body.some((k) => k.id === id), "Esc deleted nothing");
+  await page.getByText(`Moved ${label} to the Trash`, { exact: false }).waitFor();
+  await serverHas(studio, `/api/projects/${projectId}/knits`, (ks) => !ks.some((k) => k.id === id));
+  await page.getByRole("button", { name: "Undo" }).click();
+  await serverHas(studio, `/api/projects/${projectId}/knits`, (ks) => ks.some((k) => k.id === id));
 
   // In the search field an f is an f.
   await page.getByPlaceholder("Search knits").fill("");
@@ -253,15 +253,15 @@ test("Ask your model on a knit shows it, and says it comes back as its next vers
   await dlg.waitFor({ state: "detached" });
 });
 
-test("the gallery opens a knit, offers download and delete, and delete removes the file", async () => {
+test("the gallery opens a knit, offers download and Move to Trash, which takes it out of Knits", async () => {
   await page.goto(`${studio.url}/projects/${projectId}/knits`);
   await page.getByRole("button", { name: /^Open Launch story/ }).first().click();
   const dlg = page.getByRole("dialog");
   await dlg.getByRole("link", { name: "Download" }).waitFor();
   await dlg.getByRole("button", { name: "More for this knit" }).click();
-  await page.getByRole("menuitem", { name: "Delete this knit" }).click();
-  await page.getByRole("dialog", { name: /^Delete Launch story/ }).getByRole("button", { name: "Delete the file" }).click();
+  await page.getByRole("menuitem", { name: "Move to Trash" }).click();
   await serverHas(studio, `/api/projects/${projectId}/knits`, (k) => k.length === 3);
+  await page.getByText(/^Moved Launch story.* to the Trash/).waitFor();
   await page.getByRole("dialog").waitFor({ state: "detached" });
 });
 
@@ -357,9 +357,8 @@ test("a pattern knitted again after a change is one knit with two versions; Form
   await dlg.getByRole("status").getByRole("button", { name: "Use this one" }).click();
   await serverHas(studio, `/api/projects/${projectId}/knits`, (k) => k.find((x) => x.patternId === post.id)?.versionNo === 1);
 
-  // Version 2 and both its files go; version 1 stays, and is the knit.
-  await dlg.getByRole("button", { name: "Delete the other versions" }).click();
-  await page.getByRole("dialog", { name: "Delete the other version?" }).getByRole("button", { name: "Delete them" }).click();
+  // Version 2 and both its files go to the Trash; version 1 stays, and is the knit.
+  await dlg.getByRole("button", { name: "Move the other versions to Trash" }).click();
   await serverHas(studio, `/api/projects/${projectId}/knits?every=1`, (k) => k.length === files);
   await dlg.getByText("Ask your model for a change, or change the pattern and knit it again", { exact: false }).waitFor();
   assert.equal((await shown()).length, had);

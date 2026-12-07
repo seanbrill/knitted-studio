@@ -34,3 +34,5 @@ export { StickyNote, StickyNoteOff, Flag } from "lucide-react";
 export { ListChecks } from "lucide-react";
 // Updates: a download whose SHA-256 matched the release's.
 export { ShieldCheck } from "lucide-react";
+// Review: the queue of knits to approve or trash, and putting one back from the Trash.
+export { ArrowRight, Inbox, ArchiveRestore } from "lucide-react";

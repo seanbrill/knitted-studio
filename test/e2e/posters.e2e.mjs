@@ -97,12 +97,14 @@ test("a card shows the poster with how long it runs, and plays the video where i
   assert.equal(await card.locator("video").count(), 0, "moving away puts the poster back");
 });
 
-test("a video made before posters gets one the first time it is shown, and a knit deleted takes its poster", async () => {
+test("a video made before posters gets one the first time it is shown, and a knit deleted for good from the Trash takes its poster", async () => {
   rmSync(posterFile(video));
   assert.equal((await fetch(`${studio.url}/api/knits/${video.id}/poster`)).status, 200, "made from the video");
   assert.ok(existsSync(posterFile(video)), "and kept");
   const picture = (await j("GET", `/api/projects/${projectId}/knits?every=1`)).body;
   assert.equal((await fetch(`${studio.url}/api/knits/${picture.find((k) => k.kind === "image")?.id ?? "none"}/poster`)).status, 404, "a picture has none: it is its own");
   assert.equal((await j("DELETE", `/api/knits/${video.id}`)).status < 300, true);
+  assert.ok(existsSync(posterFile(video)), "in the Trash, it keeps its poster");
+  assert.equal((await j("POST", `/api/projects/${projectId}/trash`, { action: "empty", ids: [video.id] })).body.deleted, 1);
   assert.equal(existsSync(posterFile(video)), false);
 });

@@ -22,6 +22,7 @@ const TABS = [
   { href: "/parts", label: "Parts", what: "Pieces to reuse in any pattern, like a lower third, a quote or a price tag." },
   { href: "/designs", label: "Designs", what: "Whole sites on one board, like a Figma file: pages and the pieces they share, in labelled sections, in your brand." },
   { href: "/knits", label: "Knits", what: "The finished files: every picture and video knitted from your patterns." },
+  { href: "/review", label: "Review", what: "Knits made for you to look at first, one at a time: approve each, or move it to the Trash." },
   { href: "/posts", label: "Posts", what: "What is posted to your accounts, scheduled, or waiting as a draft." },
 ];
 
@@ -82,7 +83,7 @@ export function ProjectShell({ id, children }: { id: string; children: React.Rea
             const href = base + t.href;
             const on = t === tab;
             const model = modelTab === t && at ? at : null;
-            return <Tip key={t.label} text={model ? `${model.client}: ${model.summary}` : t.what}><Link href={href} className="tab" data-state={on ? "active" : "inactive"} data-model={model ? "" : undefined} aria-current={on ? "page" : undefined} aria-describedby={on ? "section-what" : undefined}>{t.label}{t.href === "/knits" && (project?.newKnits ?? 0) > 0 && <span className="tab-new" aria-label={`, ${project!.newKnits} new`}>{project!.newKnits}</span>}{model && <><span aria-hidden className={`tab-model${model.state === "running" ? " working" : ""}`} /><span className="sr-only">, {model.client} is working here</span></>}</Link></Tip>;
+            return <Tip key={t.label} text={model ? `${model.client}: ${model.summary}` : t.what}><Link href={href} className="tab" data-state={on ? "active" : "inactive"} data-model={model ? "" : undefined} aria-current={on ? "page" : undefined} aria-describedby={on ? "section-what" : undefined}>{t.label}{t.href === "/knits" && (project?.newKnits ?? 0) > 0 && <span className="tab-new" aria-label={`, ${project!.newKnits} new`}>{project!.newKnits}</span>}{t.href === "/review" && (project?.review ?? 0) > 0 && <span className="tab-new" aria-label={`, ${project!.review} waiting`}>{project!.review}</span>}{model && <><span aria-hidden className={`tab-model${model.state === "running" ? " working" : ""}`} /><span className="sr-only">, {model.client} is working here</span></>}</Link></Tip>;
           })}
         </nav>
         <p id="section-what" className="body-sm" style={{ margin: "0 0 var(--space-6)", color: "var(--ink-muted)" }}>{tab.what}</p>
