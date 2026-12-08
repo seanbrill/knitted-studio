@@ -74,8 +74,10 @@ Your model can draw pictures as SVG and keep them in Yarn: an icon set for your 
 - Each part of a drawing has a name, so your model changes one part at a time: recolour the eyes, turn an arm, take a shape away. A change to a file you uploaded, like your logo, is kept as a new drawing beside it.
 - For an icon set, your model gives the set its style once (its grid, stroke width, line ends and corners) and every icon drawn into its folder is checked against it.
 - Every drawing is made smaller on save and checked: too many points, details too small to see at icon size, lines that fall between pixels and look soft, colours that are not your brand's. Your model is told, in words, what to fix.
+- Your model can trace a picture into a drawing: a logo you only have as a PNG, a sketch, a mascot pose. It is traced in a few colours, or in your brand's (then it follows your Swatch like any drawing in roles), and kept beside the picture it came from. Flat pictures trace well; photographs do not.
+- In a Pattern, a drawing can **Draw on**, and can **Become** another drawing. See [Motion](/docs/motion/).
 
-Your model uses `draw_svg`, `edit_svg`, `get_svg` and `view_sheet` for this. Drawing makes SVG only; for photos and video, see the next section.
+Your model uses `draw_svg`, `edit_svg`, `get_svg`, `trace_to_svg` and `view_sheet` for this. Drawing makes SVG only; for photos and video, see the next section.
 
 ## Making photos and video
 

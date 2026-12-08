@@ -25,7 +25,12 @@ export const EASES: Record<Ease, string> = {
   "spring-soft": "cubic-bezier(0.22, 1.2, 0.36, 1)",
 };
 
-export interface PresetInfo { id: Preset; label: string; kind: "in" | "out" | "loop"; text?: boolean; image?: boolean; defaultMs: number; ease: Ease; }
+/**
+ * kind: "in" brings a stitch on, "out" takes it away, "loop" plays while it is there, and
+ * "change" turns it into something else while it stays. drawing: only a drawing (an SVG in
+ * Yarn) plays it, by its own parts.
+ */
+export interface PresetInfo { id: Preset; label: string; kind: "in" | "out" | "loop" | "change"; text?: boolean; image?: boolean; drawing?: boolean; defaultMs: number; ease: Ease; }
 export const PRESETS: PresetInfo[] = [
   { id: "fade-in", label: "Fade in", kind: "in", defaultMs: 500, ease: "ease-out" },
   { id: "fade-out", label: "Fade out", kind: "out", defaultMs: 400, ease: "ease-in" },
@@ -48,6 +53,10 @@ export const PRESETS: PresetInfo[] = [
   { id: "slide-out-right", label: "Slide out right", kind: "out", defaultMs: 400, ease: "ease-in" },
   { id: "shrink-out", label: "Shrink away", kind: "out", defaultMs: 400, ease: "ease-in" },
   { id: "wipe-out", label: "Wipe away", kind: "out", defaultMs: 500, ease: "ease-in-out" },
+  // A drawing's own (phase 10b): its lines drawn in one after another, the fills coming in
+  // behind them; or the drawing becoming another, shape by shape.
+  { id: "draw-on", label: "Draw on", kind: "in", drawing: true, defaultMs: 1600, ease: "ease-in-out" },
+  { id: "morph", label: "Become", kind: "change", drawing: true, defaultMs: 900, ease: "ease-in-out" },
 ];
 export const presetInfo = (id: Preset) => PRESETS.find((p) => p.id === id)!;
 
@@ -80,6 +89,9 @@ const KEYFRAMES: Record<Preset, Frames> = {
   "shrink-out": "from{opacity:1;scale:1}to{opacity:0;scale:0.85}",
   // Carries on the way the wipe in went: in from the left edge, away towards the right.
   "wipe-out": "from{clip-path:inset(0 0 0 0)}to{clip-path:inset(0 0 0 100%)}",
+  // Played by the drawing's own parts (render's drawing): these are only their timeline marks.
+  "draw-on": "from{opacity:1}to{opacity:1}",
+  morph: "from{opacity:1}to{opacity:1}",
 };
 
 const esc = (id: string) => id.replace(/["\\]/g, "");
@@ -140,9 +152,10 @@ export function compileMotion(pattern: Pick<Pattern, "stitches" | "motion">): st
     const target = `[data-stitch-id="${esc(s.id)}"]`;
     // The Ken Burns slow zoom acts on the picture inside the box, not the box; on footage too.
     const kb = clips.filter((c) => c.preset === "ken-burns");
-    const box = clips.filter((c) => c.preset !== "ken-burns" && c !== words);
+    // A drawing's own presets are played by its parts, with their keyframes beside them (render).
+    const box = clips.filter((c) => c.preset !== "ken-burns" && c !== words && !presetInfo(c.preset).drawing);
     if (box.length) rules.push(`${target}{animation:${css(box)}}`);
-    if (kb.length) rules.push(`${target} .media img,${target} .media video{animation:${css(kb)}}`);
+    if (kb.length) rules.push(`${target} .media img,${target} .media video,${target} .media svg.kn-drawing{animation:${css(kb)}}`);
     // Each piece's own moment is its animation-delay, written on it by the renderer.
     if (words?.preset === "type-on") { used.add("type-on"); chars = true; rules.push(`${target} .kc{animation:kn-char 1ms linear 0ms 1 both}`); }
     if (words?.preset === "stitch-in") { used.add("stitch-in"); rise = true; rules.push(`${target} .kw{display:inline-block;animation:kn-word ${wordMs(words)}ms ${EASES[words.ease ?? "ease-out"]} 0ms 1 both}`); }
@@ -240,13 +253,13 @@ export function sceneChange(p: Pick<Pattern, "stitches" | "motion">, c: SceneCha
   });
   const gapIn = c.staggerMs ?? 150;
   entering.forEach((s, i) => {
-    // Type-on is only for text and a slow zoom only for pictures: anything else fades in.
-    const own = presetInfo(inn).text && s.kind !== "text" ? "fade-in" : inn;
+    // Type-on is only for text, and draw-on only for a drawing: anything else fades in.
+    const own = (presetInfo(inn).text && s.kind !== "text") || (presetInfo(inn).drawing && s.kind !== "image") ? "fade-in" : inn;
     const start = at + i * gapIn;
     const cur = track(s.id).sort((a, b) => a.startMs - b.startMs);
     const first = cur.find((x) => x.preset !== "ken-burns");
     const kept = first && presetInfo(first.preset).kind === "in" ? cur.filter((x) => x !== first) : cur;
-    tracks.set(s.id, [{ id: rid(s, "i"), preset: own, startMs: start, endMs: start + presetInfo(own).defaultMs, ease: presetInfo(own).ease }, ...kept.filter((x) => x.startMs >= start || presetInfo(x.preset).kind === "loop")]);
+    tracks.set(s.id, [{ id: rid(s, "i"), preset: own, startMs: start, endMs: start + presetInfo(own).defaultMs, ease: presetInfo(own).ease }, ...kept.filter((x) => x.startMs >= start || presetInfo(x.preset).kind === "loop" || presetInfo(x.preset).kind === "change")]);
   });
   return [...tracks].map(([stitchId, clips]) => ({ stitchId, clips }));
 }

@@ -15,6 +15,8 @@ const clip = (id, preset, startMs, endMs, extra = {}) => ({ id, preset, startMs,
 test("every preset compiles to keyframes, and a stitch gets one animation per clip", () => {
   for (const p of PRESETS) {
     const css = compileMotion(base({ tracks: { h: [clip("a", p.id, 200, 900)] } }));
+    // A drawing's own (draw-on, morph) are played by its parts, their keyframes beside them (render).
+    if (p.drawing) { assert.equal(css, "", `${p.id} moves no box`); continue; }
     assert.match(css, new RegExp(`@keyframes kn-${p.id}\\{`), `${p.id} has keyframes`);
     assert.match(css, /\[data-stitch-id="h"\]/);
   }

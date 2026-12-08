@@ -20,7 +20,7 @@ A Pattern is a page with a timeline. To make a video, knitted sets the time to a
 
 The animations come in three groups:
 
-- **Come in**: Fade in, Slide up, Slide down, Slide from right, Slide from left, Pop, Grow in, Stitch in and Wipe. Text can also **Type on**.
+- **Come in**: Fade in, Slide up, Slide down, Slide from right, Slide from left, Pop, Grow in, Stitch in and Wipe. Text can also **Type on**, and a drawing (an SVG) can **Draw on**: its lines are drawn in one after another, and each fill comes in behind its line.
 - **Go out**: Fade out, Slide out up, Slide out down, Slide out left, Slide out right, Shrink away and Wipe away.
 - **Keep moving**: Pulse, and a **Slow zoom** on a picture or video.
 
@@ -67,6 +67,8 @@ Footage is knitted from a copy made once at the size it is drawn, so 4K footage 
 ## Your model
 
 Your model animates a Stitch with `set_motion`, using the same animations, which `list_presets` lists, and changes scene with `change_scene`. It cannot animate a locked Stitch.
+
+Your model can also have one drawing **Become** another: a cup becoming a cup with steam, a star becoming your logo's mark. Each shape changes into its partner, and a shape with no partner shrinks away or grows in. It plays in the editor as it does in a knit, and the timeline shows it as a clip like any other.
 
 ## Needs
 

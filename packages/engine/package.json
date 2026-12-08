@@ -8,10 +8,11 @@
   },
   "dependencies": {
     "@knitted/core": "*",
-    "@knitted/render": "*",
     "@knitted/fonts": "*",
-    "sharp": "*",
+    "@knitted/render": "*",
+    "@knitted/scene": "*",
     "@knitted/voice": "*",
-    "@knitted/scene": "*"
+    "imagetracerjs": "1.2.6",
+    "sharp": "*"
   }
 }

@@ -1527,3 +1527,40 @@ test("a model draws from shapes in the brand's roles, changes one element by id,
   assert.ok(READ_ONLY.has("get_svg") && !READ_ONLY.has("edit_svg"));
   assert.deepEqual(TOOL_SETS.drawing.filter((n) => !t[n]), [], "the drawing set names real tools");
 });
+
+// ── Drawings (phase 10b): traced from a picture, drawn on, and one becoming another ──
+test("a model traces a picture into a drawing, draws it on in a pattern, and has one drawing become another", async () => {
+  const t = toolByName();
+  const engine = await import("@knitted/engine");
+  const { importYarn, uploadTempPath } = await import("@knitted/core/node");
+  const { mkdirSync, writeFileSync } = await import("node:fs");
+  const sharp = (await import("sharp")).default;
+  // A flat logo, kept only as a PNG.
+  const tmp = uploadTempPath(store, project.id);
+  mkdirSync(join(tmp, ".."), { recursive: true });
+  writeFileSync(tmp, await sharp(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="300" height="300"><circle cx="150" cy="150" r="120" fill="#df5a0f"/><rect x="100" y="120" width="100" height="60" rx="8" fill="#1c1b1a"/></svg>')).png().toBuffer());
+  const png = (await importYarn(store, project.id, tmp, "mark.png")).yarn;
+  const traced = await t.trace_to_svg.handler({ yarnId: "mark", projectId: project.id, colors: 2 }, { store, engine });
+  assert.equal(traced.mime, "image/png");
+  assert.match(traced.caption, /^mark, traced \(yn_[^)]+\), kept in Yarn\. Traced from mark in 2 colours, at medium detail\./);
+  assert.match(traced.caption, /\nIts elements:\npath color_1 fill #/);
+  const kept = store.db.prepare("select meta from yarn where id = ?").get(traced.id);
+  assert.match(kept.meta, new RegExp(`"from":\\[\\{"id":"${png.id}"`), "kept with the picture it came from");
+  await assert.rejects(t.trace_to_svg.handler({ yarnId: traced.id, colors: 2 }, { store, engine }), /is a drawing already: change it with edit_svg/);
+
+  // Two drawings, the second made from the first so its shapes keep their ids.
+  const cup = await t.draw_svg.handler({ projectId: project.id, name: "Cup", size: [24, 24], shapes: [{ id: "body", shape: "rect", at: [11, 14], w: 12, h: 10, round: 2, fill: "role:primary" }] }, { store });
+  const steam = await t.draw_svg.handler({ projectId: project.id, name: "Cup, steaming", size: [24, 24], shapes: [{ id: "body", shape: "rect", at: [11, 15], w: 12, h: 9, round: 3, fill: "role:accent" }, { id: "puff", shape: "circle", at: [12, 5], r: 2.5, fill: "role:neutral" }] }, { store });
+  const p = store.createPattern(project.id, { name: "Cup reel", size: { name: "Square", w: 1080, h: 1080 }, durationMs: 3000, stitches: [
+    { id: "pic", kind: "image", slot: "art", x: 0.2, y: 0.2, w: 0.6, h: 0.6, locked: false, yarnId: cup.id },
+    { id: "words", kind: "text", slot: "headline", x: 0, y: 0, w: 1, h: 0.1, locked: false, content: "Hot" },
+  ] });
+  const r = await t.set_motion.handler({ patternId: p.id, stitch: "art", clips: [{ preset: "draw-on", startMs: 0, endMs: 1400 }, { preset: "morph", startMs: 1600, endMs: 2400, to: "Cup, steaming" }] }, { store });
+  assert.deepEqual(r.morph, ["Cup becomes Cup, steaming: 1 shape changes, 1 comes in."]);
+  const clips = store.getPattern(p.id).motion.tracks.pic;
+  assert.deepEqual(clips.map((c) => [c.preset, c.to]), [["draw-on", undefined], ["morph", steam.id]]);
+  await assert.rejects(t.set_motion.handler({ patternId: p.id, stitch: "headline", clips: [{ preset: "draw-on", startMs: 0, endMs: 900 }] }, { store }), /draw-on is a drawing's own, and headline is not a picture/);
+  await assert.rejects(t.set_motion.handler({ patternId: p.id, stitch: "art", clips: [{ preset: "morph", startMs: 0, endMs: 900 }] }, { store }), /A morph needs to: the drawing it becomes/);
+  const presets = await t.list_presets.handler({}, { store });
+  assert.deepEqual(presets.filter((x) => x.onlyDrawings).map((x) => [x.id, x.kind]), [["draw-on", "in"], ["morph", "change"]]);
+});

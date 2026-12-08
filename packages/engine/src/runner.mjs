@@ -9,13 +9,13 @@
 // bytes. The hash below is how we know "the same inputs".
 
 import { createHash, randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { copyFile, mkdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import sharp from "sharp";
 import { applyCommand, claimTexts, fontFor, hasErrors, overflowIssues, posterMs, postflight, preflight, resolveStyle, safeZoneIssues, SIZES, videoFps } from "@knitted/core";
-import { activeSwatch, chooseKnit, findKnitByHash, getPart, insertKnit, jobPreviewPath, knitPath, knitPosterPath, listYarn, savePoster, unitKey, versionsOf } from "@knitted/core/node";
+import { activeSwatch, chooseKnit, findKnitByHash, getPart, insertKnit, jobPreviewPath, knitPath, knitPosterPath, listYarn, morphPlan, savePoster, unitKey, versionsOf } from "@knitted/core/node";
 import { fontFaceCss, fontPath, manifest as fontManifest } from "@knitted/fonts";
 import { sceneRuntimePath } from "@knitted/scene";
 import { familiesUsed, pageFor } from "@knitted/render";
@@ -224,8 +224,29 @@ export function renderContext(store, projectId, pattern, swatch, yarn, yarnMap) 
     fontFaceCss(families, (f) => pathToFileURL(fontPath(f)).href),
     ...yarn.filter((y) => y.kind === "font").map((y) => `@font-face{font-family:"${(y.meta.family ?? y.name).replace(/"/g, "")}";src:url("${pathToFileURL(join(store.paths.yarnDir(projectId), y.file)).href}");font-display:block}`),
   ].join("\n");
+  // A drawing's SVG, for when its own parts play (draw-on, morph); each read once a render.
+  const texts = new Map(), plans = new Map();
+  const drawing = (id) => {
+    if (!texts.has(id)) {
+      const y = yarnMap[id];
+      let text;
+      if (y && !y.deletedAt && y.mime === "image/svg+xml") { try { text = readFileSync(join(store.paths.yarnDir(projectId), y.file), "utf8"); } catch { /* shown as a picture */ } }
+      texts.set(id, text);
+    }
+    return texts.get(id);
+  };
   return {
-    swatch, mode: "render", fontFaces,
+    swatch, mode: "render", fontFaces, drawing,
+    morph: (from, to) => {
+      const k = `${from}>${to}`;
+      if (!plans.has(k)) {
+        const a = drawing(from), b = drawing(to);
+        let plan;
+        if (a && b) { try { plan = morphPlan(a, b); } catch { /* it fades from one to the other */ } }
+        plans.set(k, plan);
+      }
+      return plans.get(k);
+    },
     // A 3D scene's runtime, from disk like everything else on the page.
     sceneRuntime: pathToFileURL(sceneRuntimePath).href,
     part: (id) => { try { return getPart(store, id); } catch { return undefined; } },

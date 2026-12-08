@@ -465,10 +465,16 @@ export type Ease = "linear" | "ease-out" | "ease-in" | "ease-in-out" | "back-out
 export type Preset =
   | "fade-in" | "fade-out" | "slide-up" | "slide-down" | "slide-left" | "slide-right"
   | "pop" | "scale-in" | "stitch-in" | "type-on" | "wipe" | "ken-burns" | "pulse"
-  | "slide-out-up" | "slide-out-down" | "slide-out-left" | "slide-out-right" | "shrink-out" | "wipe-out";
+  | "slide-out-up" | "slide-out-down" | "slide-out-left" | "slide-out-right" | "shrink-out" | "wipe-out"
+  // Played by a drawing's own parts (phase 10b): its lines drawn in, or it becoming another drawing.
+  | "draw-on" | "morph";
 
 /** One thing a stitch does, and when. Times are milliseconds from the start of the Pattern. */
-export interface Clip { id: string; startMs: number; endMs: number; preset: Preset; ease?: Ease; params?: Record<string, number>; }
+export interface Clip {
+  id: string; startMs: number; endMs: number; preset: Preset; ease?: Ease; params?: Record<string, number>;
+  /** A morph's drawing to become: a Yarn id. */
+  to?: string;
+}
 
 /** A sound on the timeline: a voiceover, or music underneath it. */
 export interface AudioClip {
@@ -476,6 +482,22 @@ export interface AudioClip {
   /** Where in the file it starts playing, in ms: a track's chorus rather than its quiet opening. 0 if left out. */
   fromMs?: number;
 }
+
+/** One shape of a drawing becoming another (core svg-morph.ts makes it; render plays it). */
+export interface MorphPart {
+  /** The id it had in the first drawing, or in the second when it only comes in. */
+  id: string;
+  /** The shape at each step, 0 to MORPH_STEPS evenly, in the first drawing's units. Every step has the same commands. */
+  frames: string[];
+  fill: [string, string];
+  stroke: [string, string];
+  width: [number, number];
+  opacity: [number, number];
+  cap?: string;
+  join?: string;
+}
+/** One drawing becoming another, the second fitted into the first's box. */
+export interface MorphPlan { viewBox: [number, number, number, number]; parts: MorphPart[] }
 
 export interface Motion {
   /** Keyed by stitch id. */

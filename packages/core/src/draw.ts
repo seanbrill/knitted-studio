@@ -22,6 +22,8 @@ import { applySvgOps, attr, bindRoles, drawnElements, giveIds, parseSvgTree, reb
 import { boxOf, optimiseSvg, shapesMarkup, type FontSource, type ShapeItem } from "./svg-geometry.ts";
 import { ShapeProblem } from "./svg-shapes.ts";
 import { cleanIconStyle, drawingChecks, type IconSetStyle } from "./svg-checks.ts";
+import { morphPlan } from "./svg-morph.ts";
+import type { MorphPlan } from "./types.ts";
 
 const MAX_SVG = 400 * 1024;
 const LIGHT = "#ffffff", DARK = "#1c1b1a";
@@ -327,6 +329,13 @@ function drawingOf(store: Store, id: string): Yarn {
   if (y.mime !== "image/svg+xml") throw new ValidationError(`${y.name} is not a drawing (SVG), so it is not changed piece by piece. draw_svg makes one.`);
   if (y.deletedAt) throw new ValidationError(`${y.name} was deleted.`);
   return y;
+}
+
+/** One drawing in Yarn becoming another: the morph preset's plan, for the editor to play. */
+export async function drawingMorph(store: Store, fromId: string, toId: string): Promise<MorphPlan> {
+  const a = drawingOf(store, fromId), b = drawingOf(store, toId);
+  try { return morphPlan(await readFile(yarnPath(store, a), "utf8"), await readFile(yarnPath(store, b), "utf8")); }
+  catch (e) { throw new ValidationError(`${a.name} could not become ${b.name}: ${(e as Error).message}`); }
 }
 
 /**

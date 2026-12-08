@@ -7,7 +7,7 @@
 // reason. Anything that is a token (`$color.primary`, `$font.display`) resolves
 // against the Swatch here, so changing the brand restyles every Pattern.
 
-import { FALLBACK_SWATCH, COLOR_ROLES, resolveStyle, colorFor, fontFor, fillTemplate, compileMotion, entersAt, pieceTimes, textClip, fillScene, sceneYarn } from "@knitted/core";
+import { FALLBACK_SWATCH, COLOR_ROLES, resolveStyle, colorFor, fontFor, fillTemplate, compileMotion, entersAt, pieceTimes, textClip, fillScene, sceneYarn, EASES, presetInfo, parseSvgTree, writeSvgTree, drawnElements, attr, setAttr } from "@knitted/core";
 
 /**
  * @typedef {{ url: string, kind: string, mime?: string, width?: number, height?: number, meta?: Record<string, any> }} YarnRef
@@ -21,7 +21,13 @@ import { FALLBACK_SWATCH, COLOR_ROLES, resolveStyle, colorFor, fontFor, fillTemp
  *   mode?: "render" | "edit",
  *   sceneRuntime?: string,
  *   sceneStill?: boolean,
+ *   drawing?: (yarnId: string) => string | undefined,
+ *   morph?: (fromYarnId: string, toYarnId: string) => import("@knitted/core").MorphPlan | undefined,
  * }} RenderCtx
+ *
+ * `drawing`: a drawing's SVG, to put on the page itself when its own parts play (draw-on, morph).
+ * `morph`: the plan of one drawing becoming another (core's morphPlan), worked out where Node is.
+ * Without them, a drawing shows as a picture, still.
  *
  * `sceneRuntime`: where the page loads knitted's 3D runtime from when a scene is on it (a file://
  * in a knit; the studio's own route by default in the editor). `sceneStill`: a scene is drawn
@@ -189,6 +195,193 @@ function sceneHost(scene, ctx, from) {
   return `<div class="kn-scene" data-from="${Math.round(num(from, 0))}"${extra} data-cfg="${esc(JSON.stringify(sceneConfig(scene, ctx)))}"></div>`;
 }
 
+// ── A drawing played by its own parts (December plan, phase 10b) ─────────────────────────
+// Draw-on draws each line in, one after another, its fill coming in behind it; a shape with no
+// line is drawn round in its own colour first. Morph changes each shape into its partner in the
+// other drawing, by the steps core's morphPlan sampled, eased here by the clip's own ease. Both
+// are CSS on the drawing's own elements, so the stage's seek sets them like any other clip.
+
+const cssName = (id) => String(id).replace(/[^A-Za-z0-9_-]/g, "_");
+
+/** The ease at u (0 to 1), as the browser's cubic-bezier gives it; back-out goes past 1. */
+export function easeAt(timing, u) {
+  if (u <= 0) return 0;
+  if (u >= 1) return 1;
+  const m = /cubic-bezier\(([^)]+)\)/.exec(timing ?? "");
+  if (!m) return u;
+  const [x1, y1, x2, y2] = m[1].split(",").map(Number);
+  const bez = (t, a, b) => 3 * a * t * (1 - t) ** 2 + 3 * b * t * t * (1 - t) + t ** 3;
+  let lo = 0, hi = 1, t = u;
+  for (let i = 0; i < 32; i++) { t = (lo + hi) / 2; if (bez(t, x1, x2) < u) lo = t; else hi = t; }
+  return bez(t, y1, y2);
+}
+
+const NUM = /-?\d*\.?\d+(?:e[-+]?\d+)?/gi;
+/** The shape at t between a morph's steps, which all have the same commands. Past 1 it carries on. */
+export function between(frames, t) {
+  const n = frames.length - 1;
+  if (n <= 0) return frames[0] ?? "";
+  const at = t * n;
+  const i = Math.max(0, Math.min(n - 1, Math.floor(at))), f = at - i;
+  if (Math.abs(f) < 1e-9) return frames[i];
+  if (Math.abs(f - 1) < 1e-9) return frames[i + 1];
+  const b = frames[i + 1].match(NUM) ?? [];
+  let k = 0;
+  return frames[i].replace(NUM, (v) => { const x = Number(v), y = Number(b[k++] ?? v); return String(Math.round((x + (y - x) * f) * 100) / 100); });
+}
+
+const hex6 = (c) => { const h = String(c ?? "").trim().toLowerCase(); if (/^#[0-9a-f]{6}$/.test(h)) return h; if (/^#[0-9a-f]{3}$/.test(h)) return "#" + [...h.slice(1)].map((x) => x + x).join(""); return null; };
+/** A colour between two; "none" or a gradient changes at the middle. */
+export function mixColor(a, b, t) {
+  const x = hex6(a), y = hex6(b);
+  if (!x || !y) return t < 0.5 ? a : b;
+  const u = Math.max(0, Math.min(1, t));
+  return "#" + [1, 3, 5].map((i) => { const p = parseInt(x.slice(i, i + 2), 16), q = parseInt(y.slice(i, i + 2), 16); return Math.round(p + (q - p) * u).toString(16).padStart(2, "0"); }).join("");
+}
+
+/** Every element's id made its own on the page (two stitches may show one drawing), kept as data-el. */
+function ownIds(root, sid) {
+  const go = (el) => {
+    for (const k of el.kids) {
+      if (k.type !== "el") continue;
+      const id = attr(k, "id");
+      if (id) { setAttr(k, "id", `${sid}-${id}`); setAttr(k, "data-el", id); }
+      for (const a of k.attrs) {
+        if ((a[0] === "href" || a[0] === "xlink:href") && a[1].startsWith("#")) a[1] = `#${sid}-${a[1].slice(1)}`;
+        else if (a[1].includes("url(")) a[1] = a[1].replace(/url\(\s*#([^)\s]+)\s*\)/g, (_, x) => `url(#${sid}-${x})`);
+      }
+      go(k);
+    }
+  };
+  go(root);
+}
+
+/** One more animation on an element, beside any it has: a morph's shape can be drawn on as well. */
+function addAnimation(el, anim) {
+  const style = attr(el, "style") ?? "";
+  const m = /(^|;)\s*animation\s*:\s*([^;]+)/.exec(style);
+  setAttr(el, "style", m ? style.replace(m[0], `${m[1]}animation:${m[2].trim()},${anim}`) : `${style ? style.replace(/;?\s*$/, ";") : ""}animation:${anim}`);
+}
+
+/** A morph as a drawing of its own: one path a part, each with its keyframes. */
+function morphTree(plan, clip, sid, css) {
+  const timing = EASES[clip.ease ?? presetInfo("morph").ease];
+  const dur = Math.max(1, clip.endMs - clip.startMs);
+  const kids = plan.parts.map((p, i) => {
+    const name = `kn-m-${sid}-${i}`;
+    const steps = p.frames.length - 1;
+    const frames = Array.from({ length: steps + 1 }, (_, k) => {
+      const t = easeAt(timing, k / steps);
+      const c = Math.max(0, Math.min(1, t));
+      const width = Math.round((p.width[0] + (p.width[1] - p.width[0]) * c) * 100) / 100;
+      const opacity = Math.round((p.opacity[0] + (p.opacity[1] - p.opacity[0]) * c) * 1000) / 1000;
+      // A shape with no line on either side leaves its stroke alone, so a draw-on can outline it.
+      const line = p.stroke[0] !== "none" || p.stroke[1] !== "none" ? `;stroke:${mixColor(p.stroke[0], p.stroke[1], c)};stroke-width:${width}` : "";
+      return `${Math.round((k / steps) * 10000) / 100}%{d:path("${between(p.frames, t)}");fill:${mixColor(p.fill[0], p.fill[1], c)}${line};opacity:${opacity}}`;
+    });
+    css.push(`@keyframes ${name}{${frames.join("")}}`);
+    const attrs = [["data-el", p.id], ["d", p.frames[0]], ["fill", p.fill[0]], ...(p.stroke[0] !== "none" || p.stroke[1] !== "none" ? [["stroke", p.stroke[0]], ["stroke-width", String(p.width[0])]] : []), ["opacity", String(p.opacity[0])], ["fill-rule", "evenodd"],
+      ...(p.cap ? [["stroke-linecap", p.cap]] : []), ...(p.join ? [["stroke-linejoin", p.join]] : []), ["style", `animation:${name} ${dur}ms linear ${clip.startMs}ms 1 both`]];
+    return { type: "el", tag: "path", attrs, kids: [], selfClose: true };
+  });
+  return { type: "el", tag: "svg", attrs: [["xmlns", "http://www.w3.org/2000/svg"], ["viewBox", plan.viewBox.join(" ")]], kids };
+}
+
+/** Draw-on: each element drawn in at its own moment, in the order it is drawn. */
+function drawOnParts(root, clip, sid, css) {
+  const above = new Map();
+  const go = (el, path) => { for (const k of el.kids) if (k.type === "el") { above.set(k, path); go(k, [...path, k]); } };
+  go(root, [root]);
+  const paint = (el, k, d) => {
+    for (const e of [el, ...[...(above.get(el) ?? [])].reverse()]) {
+      const v = attr(e, k) ?? new RegExp(`(?:^|;)\\s*${k}\\s*:\\s*([^;]+)`).exec(attr(e, "style") ?? "")?.[1]?.trim();
+      if (v) return v;
+    }
+    return d;
+  };
+  const vb = (attr(root, "viewBox") ?? "0 0 24 24").trim().split(/[\s,]+/).map(Number);
+  const side = Math.max(vb[2] || 24, vb[3] || 24);
+  const parts = drawnElements(root).map(({ el }) => el).filter((el) => ["path", "circle", "ellipse", "rect", "line", "polyline", "polygon"].includes(el.tag))
+    .map((el) => ({ el, stroke: paint(el, "stroke", "none"), fill: paint(el, "fill", "#000") }))
+    .filter((p) => p.stroke !== "none" || p.fill !== "none");
+  const n = parts.length;
+  if (!n) return;
+  const dur = Math.max(1, clip.endMs - clip.startMs);
+  const each = n === 1 ? dur : Math.max(dur * 0.3, (dur * 2) / (n + 1));
+  const timing = EASES[clip.ease ?? presetInfo("draw-on").ease];
+  parts.forEach((p, i) => {
+    const at = Math.round(clip.startMs + (n === 1 ? 0 : (i * (dur - each)) / (n - 1)));
+    setAttr(p.el, "pathLength", "1");
+    const lined = p.stroke !== "none";
+    setAttr(p.el, "class", `${attr(p.el, "class") ? attr(p.el, "class") + " " : ""}${lined ? "kd" : "kdf"}`);
+    const fo = attr(p.el, "fill-opacity");
+    const own = [lined ? "" : `--ks:${p.fill};--kw:${Math.round((side / 150) * 100) / 100}`, fo ? `--fo:${fo}` : ""].filter(Boolean).join(";");
+    if (own) setAttr(p.el, "style", `${attr(p.el, "style") ? attr(p.el, "style").replace(/;?\s*$/, ";") : ""}${own}`);
+    addAnimation(p.el, `${lined ? "kn-draw" : "kn-draw-fill"} ${Math.round(each)}ms ${timing} ${at}ms 1 both`);
+  });
+  // Dashes 1 and gaps 2 of a line 1 long: at an offset just past 1 nothing shows, not even a round cap.
+  css.push("@keyframes kn-draw{0%{stroke-dashoffset:1.05;fill-opacity:0}60%{stroke-dashoffset:0;fill-opacity:0}100%{stroke-dashoffset:0;fill-opacity:var(--fo,1)}}",
+    "@keyframes kn-draw-fill{0%{stroke-dashoffset:1.05;stroke-opacity:1;fill-opacity:0}60%{stroke-dashoffset:0;stroke-opacity:1;fill-opacity:0}100%{stroke-dashoffset:0;stroke-opacity:0;fill-opacity:var(--fo,1)}}",
+    `.kn-d-${sid} .kd{stroke-dasharray:1 2}`,
+    `.kn-d-${sid} .kdf{stroke:var(--ks);stroke-width:var(--kw);stroke-linejoin:round;stroke-dasharray:1 2}`);
+}
+
+/**
+ * A drawing whose own parts play, put on the page itself; null when it is shown as a picture
+ * (nothing of its own plays, or its SVG is not to hand). `look`: the picture's fit, focus,
+ * flip and filter, kept.
+ */
+function drawingHtml(s, ctx, look) {
+  const clips = ctx.motion?.tracks?.[s.id] ?? [];
+  const drawOn = clips.find((c) => c.preset === "draw-on");
+  const morph = clips.find((c) => c.preset === "morph" && c.to);
+  if (!drawOn && !morph) return null;
+  const sid = cssName(s.id);
+  const css = [];
+  let root = null;
+  const plan = morph ? ctx.morph?.(s.yarnId, morph.to) : undefined;
+  if (plan?.parts?.length) root = morphTree(plan, morph, sid, css);
+  else {
+    const text = ctx.drawing?.(s.yarnId);
+    if (!text) return null;
+    try { root = parseSvgTree(text); } catch { return null; }
+    ownIds(root, sid);
+  }
+  if (drawOn) drawOnParts(root, drawOn, sid, css);
+  for (const k of ["width", "height", "x", "y", "preserveAspectRatio", "class", "style"]) setAttr(root, k, null);
+  const ax = look.focalX < 0.34 ? "xMin" : look.focalX > 0.66 ? "xMax" : "xMid", ay = look.focalY < 0.34 ? "YMin" : look.focalY > 0.66 ? "YMax" : "YMid";
+  setAttr(root, "width", "100%");
+  setAttr(root, "height", "100%");
+  setAttr(root, "preserveAspectRatio", look.fit === "fill" ? "none" : look.fit === "cover" ? `${ax}${ay} slice` : "xMidYMid meet");
+  setAttr(root, "class", `kn-drawing kn-d-${sid}`);
+  setAttr(root, "style", `display:block;${look.flip}filter:${look.filter}`);
+  setAttr(root, "aria-hidden", "true");
+  return `<style>${css.join("")}</style>${writeSvgTree(root)}`;
+}
+
+/**
+ * A drawing's own clip, played without its parts (its SVG or the plan is not to hand, or it is
+ * not a drawing): draw-on fades the picture in, and morph fades it into the other drawing. So it
+ * is never simply not there, and never the wrong picture after.
+ */
+function drawingStill(s, ctx, imgStyle) {
+  const sid = String(s.id).replace(/["\\<>]/g, "");
+  const clips = ctx.motion?.tracks?.[s.id] ?? [];
+  const css = [];
+  let over = "";
+  const draw = clips.find((c) => c.preset === "draw-on");
+  const timing = (c) => EASES[c.ease ?? presetInfo(c.preset).ease];
+  if (draw) css.push(`@keyframes kn-show{from{opacity:0}to{opacity:1}}[data-stitch-id="${sid}"] .media{animation:kn-show ${Math.max(1, draw.endMs - draw.startMs)}ms ${timing(draw)} ${draw.startMs}ms 1 both}`);
+  const morph = clips.find((c) => c.preset === "morph" && c.to);
+  const to = morph ? ctx.yarn?.(morph.to) : undefined;
+  if (morph && to?.url) {
+    const how = `${Math.max(1, morph.endMs - morph.startMs)}ms ${timing(morph)} ${morph.startMs}ms 1 both`;
+    css.push(`@keyframes kn-show{from{opacity:0}to{opacity:1}}@keyframes kn-hide{from{opacity:1}to{opacity:0}}[data-stitch-id="${sid}"] .media>img:first-child{animation:kn-hide ${how}}[data-stitch-id="${sid}"] .media>img.kn-to{animation:kn-show ${how}}`);
+    over = `<img class="kn-to" src="${esc(to.url)}" alt="" style="position:absolute;inset:0;width:100%;height:100%;${imgStyle}">`;
+  }
+  return css.length ? `<style>${css.join("")}</style>${over}` : "";
+}
+
 /** One stitch as HTML. */
 export function stitchHtml(s, frame, ctx) {
   const sw = ctx.swatch ?? FALLBACK_SWATCH;
@@ -226,8 +419,15 @@ export function stitchHtml(s, frame, ctx) {
         const clock = ` data-from="${Math.round(entersAt(s.id, ctx.motion))}" data-in="${Math.max(0, Math.round(num(st.fromMs, 0) - (copy?.offsetMs ?? 0)))}"`;
         return `<div ${attrs}><div class="media" style="background:${bg}"><video class="kn-video" src="${esc(copy?.url ?? y.url)}"${poster}${clock} muted playsinline preload="auto" style="width:100%;height:100%;display:block;object-fit:${fit};object-position:${pos};${flip}filter:${esc(mediaFilter(st, heat.filter))}"></video>${heat.overlay}</div></div>`;
       }
+      const imgStyle = `object-fit:${fit};object-position:${pos};${flip}filter:${esc(mediaFilter(st, heat.filter))}`;
+      let still = "";
+      if (s.kind === "image") {
+        const drawn = drawingHtml(s, ctx, { fit, focalX: num(st.focalX, 0.5), focalY: num(st.focalY, 0.5), flip, filter: esc(mediaFilter(st, heat.filter)) });
+        if (drawn) return `<div ${attrs}><div class="media" style="background:${bg}">${drawn}${heat.overlay}</div></div>`;
+        still = drawingStill(s, ctx, imgStyle);
+      }
       const src = s.kind === "video" && y.meta?.thumb ? y.posterUrl ?? y.url : y.url;
-      return `<div ${attrs}><div class="media" style="background:${bg}"><img src="${esc(src)}" alt="" style="object-fit:${fit};object-position:${pos};${flip}filter:${esc(mediaFilter(st, heat.filter))}">${heat.overlay}</div></div>`;
+      return `<div ${attrs}><div class="media" style="background:${bg}"><img src="${esc(src)}" alt="" style="${imgStyle}">${still}${heat.overlay}</div></div>`;
     }
     // No yarn yet. In the editor that is a visible, fixable placeholder; in a
     // render it is just the field colour, and the Knit quality gates have

@@ -370,6 +370,48 @@
     ]
   },
   {
+    "name": "trace_to_svg",
+    "summary": "TRACE a picture in Yarn into a drawing (SVG) kept beside it: a flat logo, a sketch, a mascot pose, an icon only kept as a PNG. colors: how many colours to trace it in (2 to 16), or \"brand\" to snap every colour to the brand's own and draw them in their roles, so it follows the brand. detail: low, medium or high (more detail, more points). See-through parts stay see-through, and specks too small to see are left out. It comes back drawn, with its layers by id (color_1 at the back) and its checks; change it with edit_svg. Photographs trace badly: trace flat pictures.",
+    "params": [
+      {
+        "name": "yarnId",
+        "type": "string",
+        "required": true,
+        "description": "The picture: its Yarn id, or its name"
+      },
+      {
+        "name": "projectId",
+        "type": "string",
+        "required": false,
+        "description": "The project to keep the drawing in (the picture's own if left out); to find the picture by its name"
+      },
+      {
+        "name": "colors",
+        "type": "any",
+        "required": false,
+        "description": "2 to 16, or \"brand\""
+      },
+      {
+        "name": "detail",
+        "type": "string",
+        "required": false,
+        "description": "medium if left out. One of low, medium, high."
+      },
+      {
+        "name": "name",
+        "type": "string",
+        "required": false,
+        "description": "What to call the drawing (the picture's name, traced, if left out)"
+      },
+      {
+        "name": "folder",
+        "type": "string",
+        "required": false,
+        "description": "The folder the drawing goes in, as a path from the top of its section, like Royalty free music/Lo-fi. Made when it is not there. Left out, the top."
+      }
+    ]
+  },
+  {
     "name": "generate_image",
     "summary": "MAKE photos with the person's own image provider (OpenAI or Google, set in Settings, Photos and video), and keep them in Yarn: a product on a new background, a scene for a post, a lifestyle shot. from: pictures in Yarn to work from, like the product or the mascot, so it is theirs and not an invented one. It COSTS the person money: estimate: true says the price without making anything; say it, and ask before spending more than a dollar in a go. It waits until they are made (a minute or two) and shows them to you. Read get_guide making first. For an icon or a flat drawing, draw_svg is free and sharper. For a real photo of something common, search_stock is free.",
     "params": [
@@ -1491,7 +1533,7 @@
   },
   {
     "name": "set_motion",
-    "summary": "Animate a stitch: give it clips, each {preset, startMs, endMs}. Replaces that stitch's clips. Also set the pattern's length with durationMs if the animation runs past it. Keep text on screen long enough to read (about 3 words a second).",
+    "summary": "Animate a stitch: give it clips, each {preset, startMs, endMs}. Replaces that stitch's clips. Also set the pattern's length with durationMs if the animation runs past it. Keep text on screen long enough to read (about 3 words a second). A drawing (an SVG in Yarn) has two of its own: draw-on draws its lines in one after another, the fills behind them; morph turns it into another drawing, given as to (its id or name), shape by shape, matched by id and then by size.",
     "params": [
       {
         "name": "patternId",

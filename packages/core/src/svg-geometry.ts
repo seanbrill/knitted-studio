@@ -17,7 +17,8 @@ import { n2, shapePath, shapeMiddle, ShapeProblem, SHAPE_KINDS, type SvgPoint, t
 import { attr, drawnElements, type SvgBox, type XEl } from "./svg-edit.ts";
 
 let ready = false;
-function scope(): typeof paper {
+/** paper.js, set up once for this process. */
+export function scope(): typeof paper {
   if (!ready) { paper.setup(new paper.Size(1, 1)); ready = true; }
   return paper;
 }
@@ -33,9 +34,11 @@ export function roundPath(d: string): string {
 
 // ---- A transform attribute, as a matrix ----
 
-type M = [number, number, number, number, number, number];
+export type SvgMatrix = [number, number, number, number, number, number];
+type M = SvgMatrix;
 const I: M = [1, 0, 0, 1, 0, 0];
-const mul = (a: M, b: M): M => [a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1], a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3], a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5]];
+/** One transform after another, as SVG's matrix(a b c d e f). */
+export const mul = (a: M, b: M): M => [a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1], a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3], a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5]];
 
 /** An SVG transform list (translate, rotate, scale, matrix, skewX, skewY) as one matrix. */
 export function parseTransform(t: string | undefined): M {

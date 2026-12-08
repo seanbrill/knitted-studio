@@ -30,6 +30,7 @@ export * from "./stock.ts";
 export * from "./draw.ts";
 export * from "./svg-geometry.ts";
 export * from "./svg-checks.ts";
+export * from "./svg-morph.ts";
 export * from "./generate.ts";
 export * from "./designs.ts";
 export * from "./comments.ts";

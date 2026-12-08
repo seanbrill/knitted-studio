@@ -10,7 +10,12 @@ import { useSoundPreview } from "./sound";
 
 const { Play, Pause, Trash2, Volume2, VolumeX } = icons;
 const EASE_OPTIONS = (Object.keys(EASES) as Ease[]).map((e) => ({ value: e, label: e.replace(/-/g, " ") }));
-const PRESET_OPTIONS = PRESETS.map((p) => ({ value: p.id, label: p.label }));
+/**
+ * The animations a clip can change to. Draw-on is a drawing's own; a morph needs the drawing it
+ * becomes, which a model gives, so it is only kept, never chosen here.
+ */
+const presetOptions = (current: Preset, drawing: boolean) =>
+  PRESETS.filter((p) => p.id === current || !p.drawing || (drawing && p.id === "draw-on")).map((p) => ({ value: p.id, label: p.label }));
 const rid = () => `cl_${Math.random().toString(36).slice(2, 8)}`;
 const fmt = (ms: number) => `${Math.floor(ms / 60000)}:${String(Math.floor((ms % 60000) / 1000)).padStart(2, "0")}.${String(Math.floor((ms % 1000) / 100))}`;
 const label = (s: Stitch) => s.slot ?? (s.kind === "text" ? (s.content ?? "text").replace(/\*/g, "").slice(0, 18) : s.kind);
@@ -38,6 +43,7 @@ export function Timeline() {
   const wrap = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(700);
   const [sel, setSel] = useState<{ stitchId: string; clipId: string } | null>(null);
+  const isDrawing = (id: string) => { const s = pattern.stitches.find((x) => x.id === id); return s?.kind === "image" && !!s.yarnId && st.yarn[s.yarnId]?.mime === "image/svg+xml"; };
   const [scene, setScene] = useState(0);
   const [sound, setSound] = useState(true);
   useSoundPreview(sound);
@@ -163,7 +169,7 @@ export function Timeline() {
 
       {sel && selClip && (
         <div className="panel" role="group" aria-label="Clip" style={{ marginTop: 8, padding: 10, display: "flex", gap: 12, alignItems: "end", flexWrap: "wrap" }}>
-          <div style={{ width: 160 }}><Select aria-label="Animation" value={selClip.preset} onValueChange={(v) => write(sel.stitchId, clipsOf(sel.stitchId).map((c) => (c.id === sel.clipId ? { ...c, preset: v as Preset } : c)), "Change animation")} options={PRESET_OPTIONS} /></div>
+          <div style={{ width: 160 }}><Select aria-label="Animation" value={selClip.preset} onValueChange={(v) => write(sel.stitchId, clipsOf(sel.stitchId).map((c) => (c.id === sel.clipId ? { ...c, preset: v as Preset } : c)), "Change animation")} options={presetOptions(selClip.preset, isDrawing(sel.stitchId))} /></div>
           <div style={{ width: 140 }}><Select aria-label="Easing" value={selClip.ease ?? presetInfo(selClip.preset).ease} onValueChange={(v) => write(sel.stitchId, clipsOf(sel.stitchId).map((c) => (c.id === sel.clipId ? { ...c, ease: v as Ease } : c)), "Change easing")} options={EASE_OPTIONS} /></div>
           <div style={{ width: 120 }}><NumberField label="In" value={selClip.startMs} min={0} step={50} suffix="ms" onCommit={(v) => write(sel.stitchId, clipsOf(sel.stitchId).map((c) => (c.id === sel.clipId ? { ...c, startMs: Math.min(v, c.endMs - 50) } : c)), "Clip start")} /></div>
           <div style={{ width: 120 }}><NumberField label="Out" value={selClip.endMs} min={50} step={50} suffix="ms" onCommit={(v) => write(sel.stitchId, clipsOf(sel.stitchId).map((c) => (c.id === sel.clipId ? { ...c, endMs: Math.max(v, c.startMs + 50) } : c)), "Clip end")} /></div>

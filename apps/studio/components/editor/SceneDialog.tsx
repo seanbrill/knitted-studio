@@ -8,7 +8,7 @@ import { useEditor } from "@/lib/editor/store";
 const label = (s: Stitch) => s.slot ?? (s.kind === "text" ? `"${(s.content ?? "").replace(/\*/g, "").slice(0, 24)}"` : s.kind);
 const fmt = (ms: number) => `${(ms / 1000).toFixed(1)}s`;
 const OUTS = PRESETS.filter((p) => p.kind === "out").map((p) => ({ value: p.id, label: p.label }));
-const INS = PRESETS.filter((p) => p.kind === "in").map((p) => ({ value: p.id, label: p.label }));
+const INS = PRESETS.filter((p) => p.kind === "in" && !p.drawing).map((p) => ({ value: p.id, label: p.label }));
 
 /**
  * One scene giving way to the next, at the playhead: what is on screen goes out, a little apart,

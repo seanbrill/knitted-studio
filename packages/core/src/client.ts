@@ -3,7 +3,7 @@
 // The editor, the dashboard and the settings page all go through this, so a
 // route's shape lives in one place and a change to it is a type error here.
 
-import type { Actor, AgentState, Brief, ColorRole, CommentThread, CropBox, Part, Pattern, Project, Refusal, Shelf, Size, Swatch, Yarn } from "./types.ts";
+import type { Actor, AgentState, Brief, ColorRole, CommentThread, CropBox, MorphPlan, Part, Pattern, Project, Refusal, Shelf, Size, Swatch, Yarn } from "./types.ts";
 import type { FolderSection } from "./folders-pure.ts";
 import type { SiteProposal } from "./site.ts";
 import type { KnitFormat, KnitIssue, KnitRecord, TrashItem } from "./knits.ts";
@@ -88,6 +88,8 @@ export const api = {
     crop: (id: string, b: { box: CropBox; page?: number; name?: string; shelf?: Shelf; folder?: string }) => call<{ yarn: Yarn; existing: boolean }>("POST", `/api/yarn/${id}/crop`, b),
     /** A PDF's text, a page at a time, the first page first. */
     text: (id: string) => call<{ pages: string[] }>("GET", `/api/yarn/${id}/text`),
+    /** One drawing becoming another: the morph preset's plan, which the editor plays. */
+    morph: (id: string, to: string) => call<MorphPlan>("GET", `/api/yarn/${id}/morph?to=${encodeURIComponent(to)}`),
   },
   /** What a model knows about the business: its profile, and the notes for whoever builds it. */
   brief: {

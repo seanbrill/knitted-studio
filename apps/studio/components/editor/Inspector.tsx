@@ -17,7 +17,7 @@ const ANIMATE_GROUPS = { in: "Come in", out: "Go out", loop: "Keep moving" } as 
 function animateAll(stitches: Stitch[], preset: Preset) {
   if (stitches.length === 1) return addClip(stitches[0].id, preset);
   const st = useEditor.getState(), info = presetInfo(preset);
-  const gap = { in: 150, out: 80, loop: 0 }[info.kind];
+  const gap = { in: 150, out: 80, loop: 0, change: 0 }[info.kind];
   const order = [...stitches].sort((a, b) => (Math.abs(a.y - b.y) > 0.02 ? a.y - b.y : a.x - b.x));
   const cmds: Command[] = order.map((s, i) => {
     const start = Math.round(st.playhead + i * gap);
@@ -193,7 +193,8 @@ export function Inspector({ fonts, onSavePart }: { fonts: string[]; onSavePart?:
         <Section title="Animate" hint="How it comes in and goes, when the pattern plays as a video." defaultOpen={false}>
           <p className="body-sm" style={{ margin: 0, color: "var(--ink-muted)" }}>{one ? "Adds an animation at the playhead, then drag it on the timeline." : `Adds it to all ${sel.length} at the playhead, a little apart, top to bottom.`}</p>
           {(["in", "out", "loop"] as const).map((kind) => {
-            const fits = PRESETS.filter((p) => p.kind === kind && (!p.text || sel.every((s) => s.kind === "text")) && (!p.image || sel.every((s) => s.kind === "image" || s.kind === "video")));
+            // Draw-on is a drawing's own (an SVG); a morph needs the drawing it becomes, so models set it.
+            const fits = PRESETS.filter((p) => p.kind === kind && (!p.text || sel.every((s) => s.kind === "text")) && (!p.image || sel.every((s) => s.kind === "image" || s.kind === "video")) && (!p.drawing || sel.every((s) => s.kind === "image" && !!s.yarnId && yarn[s.yarnId]?.mime === "image/svg+xml")));
             return fits.length > 0 && (
               <div key={kind} role="group" aria-label={ANIMATE_GROUPS[kind]} style={{ display: "grid", gap: 6 }}>
                 <span className="eyebrow">{ANIMATE_GROUPS[kind]}</span>

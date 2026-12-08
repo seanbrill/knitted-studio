@@ -142,6 +142,12 @@ Changing a drawing: small edits, never the whole again.
 - edit_svg {yarnId, ops} changes it by id: recolor {from, to}, transform {select: "arm", rotate: -15}, set {select, attrs}, replace {select, svg}, insert, remove, order, rename. All or none. It keeps its id, so every pattern and page using it follows.
 - A mascot: build it from shapes and groups with ids (head, arm_left), so a new pose turns a part with edit_svg instead of drawing a new character. Draw one pose, compare it with the reference in view_sheet (give both ids), fix it, then make the rest from the same drawing.
 
+From a picture: trace_to_svg {yarnId, colors, detail} turns a flat picture (a logo kept only as a PNG, a sketch, a mascot pose made by generate_image) into a drawing beside it, its layers by id (color_1 at the back). colors: "brand" snaps it to the brand's colours, in their roles. Then tidy it with edit_svg. A photograph traces badly: trace flat pictures.
+
+In motion: a drawing in a pattern's picture slot has two presets of its own (set_motion).
+- draw-on: its lines are drawn in one after another, in the order they are in the drawing, and each fill comes in behind its line. Draw the drawing in the order it should appear: the outline first, the details last. 1.2 to 2 seconds.
+- morph {to: another drawing}: it becomes the other, shape by shape. Shapes with the same id change into each other, so draw the second with edit_svg from the first (a cup that becomes a cup with steam) and keep the ids; the rest pair biggest to biggest, and a shape with no partner shrinks away or grows in. 0.6 to 1 second.
+
 Checking, every time:
 - Every save comes back drawn on white and on dark, and a square one at 16 to 64 pixels, with checks in words: too many points, details smaller than a pixel at 24, straight edges that fall between pixels (a line 2 wide sits on whole numbers, 1 wide on halves), strokes off the set's style, colours not the brand's, ids used twice, definitions never used. Fix each with edit_svg.
 - It is optimised on save, keeping ids and the viewBox; the answer says how much smaller.

@@ -1,8 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { yarnFileUrl, yarnThumbUrl } from "@knitted/core/client";
-import { bounds, center, intersects, resizeBox, rotatePt, snapMove, toFrac, toPx, union, angleTo, type Box, type Command, type Guide, type Handle, type Stitch } from "@knitted/core";
+import { api, yarnFileUrl, yarnThumbUrl } from "@knitted/core/client";
+import { bounds, center, intersects, resizeBox, rotatePt, snapMove, toFrac, toPx, union, angleTo, type Box, type Command, type Guide, type Handle, type MorphPlan, type Stitch } from "@knitted/core";
 import { bodyHtml, pageFor } from "@knitted/render/pure";
 import { liveStitches, useEditor, ZOOM_MAX, ZOOM_MIN } from "@/lib/editor/store";
 import { useSpaceHeld, wheelZoom } from "@/lib/zoom";
@@ -161,13 +161,29 @@ export function Canvas({ projectId, chatOpen, onOpenChat }: { projectId: string;
     else { setFocus(c); useEditor.getState().setZoom(want); }
   }, [zoomAsk?.n]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // A drawing whose own parts play (draw-on, morph) goes on the page itself, as in a knit: its
+  // SVG, or a morph's plan, fetched once each. Until they come it shows as a picture, fading.
+  const wanted = drawingsWanted(pattern.stitches, pattern.motion, yarn);
+  const [drawn, setDrawn] = useState<{ text: Record<string, string>; plans: Record<string, MorphPlan> }>({ text: {}, plans: {} });
+  const asked = useRef(new Set<string>());
+  useEffect(() => {
+    for (const w of wanted) {
+      if (asked.current.has(w.key)) continue;
+      asked.current.add(w.key);
+      if (w.to) api.yarn.morph(w.id, w.to).then((plan) => setDrawn((d) => ({ ...d, plans: { ...d.plans, [w.key]: plan } }))).catch(() => { /* it fades from one to the other */ });
+      else fetch(yarnFileUrl(yarn[w.id])).then((r) => (r.ok ? r.text() : Promise.reject())).then((text) => setDrawn((d) => ({ ...d, text: { ...d.text, [w.id]: text } }))).catch(() => { /* shown as a picture */ });
+    }
+  }, [wanted.map((w) => w.key).join(" ")]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // ── the page in the iframe: the SAME renderer the engine uses ──────────────
   const ctx = useMemo(() => ({
     swatch, mode: "edit" as const,
     yarn: (id: string) => { const y = yarn[id]; return y ? { url: yarnFileUrl(y), kind: y.kind, mime: y.mime, width: y.width, height: y.height, meta: y.meta, posterUrl: y.meta.thumb ? yarnThumbUrl(y) : undefined } : undefined; },
     part: (id: string) => parts[id],
     fontFaces: `@import url("/api/projects/${projectId}/fonts.css");`,
-  }), [swatch, yarn, parts, projectId]);
+    drawing: (id: string) => drawn.text[id],
+    morph: (from: string, to: string) => drawn.plans[`${from}>${to}`],
+  }), [swatch, yarn, parts, projectId, drawn]);
   // Rebuilt only when the frame changes shape: content is pushed into it live, not by reloading it.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const srcDoc = useMemo(() => pageFor({ ...pattern, stitches: [], durationMs: 0 }, ctx), [W, H, projectId]);
@@ -388,4 +404,17 @@ function TextEditor({ id, scale, onDone }: { id: string; scale: number; onDone: 
       style={{ position: "absolute", left: b.x * scale, top: b.y * scale, width: b.w * scale, minHeight: b.h * scale, resize: "none", padding: 0, margin: 0, border: "2px solid var(--ember)", outline: "none", background: "rgba(255,255,255,.88)", color: "#17110b",
         fontFamily: `"${st.fontFamily ?? "Geist"}", sans-serif`, fontSize: Number(st.fontSize ?? 0.05) * pattern.size.w * scale, fontWeight: Number(st.fontWeight ?? 700), lineHeight: Number(st.lineHeight ?? 1.05), letterSpacing: `${Number(st.letterSpacing ?? -0.02)}em` }} />
   );
+}
+
+/** The drawings on a pattern whose own parts play: each one's SVG for draw-on, a morph's pair for its plan. */
+function drawingsWanted(stitches: Stitch[], motion: { tracks: Record<string, { preset: string; to?: string }[]> } | undefined, yarn: Record<string, { mime?: string }>) {
+  const out: { key: string; id: string; to?: string }[] = [];
+  for (const s of stitches) {
+    if (s.kind !== "image" || !s.yarnId || yarn[s.yarnId]?.mime !== "image/svg+xml") continue;
+    for (const c of motion?.tracks[s.id] ?? []) {
+      if (c.preset === "morph" && c.to && yarn[c.to]) out.push({ key: `${s.yarnId}>${c.to}`, id: s.yarnId, to: c.to });
+      else if (c.preset === "draw-on") out.push({ key: s.yarnId, id: s.yarnId });
+    }
+  }
+  return out;
 }

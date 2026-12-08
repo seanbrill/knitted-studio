@@ -51,6 +51,7 @@ const SAY = {
   draw_svg: (a) => (a.redraw ? `Drawing ${a.name ? quote(a.name) : "a drawing"} again` : `Drawing ${a.name ? quote(a.name) : "a picture"}`),
   edit_svg: (a) => `Changing the drawing ${quote(String(a.yarnId ?? ""))}${Array.isArray(a.ops) && a.ops.length > 1 ? `, ${a.ops.length} changes` : ""}`,
   get_svg: (a) => `Reading the drawing ${quote(String(a.yarnId ?? ""))}`,
+  trace_to_svg: (a) => `Tracing ${quote(String(a.yarnId ?? ""))} into a drawing${a.colors === "brand" ? " in the brand's colours" : ""}`,
   generate_image: (a) => (a.estimate ? "Pricing photos" : `Making ${Number(a.count) > 1 ? `${a.count} photos` : "a photo"}${Array.isArray(a.from) && a.from.length ? " from your pictures" : ""}`),
   generate_video: (a) => (a.estimate ? "Pricing a video" : `Making a ${a.seconds ?? 6}-second video`),
   list_designs: (a, c) => `Looking at ${possessive(c.project, "a project's")} designs`,
@@ -196,7 +197,7 @@ export function endOf(name, a, out, store) {
   if (name === "create_project" && out?.id) where.projectId = out.id;
   if ((name === "create_pattern" || name === "duplicate_pattern") && out?.id) { where.patternId = out.id; where.stitchIds = undefined; }
   if (name === "add_stitch" && out?.id) where.stitchIds = [out.id];
-  if ((name === "add_stock" || name === "draw_svg" || name === "edit_svg" || name === "generate_image" || name === "generate_video") && out?.id) where.yarnId = out.id;
+  if ((name === "add_stock" || name === "draw_svg" || name === "edit_svg" || name === "trace_to_svg" || name === "generate_image" || name === "generate_video") && out?.id) where.yarnId = out.id;
   if ((name === "import_yarn" || name === "import_yarn_file" || name === "crop_to_yarn") && out?.id) { where.yarnId = out.id; where.section = out.in === "reference" || a.reference ? "reference" : undefined; }
   if (name === "propose_swatch" && out?.id) where.swatchId = out.id;
   if ((name === "create_part" || name === "create_scene") && out?.id) where.partId = out.id;
