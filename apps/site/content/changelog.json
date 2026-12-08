@@ -2,6 +2,14 @@
   "note": "Newest first. Each version's entry is added when main gives the app that version: what is under next, or else the commits that changed the app (docs/RELEASING.md).",
   "entries": [
     {
+      "version": "0.1.77",
+      "date": "2026-12-07",
+      "title": "Fixes and improvements",
+      "items": [
+        "Phase 10b: pictures traced into drawings, drawings drawn on and becoming another"
+      ]
+    },
+    {
       "version": "0.1.76",
       "date": "2026-12-07",
       "title": "Fixes and improvements",
