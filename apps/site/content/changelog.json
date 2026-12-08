@@ -1,15 +1,17 @@
 {
   "note": "Newest first. Each version's entry is added when main gives the app that version: what is under next, or else the commits that changed the app (docs/RELEASING.md).",
-  "next": {
-    "title": "3D models of your characters",
-    "items": [
-      "Yarn keeps 3D models: a .glb comes in with its picture drawn, its triangles, its rig and its clips, and your model can look at it from the front, the side and the back.",
-      "Your model can make your character a 3D model from its pictures, with your own Tripo or Meshy key: textured, and rigged with Mixamo's bones so it can be posed.",
-      "The model goes to Characters, its name, 3D, becomes the character's model, and is checked against its pictures by Claude on your key.",
-      "Settings, Photos and video takes Tripo and Meshy keys, and Spending shows 3D models on their own."
-    ]
-  },
   "entries": [
+    {
+      "version": "0.1.79",
+      "date": "2026-12-08",
+      "title": "3D models of your characters",
+      "items": [
+        "Yarn keeps 3D models: a .glb comes in with its picture drawn, its triangles, its rig and its clips, and your model can look at it from the front, the side and the back.",
+        "Your model can make your character a 3D model from its pictures, with your own Tripo or Meshy key: textured, and rigged with Mixamo's bones so it can be posed.",
+        "The model goes to Characters, its name, 3D, becomes the character's model, and is checked against its pictures by Claude on your key.",
+        "Settings, Photos and video takes Tripo and Meshy keys, and Spending shows 3D models on their own."
+      ]
+    },
     {
       "version": "0.1.78",
       "date": "2026-12-08",
