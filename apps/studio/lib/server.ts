@@ -5,7 +5,7 @@
 
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
-import { dailyBackup, emptyOldDrafts, emptyOldTrash, getStore, type Store } from "@knitted/core/node";
+import { dailyBackup, emptyOldDrafts, emptyOldPoses, emptyOldTrash, getStore, type Store } from "@knitted/core/node";
 import { explain } from "@knitted/core";
 import { ZodError, type ZodType } from "zod";
 
@@ -23,6 +23,8 @@ export function store(): Store {
     emptyOldTrash(s).catch((e) => console.error(`Could not empty the Trash: ${(e as Error).message}`));
     // Drafts discarded as long ago go too, with their exported pictures.
     try { for (const id of emptyOldDrafts(s)) void rm(join(s.paths.exportsDir, "designs", id), { recursive: true, force: true }).catch(() => {}); } catch (e) { console.error(`Could not empty old drafts: ${(e as Error).message}`); }
+    // New pose's tries that were never kept, once they are a week old.
+    emptyOldPoses(s).catch((e) => console.error(`Could not clear old pose tries: ${(e as Error).message}`));
   }
   return s;
 }

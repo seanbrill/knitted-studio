@@ -21,6 +21,7 @@ import { AUTO, nameOf, pickModel, stepUp } from "./auto.mjs";
 import { AgentError, TOO_LONG } from "./errors.mjs";
 import { anthropicProvider } from "./providers/anthropic.mjs";
 import { charsOf, CIRCLES, createRepeats, fitTo, lenient, MAX_ROUNDS, NUDGE, sumUp } from "./guards.mjs";
+import { poseChecker } from "./poses.mjs";
 
 export { AUTO, concrete, nameOf } from "./auto.mjs";
 export { AgentError } from "./errors.mjs";
@@ -181,7 +182,9 @@ export async function runAgent({ store, projectId = null, patternId, prompt, mod
   if (mode === "suggest" && patternId) { suggestion = store.duplicatePattern(patternId, "model"); workId = suggestion.id; }
   const baseline = workId ? store.revisions(workId, 1)[0]?.id ?? null : null;
 
-  const ctx = await toolContext({ store, limits: { maxKnits, knitted: 0, ...(knitCap ? { cap: knitCap } : {}) }, client: CLIENT });
+  // New pose's tries are checked on the person's Claude key, whichever model is at work.
+  const checkPose = poseChecker(store, { apiKey: claude ? apiKey : undefined, baseUrl: claude ? baseUrl : undefined, fetchImpl, chatId, signal });
+  const ctx = await toolContext({ store, limits: { maxKnits, knitted: 0, ...(knitCap ? { cap: knitCap } : {}) }, client: CLIENT, checkPose });
   // What it writes, as it writes it: a note (its thinking, shown as "updates") or its answer,
   // all of it so far each time. A note that so far reads as the stand-in for cut-off work is
   // held back until it is plainly not that.

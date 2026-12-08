@@ -1,13 +1,13 @@
 [
   {
     "name": "get_guide",
-    "summary": "How to use knitted well, a topic at a time: the numbers and habits that make work look designed, not merely generated. Read start first, then the topic before your first task of that kind. Topics: start, patterns, motion, voice, yarn, drawing, making, designing, layers, knitting, brief, parts, 3d, posts, copywriting, organizing.",
+    "summary": "How to use knitted well, a topic at a time: the numbers and habits that make work look designed, not merely generated. Read start first, then the topic before your first task of that kind. Topics: start, patterns, motion, voice, yarn, drawing, making, characters, designing, layers, knitting, brief, parts, 3d, posts, copywriting, organizing.",
     "params": [
       {
         "name": "topic",
         "type": "string",
         "required": false,
-        "description": "Leave out for start. One of start, patterns, motion, voice, yarn, drawing, making, designing, layers, knitting, brief, parts, 3d, posts, copywriting, organizing."
+        "description": "Leave out for start. One of start, patterns, motion, voice, yarn, drawing, making, characters, designing, layers, knitting, brief, parts, 3d, posts, copywriting, organizing."
       }
     ]
   },
@@ -612,6 +612,222 @@
         "type": "string",
         "required": false,
         "description": "Both if left out. One of both, light, dark."
+      }
+    ]
+  },
+  {
+    "name": "list_characters",
+    "summary": "A project's characters: its mascots and the figures its posts use again and again, each with its pictures by view (front, side, back...) and how many rules must never change. make_pose draws one in a new pose; get_character reads one whole.",
+    "params": [
+      {
+        "name": "projectId",
+        "type": "string",
+        "required": true,
+        "description": "The project's id, like pj_01..., or its name"
+      }
+    ]
+  },
+  {
+    "name": "get_character",
+    "summary": "One character whole: what it looks like, the rules that must never change, and its pictures in Yarn by view. view_sheet with their ids shows them side by side.",
+    "params": [
+      {
+        "name": "projectId",
+        "type": "string",
+        "required": true,
+        "description": "The project's id, like pj_01..., or its name"
+      },
+      {
+        "name": "character",
+        "type": "string",
+        "required": true,
+        "description": "Its id or name"
+      }
+    ]
+  },
+  {
+    "name": "set_character",
+    "summary": "MAKE a character, or CHANGE one: a mascot or figure the posts use again and again, kept so every new picture of it stays the same. pictures: its pictures in Yarn, each with its view; put the front first, as a new pose follows the first most. keep: rules that must never change, each short enough to check in a picture (\"The scarf is always orange\", \"Two leaves on its head\"). description: its shape, proportions and colours by part, and its manner, not its story. To change one, give character: what is left out stays.",
+    "params": [
+      {
+        "name": "projectId",
+        "type": "string",
+        "required": true,
+        "description": "The project's id, like pj_01..., or its name"
+      },
+      {
+        "name": "character",
+        "type": "string",
+        "required": false,
+        "description": "To change one: its id or name. Left out, a new one is made"
+      },
+      {
+        "name": "name",
+        "type": "string",
+        "required": false,
+        "description": "Its name, like Bean"
+      },
+      {
+        "name": "description",
+        "type": "string",
+        "required": false,
+        "description": "What it looks like and how it acts"
+      },
+      {
+        "name": "keep",
+        "type": "string[]",
+        "required": false,
+        "description": "Rules that must never change"
+      },
+      {
+        "name": "style",
+        "type": "string",
+        "required": false,
+        "description": "How it is drawn: flat if left out. One of 3d, flat, sketch."
+      },
+      {
+        "name": "pictures",
+        "type": "object[]",
+        "required": false,
+        "description": "All its pictures, in order: this list takes the place of the ones it had"
+      }
+    ]
+  },
+  {
+    "name": "make_pose",
+    "summary": "DRAW a character in a new pose with the person's image provider, from its own pictures and rules, so it stays the same character: waving, pointing, sitting, running. It makes up to 4 tries, A to D, checks each against its pictures and rules with the person's Claude when their key is set, and shows you them. Nothing goes in Yarn until keep_pose: show the person and let them pick. It COSTS the person money: estimate: true says the price first. background: clear (see-through, the default), a colour as #rrggbb, or a scene in words.",
+    "params": [
+      {
+        "name": "projectId",
+        "type": "string",
+        "required": true,
+        "description": "The project's id, like pj_01..., or its name"
+      },
+      {
+        "name": "character",
+        "type": "string",
+        "required": true,
+        "description": "Its id or name"
+      },
+      {
+        "name": "pose",
+        "type": "string",
+        "required": true,
+        "description": "What it is doing, like \"waving hello, facing us\""
+      },
+      {
+        "name": "background",
+        "type": "string",
+        "required": false,
+        "description": "clear, a colour as #rrggbb, or a scene in words. clear if left out"
+      },
+      {
+        "name": "count",
+        "type": "number",
+        "required": false,
+        "description": "How many tries: 4 if left out"
+      },
+      {
+        "name": "quality",
+        "type": "string",
+        "required": false,
+        "description": "good if left out. One of draft, good, best."
+      },
+      {
+        "name": "aspect",
+        "type": "string",
+        "required": false,
+        "description": "1:1 if left out. One of 1:1, 4:5, 9:16, 16:9, 3:2, 2:3."
+      },
+      {
+        "name": "pictures",
+        "type": "string[]",
+        "required": false,
+        "description": "Which of its pictures to send, by Yarn id. Left out, the best for the pose, front first"
+      },
+      {
+        "name": "estimate",
+        "type": "boolean",
+        "required": false,
+        "description": "Only say what it would make and cost"
+      },
+      {
+        "name": "wait",
+        "type": "boolean",
+        "required": false,
+        "description": "Default true: wait until the tries are made and checked"
+      }
+    ]
+  },
+  {
+    "name": "keep_pose",
+    "summary": "KEEP the tries the person picked from make_pose, by letter, in Yarn under Characters/<its name>/Poses, made from its pictures, with what the check said. asRefs: true adds them to the character's pictures too, as poses, so later poses can follow them: only for tries that are on-model.",
+    "params": [
+      {
+        "name": "jobId",
+        "type": "string",
+        "required": true,
+        "description": "From make_pose"
+      },
+      {
+        "name": "letters",
+        "type": "string[]",
+        "required": true,
+        "description": "Like [\"A\", \"C\"]"
+      },
+      {
+        "name": "asRefs",
+        "type": "boolean",
+        "required": false,
+        "description": "Add them to its pictures too"
+      }
+    ]
+  },
+  {
+    "name": "cut_out",
+    "summary": "CUT OUT a picture's background, kept as a NEW picture in Yarn beside it, made from it: a character or a product on a plain background, ready to put on anything. The original stays as it is. It works on a background of one plain colour all round; a busy one is refused in words. outline: a sticker edge round it; shadow: a soft one under it. Free: it runs on this computer.",
+    "params": [
+      {
+        "name": "yarnId",
+        "type": "string",
+        "required": true,
+        "description": "The picture, from list_yarn"
+      },
+      {
+        "name": "edges",
+        "type": "boolean",
+        "required": false,
+        "description": "A softer edge, for fur and hair"
+      },
+      {
+        "name": "shadow",
+        "type": "boolean",
+        "required": false,
+        "description": "A soft shadow under it"
+      },
+      {
+        "name": "outline",
+        "type": "string",
+        "required": false,
+        "description": "A sticker outline: none if left out. One of none, thin, thick."
+      },
+      {
+        "name": "outlineColor",
+        "type": "string",
+        "required": false,
+        "description": "The outline's colour as #rrggbb: white if left out"
+      },
+      {
+        "name": "name",
+        "type": "string",
+        "required": false,
+        "description": "What to call it: \"<its name>, cut out\" if left out"
+      },
+      {
+        "name": "folder",
+        "type": "string",
+        "required": false,
+        "description": "The folder it goes in, as a path from the top of its section, like Royalty free music/Lo-fi. Made when it is not there. Left out, the top."
       }
     ]
   },
@@ -1748,7 +1964,7 @@
   },
   {
     "name": "get_job",
-    "summary": "Check on a job: a knit, a voiceover, pictures of a website, or photos or a video being made. Give waitSeconds to wait for it to finish, rather than calling again and again: every call re-reads the whole conversation, which costs the person.",
+    "summary": "Check on a job: a knit, a voiceover, pictures of a website, photos or a video being made, or a character's new pose. Give waitSeconds to wait for it to finish, rather than calling again and again: every call re-reads the whole conversation, which costs the person.",
     "params": [
       {
         "name": "jobId",

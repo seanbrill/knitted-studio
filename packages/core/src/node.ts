@@ -26,6 +26,8 @@ export * from "./usage.ts";
 export * from "./social.ts";
 export * from "./review.ts";
 export * from "./automations.ts";
+export * from "./characters.ts";
+export * from "./cutout.ts";
 export * from "./stock.ts";
 export * from "./draw.ts";
 export * from "./svg-geometry.ts";

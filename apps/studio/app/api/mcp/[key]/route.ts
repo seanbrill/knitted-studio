@@ -17,6 +17,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { answer } from "@knitted/mcp/protocol";
 import { clientLabel, runTool, SHORT, toolContext, toolsFor, TOOLS } from "@knitted/mcp/context";
+import { poseChecker } from "@knitted/agent/poses";
 import { isMcpKey } from "@/lib/mcp-key";
 import { agentState } from "@knitted/core/node";
 import { fail, store } from "@/lib/server";
@@ -70,6 +71,8 @@ export async function POST(req: Request, { params }: Ctx) {
     stale: !!staleSince(session),
     // export_design's files, fetched under the same key (exports/[...path]/route.ts).
     exportsUrl: `http://${req.headers.get("host")}/api/mcp/${key}/exports`,
+    // New pose's tries, checked by the person's Claude against the character's pictures.
+    checkPose: poseChecker(s),
   }));
   const messages: unknown[] = Array.isArray(msg) ? msg : [msg];
   const replies: unknown[] = [];

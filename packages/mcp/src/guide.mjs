@@ -159,7 +159,8 @@ The person sees each drawing marked as drawn by their model, with what they aske
   making: `# Making photos and video
 
 generate_image and generate_video make new photos and clips with the person's own provider key, set in Settings, Photos and video. They cost the person real money, so choose the cheapest way that serves the post:
-- An icon, a badge, a flat illustration, a mascot in a new pose: draw_svg. It is free, and stays sharp.
+- An icon, a badge, a flat illustration: draw_svg. It is free, and stays sharp.
+- The brand's character or mascot in a new pose: make_pose, from its pictures, checked against them (get_guide characters).
 - A real photo of something common (coffee, a beach, hands typing): search_stock. It is free.
 - The brand's own product, mascot or place in a new scene, or something no stock has: generate_image, from their pictures.
 - Movement nothing else has: generate_video.
@@ -180,6 +181,25 @@ After:
 - generate_image shows what it made. Look at each with view_yarn before using it: hands, text and logos are where they go wrong.
 - Name them for what they show and put them in a folder.
 - Everything made carries an invisible mark saying it was made with AI. Some platforms ask for AI-made posts to be labelled: say so when it is the main picture of a post.`,
+
+  characters: `# Characters: a mascot that stays itself
+
+A character is a mascot or a figure the posts use again and again. It is kept with its pictures by view and its rules, so every new picture of it is the same character. list_characters shows a project's; get_character reads one.
+
+Setting one up (set_character):
+1. Its pictures, from Yarn, each with its view: a front first, then a three-quarter, a side, a back, and an expression or two. The front is followed most. On a plain background is best: cut_out takes a plain one away.
+2. Its rules (keep): what must never change, each short enough to check in a picture. "The scarf is always orange", "Two leaves on its head", "Four fingers on each hand". Five good rules beat twenty loose ones.
+3. Its description: its shape and proportions, its colours by part, its manner. Not its story.
+4. Its style: flat, 3d or sketch, as in its pictures.
+
+A new pose (make_pose):
+1. Say what it is doing in plain words, and from where: "waving hello, facing us", "running, seen from the side". The pictures that suit the pose are sent, front first.
+2. Run it with estimate: true first and say the price. Four tries is the default: a character drifts, and four gives the person a choice.
+3. background: clear for a cut-out to place on anything (the default), a colour, or a scene in words.
+4. It shows you the tries, A to D, and what the check said of each: on-model, or what is off ("C changed the scarf to blue"). The check is the person's Claude looking at the tries beside the pictures. It is advice: say it, and let the person choose.
+5. keep_pose with the letters they pick. Keep an off-model try only when the person says so. asRefs: true adds kept tries to its pictures, so later poses can follow them: only on-model ones.
+
+Never change a character's rules to fit a try. Never draw another business's character, or a real person.`,
 
   designing: `# Designing a site: design sheets
 

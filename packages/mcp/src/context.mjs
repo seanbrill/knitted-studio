@@ -20,10 +20,12 @@ export async function loadEngine(store) {
  * itself (set_session_name) before its first call. `stale`: its tools are an older knitted's,
  * without set_session_name, so it is not asked to.
  * `exportsUrl`: where export_design's files are fetched over HTTP, under the MCP key; none over stdio.
- * @param {{ store?: import("@knitted/core/node").Store, limits?: { maxKnits?: number, knitted?: number }, client?: string, session?: string, stale?: boolean, tools?: { name: string }[] | null, exportsUrl?: string }} [o]
+ * `checkPose`: the person's model that can see, which checks New pose's tries against the
+ * character's pictures (the studio gives one on their Claude key; over stdio there is none).
+ * @param {{ store?: import("@knitted/core/node").Store, limits?: { maxKnits?: number, knitted?: number }, client?: string, session?: string, stale?: boolean, tools?: { name: string }[] | null, exportsUrl?: string, checkPose?: import("@knitted/core/node").PoseChecker | null }} [o]
  */
-export async function toolContext({ store = getStore(), limits, client, session, stale, tools, exportsUrl } = {}) {
-  return { store, engine: await loadEngine(store), limits, client, ...(session ? { session } : {}), ...(stale ? { stale } : {}), ...(tools ? { tools: tools.map((t) => t.name) } : {}), ...(exportsUrl ? { exportsUrl } : {}) };
+export async function toolContext({ store = getStore(), limits, client, session, stale, tools, exportsUrl, checkPose } = {}) {
+  return { store, engine: await loadEngine(store), limits, client, ...(session ? { session } : {}), ...(stale ? { stale } : {}), ...(tools ? { tools: tools.map((t) => t.name) } : {}), ...(exportsUrl ? { exportsUrl } : {}), ...(checkPose ? { checkPose } : {}) };
 }
 
 // A model names itself for its work before anything else, so the person can tell it from other

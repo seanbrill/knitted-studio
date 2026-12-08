@@ -21,6 +21,8 @@ import { checkLayers, outlineLayers, componentFinder, blockLines, findBlock, slo
 import { GUIDE, GUIDE_TOPICS } from "./guide.mjs";
 import { LIBRARY_ID, briefDiff, describeAutomation, isLinkedInPage, unstyledClasses, SCENE_PRESETS, SCENE_OPS, SceneProblem, applySceneOps, outlineScene, sceneChecks, sceneDuration, sceneFromPreset, sceneObjects } from "@knitted/core";
 import { briefsWaiting, commitDraft, createAutomation, discardDraft, getRun, listAutomations, listDrafts, listRuns } from "@knitted/core/node";
+import { characterIn, createCharacter, cutOutYarn, keepPoses, listCharacters, planPose, poseJob, poseSheet, startPose, updateCharacter } from "@knitted/core/node";
+import { CHARACTER_VIEWS, GEN_SOURCES } from "@knitted/core";
 import { basename } from "node:path";
 import { resolveDesign } from "./resolve.mjs";
 import { nameSession, setYarnScope, activeSwatch, cancelPost, createPost, getAccount, getPost, listAccounts, listPosts, postInsights, validatePost, cleanFolder, cropToYarn, getBrief, pdfText, readWebsite, setProfile, viewVideo, viewYarn, createFolder, createPart, editPart, updatePart, partUsage, createSwatch, createSwatchFromProposal, folderCounts, getKnit, getPart, getYarn, setKnitFavorite, setKnitPost, setKnitTags, importYarn, importYarnFromPath, importYarnFromUrl, searchStock, addStock, saveDrawing, editDrawing, readDrawing, drawingMorph, drawSheet, planGeneration, startGeneration, createCopy, createDesign, changeDesign, codeHash, getDesign, listDesigns, withPieces, listComments, replyComment, knitPath, listFolders, listKnits, countKnits, changedSince, withVersions, listParts, listYarn, moveAllToFolder, proposeFromWebsite, renameFolder, setCopyText, uploadTempPath, updateYarn, ensureBuiltinParts, SUPPORTED } from "@knitted/core/node";
@@ -62,7 +64,7 @@ function into(store, projectId, library, reference) {
   return LIBRARY_ID;
 }
 
-export const READ_ONLY = new Set(["get_svg", "list_scene_presets", "view_scene", "get_guide", "get_studio_info", "set_session_name", "list_projects", "get_project", "list_yarn", "view_yarn", "get_brand_guidelines", "get_brief", "read_website", "list_patterns", "get_pattern", "describe_pattern", "list_parts", "list_presets", "list_voices", "preview_pattern", "check_pattern", "check_claims", "get_job", "list_knits", "list_folders", "list_social_accounts", "list_posts", "post_insights", "search_stock", "view_sheet", "list_designs", "get_design", "view_design", "export_design", "list_comments", "view_comment", "list_blocks", "list_automations", "get_automation_run"]);
+export const READ_ONLY = new Set(["list_characters", "get_character", "get_svg", "list_scene_presets", "view_scene", "get_guide", "get_studio_info", "set_session_name", "list_projects", "get_project", "list_yarn", "view_yarn", "get_brand_guidelines", "get_brief", "read_website", "list_patterns", "get_pattern", "describe_pattern", "list_parts", "list_presets", "list_voices", "preview_pattern", "check_pattern", "check_claims", "get_job", "list_knits", "list_folders", "list_social_accounts", "list_posts", "post_insights", "search_stock", "view_sheet", "list_designs", "get_design", "view_design", "export_design", "list_comments", "view_comment", "list_blocks", "list_automations", "get_automation_run"]);
 
 // When the process answering started. A build made after it means an older copy is answering.
 const STARTED_AT = new Date(Date.now() - process.uptime() * 1000).toISOString();
@@ -428,6 +430,44 @@ async function generate(store, kind, { projectId, prompt, from, count, aspect, q
   } catch { return { made, costUsd: j.result.cost, said }; }
 }
 
+// ---- Characters (December plan, phase 11a) ----
+
+/** A character as a model reads it: its words marked as the business's, its pictures by view. */
+function characterOut(store, c) {
+  return {
+    id: c.id, name: c.name, style: c.style,
+    description: c.description ? untrusted(`character:${c.name}`, c.description) : "",
+    keep: c.keep.length ? untrusted(`character:${c.name}:rules`, c.keep.map((k) => `- ${k}`).join("\n")) : "",
+    pictures: c.refs.map((r) => {
+      let y = null;
+      try { y = getYarn(store, r.yarnId); } catch { /* gone */ }
+      return { yarnId: r.yarnId, view: r.view, ...(r.note ? { note: r.note } : {}), ...(y && !y.deletedAt ? { name: y.name } : { gone: true }) };
+    }),
+    ...(c.modelYarnId ? { modelYarnId: c.modelYarnId } : {}),
+  };
+}
+
+/** make_pose's background in words: clear, a colour, or a scene. */
+const poseBackground = (b) => {
+  const s = String(b ?? "").trim();
+  if (!s || /^(clear|none|see-through|transparent)$/i.test(s)) return { kind: "clear" };
+  return /^#[0-9a-f]{6}$/i.test(s) ? { kind: "color", color: s } : { kind: "scene", scene: s };
+};
+
+/** A finished New pose as the model sees it: one picture of the tries, and the check in words. */
+async function poseShown(store, jobId) {
+  const r = poseJob(store, jobId);
+  const verdict = (t) => (!t.check ? "not checked" : t.check.onModel === true ? `on-model. ${t.check.summary}` : t.check.onModel === false ? `OFF-MODEL. ${t.check.summary}` : `the check could not say. ${t.check.summary}`);
+  const caption = [
+    `${r.tries.length} ${r.tries.length === 1 ? "try" : "tries"} of ${r.characterName} ${r.pose}, with ${GEN_SOURCES[r.provider]?.name ?? r.provider}, for $${r.cost.toFixed(2)}${r.checkedBy ? `; checked by ${r.checkedBy} for $${r.checkCost.toFixed(3)}` : ""}. Job ${jobId}.`,
+    ...r.tries.map((t) => `${t.letter}: ${verdict(t)}${t.keptAs ? ` Kept as ${t.keptAs.name} (${t.keptAs.id}).` : ""}`),
+    ...r.notes,
+    `None is in Yarn until it is kept. Show the person the tries and what the check said, and let them choose; then keep_pose with their letters, into Characters/${r.characterName}/Poses. Tries not kept are cleared after a week.`,
+  ].join("\n");
+  try { const sheet = await poseSheet(store, jobId); return { __image: sheet.data.toString("base64"), mime: sheet.mime, caption, jobId }; }
+  catch { return { jobId, said: caption }; }
+}
+
 /** import_yarn with a yarnId: a piece of copy gets new text, and the name, tags and folder given. */
 async function newText(store, { projectId, yarnId, text, name, tags, folder }) {
   if (!text) throw new Error("To change a piece of copy, give its yarnId with the new text. A file is not changed this way: add the new one, and fill the slots with it.");
@@ -603,6 +643,65 @@ export const TOOLS = [
     async handler({ projectId, yarnIds, folder, tag, size, background }, { store }) {
       const r = await drawSheet(store, projectId, { ids: yarnIds, folder, tag, size, background });
       return { __image: r.data.toString("base64"), mime: r.mime, caption: `${r.items.length} picture${r.items.length === 1 ? "" : "s"}, left to right then down: ${r.items.map((i) => `${i.name} (${i.id})`).join(", ")}.${(background ?? "both") === "both" ? " The top half is on white, the bottom half on dark." : ""}` };
+    } },
+  { name: "list_characters", description: "A project's characters: its mascots and the figures its posts use again and again, each with its pictures by view (front, side, back...) and how many rules must never change. make_pose draws one in a new pose; get_character reads one whole.", inputSchema: obj({ projectId: PROJECT }, ["projectId"]),
+    async handler({ projectId }, { store }) {
+      const all = listCharacters(store, projectId);
+      return { characters: all.map((c) => ({ id: c.id, name: c.name, style: c.style, pictures: c.refs.length, views: [...new Set(c.refs.map((r) => r.view))], rules: c.keep.length })), ...(all.length ? {} : { next: "None yet. set_character makes one from its pictures in Yarn." }) };
+    } },
+  { name: "get_character", description: "One character whole: what it looks like, the rules that must never change, and its pictures in Yarn by view. view_sheet with their ids shows them side by side.", inputSchema: obj({ projectId: PROJECT, character: str("Its id or name") }, ["projectId", "character"]),
+    async handler({ projectId, character }, { store }) { return characterOut(store, characterIn(store, projectId, character)); } },
+  { name: "set_character", description: "MAKE a character, or CHANGE one: a mascot or figure the posts use again and again, kept so every new picture of it stays the same. pictures: its pictures in Yarn, each with its view; put the front first, as a new pose follows the first most. keep: rules that must never change, each short enough to check in a picture (\"The scarf is always orange\", \"Two leaves on its head\"). description: its shape, proportions and colours by part, and its manner, not its story. To change one, give character: what is left out stays.", inputSchema: obj({
+    projectId: PROJECT, character: str("To change one: its id or name. Left out, a new one is made"), name: str("Its name, like Bean"), description: str("What it looks like and how it acts"),
+    keep: { type: "array", maxItems: 20, items: { type: "string" }, description: "Rules that must never change" },
+    style: { type: "string", enum: ["3d", "flat", "sketch"], description: "How it is drawn: flat if left out" },
+    pictures: { type: "array", maxItems: 24, items: obj({ yarnId: str("A picture in Yarn"), view: { type: "string", enum: CHARACTER_VIEWS }, note: str("What it shows beyond its view, like laughing") }, ["yarnId", "view"]), description: "All its pictures, in order: this list takes the place of the ones it had" },
+  }, ["projectId"]),
+    async handler({ projectId, character, name, description, keep, style, pictures }, { store }) {
+      const change = { name, description, keep, style, refs: pictures };
+      const c = character ? updateCharacter(store, characterIn(store, projectId, character).id, change, { by: "model" }) : createCharacter(store, projectId, change, { by: "model" });
+      const front = c.refs.some((r) => r.view === "front");
+      return { ...characterOut(store, c), ...(character ? { changed: true } : { made: true }), ...(front ? {} : { next: "It has no front view yet. A new pose follows the first picture most: add one." }) };
+    } },
+  { name: "make_pose", description: "DRAW a character in a new pose with the person's image provider, from its own pictures and rules, so it stays the same character: waving, pointing, sitting, running. It makes up to 4 tries, A to D, checks each against its pictures and rules with the person's Claude when their key is set, and shows you them. Nothing goes in Yarn until keep_pose: show the person and let them pick. It COSTS the person money: estimate: true says the price first. background: clear (see-through, the default), a colour as #rrggbb, or a scene in words.", inputSchema: obj({
+    projectId: PROJECT, character: str("Its id or name"), pose: str("What it is doing, like \"waving hello, facing us\""), background: str("clear, a colour as #rrggbb, or a scene in words. clear if left out"),
+    count: { type: "number", minimum: 1, maximum: 4, description: "How many tries: 4 if left out" },
+    quality: { type: "string", enum: ["draft", "good", "best"], description: "good if left out" },
+    aspect: { type: "string", enum: ["1:1", "4:5", "9:16", "16:9", "3:2", "2:3"], description: "1:1 if left out" },
+    pictures: { type: "array", maxItems: 4, items: { type: "string" }, description: "Which of its pictures to send, by Yarn id. Left out, the best for the pose, front first" },
+    estimate: { type: "boolean", description: "Only say what it would make and cost" }, wait: { type: "boolean", description: "Default true: wait until the tries are made and checked" },
+  }, ["projectId", "character", "pose"]),
+    async handler({ projectId, character, pose, background, count, quality, aspect, pictures, estimate, wait = true }, { store, checkPose }) {
+      const c = characterIn(store, projectId, character);
+      const input = { pose, background: poseBackground(background), count, quality, aspect, refs: pictures, actor: "model" };
+      if (estimate) {
+        const p = await planPose(store, c.id, input);
+        return { would: p.say, costUsd: Math.round(p.plan.cost * 100) / 100, sends: p.refs.map((r) => ({ yarnId: r.yarnId, view: r.view })), checked: checkPose ? "by the person's Claude when their key is set, for a few cents more" : "no: there is no model here that can see. Look at each try beside its pictures yourself." };
+      }
+      const { job, say } = await startPose(store, c.id, input, { check: checkPose ?? null });
+      if (!wait) return { jobId: job.id, making: say, next: "get_job with waitSeconds until it is done: its result has the tries and what the check said. Then keep_pose" };
+      const j = await settled(store, job.id, 5 * 60_000);
+      if (j.status === "failed") throw new Error(j.error ?? "The tries could not be made.");
+      if (j.status !== "done") return { jobId: j.id, status: j.status, making: say, next: "Still making: get_job with waitSeconds: 120, then keep_pose" };
+      return poseShown(store, job.id);
+    } },
+  { name: "keep_pose", description: "KEEP the tries the person picked from make_pose, by letter, in Yarn under Characters/<its name>/Poses, made from its pictures, with what the check said. asRefs: true adds them to the character's pictures too, as poses, so later poses can follow them: only for tries that are on-model.", inputSchema: obj({ jobId: str("From make_pose"), letters: { type: "array", minItems: 1, maxItems: 4, items: { type: "string" }, description: "Like [\"A\", \"C\"]" }, asRefs: { type: "boolean", description: "Add them to its pictures too" } }, ["jobId", "letters"]),
+    async handler({ jobId, letters, asRefs }, { store }) {
+      const r = await keepPoses(store, jobId, letters, { asRefs: asRefs === true, actor: "model" });
+      return { kept: r.kept.map((y) => ({ id: y.id, name: y.name, ...filed(y) })), ...(asRefs ? { pictures: r.character.refs.length } : {}), ...(r.notes.length ? { notes: r.notes } : {}), id: r.kept[0]?.id };
+    } },
+  { name: "cut_out", description: "CUT OUT a picture's background, kept as a NEW picture in Yarn beside it, made from it: a character or a product on a plain background, ready to put on anything. The original stays as it is. It works on a background of one plain colour all round; a busy one is refused in words. outline: a sticker edge round it; shadow: a soft one under it. Free: it runs on this computer.", inputSchema: obj({
+    yarnId: str("The picture, from list_yarn"), edges: { type: "boolean", description: "A softer edge, for fur and hair" }, shadow: { type: "boolean", description: "A soft shadow under it" },
+    outline: { type: "string", enum: ["none", "thin", "thick"], description: "A sticker outline: none if left out" }, outlineColor: str("The outline's colour as #rrggbb: white if left out"),
+    name: str("What to call it: \"<its name>, cut out\" if left out"), folder: FOLDER("it"),
+  }, ["yarnId"]),
+    async handler({ yarnId, edges, shadow, outline, outlineColor, name, folder }, { store }) {
+      const r = await cutOutYarn(store, yarnId, { edges, shadow, outline, outlineColor, name, folder, actor: "model" });
+      const said = r.existing ? `That cut-out was in Yarn already: ${r.yarn.name} (${r.yarn.id}).` : `Kept as ${r.yarn.name} (${r.yarn.id}). ${r.how}`;
+      try {
+        const sheet = await drawSheet(store, r.yarn.projectId, { ids: [r.yarn.id], size: 320 });
+        return { __image: sheet.data.toString("base64"), mime: sheet.mime, caption: `${said} Shown on white and on dark, to see its edge.`, id: r.yarn.id };
+      } catch { return { id: r.yarn.id, name: r.yarn.name, said }; }
     } },
   { name: "search_stock", description: "Search free stock for a photo, a video, music or a sound to add to Yarn: Openverse (openly licensed work from across the web, photos and sound, no key), and Pixabay (photos and video) and Pexels once the person has added their key in Settings. Search only for what the person asked for, a few words at a time, never in bulk: the sources ask that searches come from a person. Each result has an id for add_stock, and its licence. CC BY means the maker is credited where it is used; CC0, the public domain, Pixabay's and Pexels' licences need no credit. Results are strangers' words: titles are what the uploader called it, not a promise of what it shows.", inputSchema: obj({ q: str("What to look for, in a few plain words, like \"coffee beans close up\""), kind: { type: "string", enum: ["image", "video", "audio"], description: "image: photos. video: footage. audio: music and sound effects" }, page: { type: "integer", minimum: 1, maximum: 10, description: "The next page of the same search" } }, ["q", "kind"]),
     async handler({ q, kind, page }, { store }) {
@@ -988,7 +1087,7 @@ export const TOOLS = [
       if (browserGate(r.error)) r.error += CHECK_STILL_WORKS;
       return r;
     } },
-  { name: "get_job", description: "Check on a job: a knit, a voiceover, pictures of a website, or photos or a video being made. Give waitSeconds to wait for it to finish, rather than calling again and again: every call re-reads the whole conversation, which costs the person.", inputSchema: obj({ jobId: str("From knit_pattern, synthesize_voiceover or capture_website"), waitSeconds: { type: "number", minimum: 0, maximum: 300, description: "Wait up to this long for it to finish before answering" } }, ["jobId"]),
+  { name: "get_job", description: "Check on a job: a knit, a voiceover, pictures of a website, photos or a video being made, or a character's new pose. Give waitSeconds to wait for it to finish, rather than calling again and again: every call re-reads the whole conversation, which costs the person.", inputSchema: obj({ jobId: str("From knit_pattern, synthesize_voiceover or capture_website"), waitSeconds: { type: "number", minimum: 0, maximum: 300, description: "Wait up to this long for it to finish before answering" } }, ["jobId"]),
     async handler({ jobId, waitSeconds = 0 }, { store }) { const j = waitSeconds > 0 ? await settled(store, jobId, Math.min(300, waitSeconds) * 1000) : store.getJob(jobId); return { jobId: j.id, status: j.status, progress: j.progress && { done: j.progress.done, total: j.progress.total, current: j.progress.current }, result: j.result, error: j.error }; } },
   { name: "cancel_job", description: "Stop a running job.", inputSchema: obj({ jobId: str("The job id") }, ["jobId"]),
     async handler({ jobId }, { store, engine }) { return { status: engine.cancelJob(store, jobId).status }; } },
@@ -1355,6 +1454,8 @@ export const TOOL_SETS = {
   // 3D scenes: made, changed and checked, then put in a pattern and knitted.
   // Drawings: made from shapes, changed by their elements, checked, and seen as a set.
   drawing: ["list_projects", "get_project", "get_guide", "get_brand_guidelines", "list_yarn", "list_folders", "view_yarn", "draw_svg", "edit_svg", "get_svg", "trace_to_svg", "view_sheet"],
+  // Characters: kept with their pictures and rules, drawn in new poses, checked, kept, cut out.
+  characters: ["list_projects", "get_project", "get_guide", "list_yarn", "view_yarn", "view_sheet", "list_characters", "get_character", "set_character", "make_pose", "keep_pose", "cut_out", "get_job"],
   "3d": ["list_projects", "get_project", "get_guide", "get_brand_guidelines", "list_yarn", "list_parts", "list_scene_presets", "create_scene", "edit_scene", "view_scene", "list_patterns", "insert_part", "preview_pattern", "knit_pattern"],
   "design-code": ["get_guide", "get_studio_info", "list_projects", "create_project", "get_project", "list_yarn", "view_yarn", "import_yarn", "import_yarn_file", "get_brand_guidelines", "propose_swatch", "get_brief", "set_profile", "read_website", "capture_website", "list_designs", "get_design", "create_design", "set_design_frame", "arrange_design", "view_design", "list_comments", "view_comment", "reply_comment"],
 };

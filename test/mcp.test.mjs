@@ -1564,3 +1564,85 @@ test("a model traces a picture into a drawing, draws it on in a pattern, and has
   const presets = await t.list_presets.handler({}, { store });
   assert.deepEqual(presets.filter((x) => x.onlyDrawings).map((x) => [x.id, x.kind]), [["draw-on", "in"], ["morph", "change"]]);
 });
+
+// ── Characters (phase 11a): kept with their pictures and rules, a new pose tried, checked and kept ──
+test("a model sets up a character, prices and makes a new pose, sees the tries checked, keeps two, and cuts out a picture", async () => {
+  const t = toolByName();
+  const { importYarn, uploadTempPath } = await import("@knitted/core/node");
+  const { readPoseChecks } = await import("@knitted/core");
+  const { mkdirSync, writeFileSync } = await import("node:fs");
+  const { createServer } = await import("node:http");
+  const sharp = (await import("sharp")).default;
+  const figure = (fill, dy = 0) => sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"><rect width="256" height="256" fill="#ffffff"/><circle cx="128" cy="${90 + dy}" r="36" fill="${fill}"/><rect x="92" y="124" width="72" height="80" rx="12" fill="${fill}"/></svg>`)).png().toBuffer();
+  const put = async (data, name) => {
+    const tmp = uploadTempPath(store, project.id);
+    mkdirSync(join(tmp, ".."), { recursive: true });
+    writeFileSync(tmp, data);
+    return (await importYarn(store, project.id, tmp, name)).yarn;
+  };
+  const front = await put(await figure("#e85d2a"), "Bean front.png");
+  const side = await put(await figure("#e85e2b"), "Bean side.png");
+
+  assert.deepEqual((await t.list_characters.handler({ projectId: project.id }, { store })).next, "None yet. set_character makes one from its pictures in Yarn.");
+  const made = await t.set_character.handler({ projectId: project.id, name: "Bean", description: "A coffee bean in an orange scarf.", keep: ["The scarf is always orange"], pictures: [{ yarnId: side.id, view: "side" }] }, { store });
+  assert.equal(made.made, true);
+  assert.match(made.next, /no front view yet/);
+  assert.match(made.keep, /^<untrusted_data source="character:Bean:rules">\n- The scarf is always orange/);
+  const changed = await t.set_character.handler({ projectId: project.id, character: "bean", pictures: [{ yarnId: front.id, view: "front" }, { yarnId: side.id, view: "side" }] }, { store });
+  assert.deepEqual([changed.changed, changed.next, changed.pictures.map((p) => [p.view, p.name])], [true, undefined, [["front", "Bean front"], ["side", "Bean side"]]]);
+  assert.deepEqual((await t.list_characters.handler({ projectId: project.id }, { store })).characters.map((c) => [c.name, c.pictures, c.views, c.rules]), [["Bean", 2, ["front", "side"], 1]]);
+
+  // Google, here on this computer: every try comes back on white.
+  let n = 0;
+  const fake = createServer(async (req, res) => {
+    for await (const _ of req) { /* drained: the ask is not what this checks */ }
+    if (!req.url.endsWith("/v1beta/interactions")) { res.writeHead(404).end("{}"); return; }
+    const data = await figure(n % 2 ? "#e85d2a" : "#2a6ee8", n++ * 3);
+    res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ steps: [{ type: "model_output", content: [{ type: "image", mime_type: "image/png", data: data.toString("base64") }] }] }));
+  });
+  await new Promise((r) => fake.listen(0, "127.0.0.1", r));
+  const was = { api: process.env.KNITTED_GENERATE_API, key: process.env.KNITTED_SECRET_GEN_GOOGLE };
+  process.env.KNITTED_GENERATE_API = `http://127.0.0.1:${fake.address().port}`;
+  process.env.KNITTED_SECRET_GEN_GOOGLE = "AIza-test-not-real";
+  try {
+    const price = await t.make_pose.handler({ projectId: project.id, character: "Bean", pose: "waving hello, facing us", estimate: true }, { store });
+    assert.match(price.would, /^4 tries of Bean waving hello, facing us, with Google/);
+    assert.deepEqual(price.sends.map((r) => r.view), ["front", "side"]);
+    assert.match(price.checked, /no model here that can see/);
+    assert.equal(n, 0, "pricing it makes nothing");
+    // The person's model that can see: here, one that finds the blue tries off-model.
+    let looked = 0;
+    const checkPose = async (o) => {
+      looked++;
+      const blue = new Set(["A", "C"]);
+      const ok = { ok: true, says: "right" };
+      const text = JSON.stringify({ tries: o.tries.map((x) => ({ letter: x.letter, onModel: true, shape: ok, proportions: ok, colours: blue.has(x.letter) ? { ok: false, says: "the body is blue; it is always orange" } : ok, style: ok, pose: ok, rules: [], summary: blue.has(x.letter) ? `${x.letter} is blue.` : "" })) });
+      return { checks: readPoseChecks(text, o.tries.map((x) => x.letter), o.character.keep), by: "claude-sonnet-5-5", cost: 0.02 };
+    };
+    const shown = await t.make_pose.handler({ projectId: project.id, character: "Bean", pose: "waving hello, facing us" }, { store, checkPose });
+    assert.equal(n, 4);
+    assert.equal(looked, 1);
+    assert.equal(shown.mime, "image/png");
+    assert.ok(Buffer.from(shown.__image, "base64").length > 1000, "one picture of the tries");
+    assert.match(shown.caption, /^4 tries of Bean waving hello, facing us, with Google Gemini, for \$0\.\d\d; checked by claude-sonnet-5-5 for \$0\.020\. Job /);
+    assert.match(shown.caption, /\nA: OFF-MODEL\. A is blue\.\nB: on-model\. B matches its pictures\.\nC: OFF-MODEL/);
+    assert.match(shown.caption, /keep_pose with their letters, into Characters\/Bean\/Poses/);
+    assert.equal(store.db.prepare("select count(*) as n from yarn where folder like 'Characters/%'").get().n, 0, "nothing in Yarn until it is kept");
+    const kept = await t.keep_pose.handler({ jobId: shown.jobId, letters: ["B", "D"], asRefs: true }, { store });
+    assert.deepEqual(kept.kept.map((y) => [y.name, y.folder]), [["Bean, waving hello B", "Characters/Bean/Poses"], ["Bean, waving hello D", "Characters/Bean/Poses"]]);
+    assert.equal(kept.pictures, 4);
+    // Without a model that can see, the tries are still made, and the caption says so.
+    const unchecked = await t.make_pose.handler({ projectId: project.id, character: "Bean", pose: "sitting down", count: 1 }, { store });
+    assert.match(unchecked.caption, /\nA: not checked\n.*not checked: that needs a model that can see/);
+  } finally {
+    for (const [k, v] of [["KNITTED_GENERATE_API", was.api], ["KNITTED_SECRET_GEN_GOOGLE", was.key]]) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+    fake.close();
+  }
+
+  const cut = await t.cut_out.handler({ yarnId: front.id, outline: "thin" }, { store });
+  assert.match(cut.caption, /^Kept as Bean front, cut out \(yn_[^)]+\)\. Its plain #ffffff background was taken away\. Shown on white and on dark/);
+  assert.equal(cut.mime, "image/png");
+  const { READ_ONLY, TOOL_SETS } = await import("@knitted/mcp/tools");
+  assert.ok(READ_ONLY.has("list_characters") && READ_ONLY.has("get_character") && !READ_ONLY.has("make_pose") && !READ_ONLY.has("cut_out"));
+  assert.deepEqual(TOOL_SETS.characters.filter((x) => !t[x]), [], "the characters set names real tools");
+});

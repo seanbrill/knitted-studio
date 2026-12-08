@@ -93,6 +93,8 @@ With a key of your own from OpenAI or Google, you and your model can make photos
 
 Your model uses `generate_image` and `generate_video`, and can ask what one will cost before it makes it.
 
+Your mascot in a new pose is made the same way, from its own pictures, and checked against them: see [Characters](/docs/characters/). Your model can also cut a picture out of a plain background, kept beside it.
+
 ## Free stock
 
 When a brand has no photo, footage, music or sound effect for something, **Stock** in the side bar finds free ones. **Free stock** on a project's Yarn page opens it for that project.

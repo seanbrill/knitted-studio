@@ -76,8 +76,12 @@ export interface Yarn {
 /** Where a stock file came from, kept with it: the credit is the line to give when it is used. */
 /** How a file was made: by whom, from what it was asked for, and what it was drawn from. */
 export interface MadeBy {
-  /** "model": drawn by the person's model, as SVG. "provider": made by an image or video service. */
-  by: "model" | "provider";
+  /** "model": drawn by the person's model, as SVG. "provider": made by an image or video service. "knitted": made here, on this computer (a cut-out). */
+  by: "model" | "provider" | "knitted";
+  /** What knitted did, for by "knitted": "cut out", "upscaled 2x". */
+  tool?: string;
+  /** A character's new pose: what the on-model check said when it was kept. */
+  check?: { onModel: boolean | null; summary: string; character?: string };
   provider?: string;
   model?: string;
   /** What was asked for, in the words given. */
@@ -294,7 +298,8 @@ export type ActivityAction =
   | "folder.created" | "folder.filed" | "folder.renamed" | "folder.deleted"
   | "brief.built" | "brief.changed" | "brief.synced"
   | "comment.added" | "comment.replied" | "comment.resolved"
-  | "automation.created" | "automation.on" | "automation.off" | "automation.deleted";
+  | "automation.created" | "automation.on" | "automation.off" | "automation.deleted"
+  | "character.created" | "character.changed" | "character.deleted";
 
 /** Who wrote a comment or a reply. */
 export type CommentAuthor = "human" | "model";

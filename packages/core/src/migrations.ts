@@ -561,4 +561,28 @@ export const MIGRATIONS: Migration[] = [
     // { label, owner, createdAt, committedInto?, committedAt?, frames?, discardedAt? }
     sql: `alter table designs add column draft text;`,
   },
+  {
+    version: 26,
+    name: "characters",
+    // A brand's characters, like a mascot (December plan, phase 11a): who it is, the rules that must
+    // never change, its style, and its pictures in Yarn, each marked with the view it shows. New
+    // poses are made from them and checked against them. refs: [{ yarnId, view }].
+    sql: `
+      create table characters (
+        id text primary key,
+        project_id text not null references projects(id) on delete cascade,
+        name text not null,
+        description text not null default '',
+        keep text not null default '[]',
+        style text not null default 'flat',
+        refs text not null default '[]',
+        model_yarn_id text,
+        by text not null default 'human',
+        created_at text not null,
+        updated_at text not null,
+        deleted_at text
+      );
+      create index characters_of on characters (project_id, deleted_at);
+    `,
+  },
 ];

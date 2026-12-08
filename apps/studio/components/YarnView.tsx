@@ -637,8 +637,9 @@ const modelName = (id: string) => Object.values(GEN_SOURCES).flatMap((s) => s.mo
 function MadeNote({ made: m }: { made: NonNullable<Yarn["meta"]["made"]> }) {
   return (
     <section aria-label="How it was made" style={{ display: "grid", gap: 6, padding: "var(--space-3)", borderRadius: "var(--radius-md)", background: "var(--surface-sunken)" }}>
-      <p className="eyebrow" style={{ margin: 0 }}>{m.by === "model" ? "Drawn by your model" : `Made by ${m.provider ?? "a provider"}${m.model ? `, ${modelName(m.model)}` : ""}`}, {timeAgo(m.at)}</p>
+      <p className="eyebrow" style={{ margin: 0 }}>{m.by === "model" ? "Drawn by your model" : m.by === "knitted" ? `${m.tool ? `${m.tool[0].toUpperCase()}${m.tool.slice(1)}` : "Made"} on this computer` : `Made by ${m.provider ?? "a provider"}${m.model ? `, ${modelName(m.model)}` : ""}`}, {timeAgo(m.at)}</p>
       {m.prompt && <p className="body-sm" style={{ margin: 0 }}>&ldquo;{m.prompt}&rdquo;</p>}
+      {m.check && <p className="body-sm" style={{ margin: 0, color: "var(--ink-muted)" }}>{m.check.onModel === true ? "On-model" : m.check.onModel === false ? "Off-model" : "Not checked"}{m.check.character ? ` for ${m.check.character}` : ""}: {m.check.summary}</p>}
       {m.from?.length ? <p className="body-sm" style={{ margin: 0, color: "var(--ink-muted)" }}>From {m.from.map((f) => f.name).join(", ")}</p> : null}
       {m.costUsd ? <p className="body-sm" style={{ margin: 0, color: "var(--ink-muted)" }}>It cost ${m.costUsd.toFixed(2)}.</p> : null}
       {m.by === "provider" && <p className="body-sm" style={{ margin: 0, color: "var(--ink-muted)" }}>It carries an invisible mark saying it was made with AI. Some platforms ask for AI-made posts to be labelled.</p>}

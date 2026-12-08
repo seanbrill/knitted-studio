@@ -132,7 +132,7 @@ async function referenceOf(store: Store, y: Yarn): Promise<{ mime: string; data:
   return { mime: keepAlpha ? "image/png" : "image/jpeg", data: buf.toString("base64") };
 }
 
-interface Made { data: Buffer; mime: string }
+export interface Made { data: Buffer; mime: string }
 interface Answer { files: Made[]; cost: number }
 
 async function ask(deps: GenDeps, name: string, url: string, init: RequestInit, timeoutMs: number): Promise<unknown> {
@@ -233,11 +233,12 @@ async function googleMake(key: string, plan: GenPlan, prompt: string, refs: { mi
 
 const EXT: Record<string, string> = { "image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp", "video/mp4": ".mp4", "video/webm": ".webm", "video/quicktime": ".mov" };
 
-/** Make it now, keep what comes back in Yarn, and keep what it cost. The job's work. */
-export async function runGeneration(store: Store, projectId: string, plan: GenPlan, input: GenInput, deps: GenDeps = {}, jobId?: string): Promise<{ yarn: Yarn[]; cost: number }> {
-  const progress = (p: unknown) => jobId && store.updateJob(jobId, { status: "running", progress: p });
+/**
+ * Ask the provider and have the files back, what they cost kept with the rest of the key's
+ * spending. Nothing goes into Yarn: runGeneration keeps them, New pose keeps them as tries.
+ */
+export async function makeFiles(store: Store, projectId: string, plan: GenPlan, input: GenInput, deps: GenDeps = {}): Promise<{ files: Made[]; cost: number; from: Yarn[] }> {
   try {
-    progress({ step: "asking", provider: plan.provider, say: plan.say });
     const from = (input.from ?? []).map((id) => getYarn(store, id));
     const refs = await Promise.all(from.map((y) => referenceOf(store, y)));
     const key = await keyFor(store, deps)(plan.provider);
@@ -248,10 +249,28 @@ export async function runGeneration(store: Store, projectId: string, plan: GenPl
       : await googleMake(key, plan, prompt, refs, deps);
     if (!answer.files.length) throw new GenError(`${GEN_SOURCES[plan.provider].name} answered without a ${KIND_WORD[plan.kind]}. Say it another way, and try again.`);
     recordUsage(store, { kind: "generate", model: plan.model, projectId: projectId === LIBRARY_ID ? null : projectId, chatId: null, input: 0, output: answer.files.length, cacheWrite: 0, cacheRead: 0, cost: answer.cost });
+    return { files: answer.files, cost: answer.cost, from };
+  } catch (e) { throw e instanceof GenError ? new ValidationError(e.message) : e; }
+}
+
+/** What a file made by a provider says about itself in Yarn (YarnMeta.made). */
+export function madeBy(plan: Pick<GenPlan, "provider" | "model">, prompt: string, from: Pick<Yarn, "id" | "name">[], costEach: number): MadeBy {
+  const made: MadeBy = { by: "provider", provider: GEN_SOURCES[plan.provider].name, model: plan.model, prompt: prompt.slice(0, 2000), at: new Date().toISOString(), costUsd: Math.round(costEach * 10000) / 10000 };
+  if (from.length) made.from = from.map((y) => ({ id: y.id, name: y.name }));
+  return made;
+}
+
+/** Make it now, keep what comes back in Yarn, and keep what it cost. The job's work. */
+export async function runGeneration(store: Store, projectId: string, plan: GenPlan, input: GenInput, deps: GenDeps = {}, jobId?: string): Promise<{ yarn: Yarn[]; cost: number }> {
+  const progress = (p: unknown) => jobId && store.updateJob(jobId, { status: "running", progress: p });
+  try {
+    progress({ step: "asking", provider: plan.provider, say: plan.say });
+    const prompt = String(input.prompt).trim();
+    const answer = await makeFiles(store, projectId, plan, input, deps);
+    const from = answer.from;
 
     progress({ step: "keeping", provider: plan.provider, say: plan.say });
-    const made: MadeBy = { by: "provider", provider: GEN_SOURCES[plan.provider].name, model: plan.model, prompt: prompt.slice(0, 2000), at: new Date().toISOString(), costUsd: Math.round((answer.cost / answer.files.length) * 10000) / 10000 };
-    if (from.length) made.from = from.map((y) => ({ id: y.id, name: y.name }));
+    const made = madeBy(plan, prompt, from, answer.cost / answer.files.length);
     const base = (input.name?.trim() || prompt.replace(/\s+/g, " ").slice(0, 48).replace(/[,.;:\s]+$/, "")).slice(0, 90);
     const yarn: Yarn[] = [];
     for (const [i, f] of answer.files.entries()) {

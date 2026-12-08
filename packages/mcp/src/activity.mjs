@@ -54,6 +54,12 @@ const SAY = {
   trace_to_svg: (a) => `Tracing ${quote(String(a.yarnId ?? ""))} into a drawing${a.colors === "brand" ? " in the brand's colours" : ""}`,
   generate_image: (a) => (a.estimate ? "Pricing photos" : `Making ${Number(a.count) > 1 ? `${a.count} photos` : "a photo"}${Array.isArray(a.from) && a.from.length ? " from your pictures" : ""}`),
   generate_video: (a) => (a.estimate ? "Pricing a video" : `Making a ${a.seconds ?? 6}-second video`),
+  list_characters: (a, c) => `Looking at ${possessive(c.project, "a project's")} characters`,
+  get_character: (a) => `Reading the character ${quote(a.character)}`,
+  set_character: (a) => (a.character ? `Changing the character ${quote(a.character)}` : `Adding the character ${quote(a.name)}`),
+  make_pose: (a) => (a.estimate ? "Pricing a new pose" : `Drawing ${quote(a.character)} ${String(a.pose ?? "in a new pose").trim().slice(0, 60)}`),
+  keep_pose: (a) => `Keeping ${Array.isArray(a.letters) && a.letters.length ? words(a.letters.map(String)) : "tries"} of a new pose`,
+  cut_out: (a, c) => `Cutting out ${c.yarn ? quote(c.yarn) : "a picture"}`,
   list_designs: (a, c) => `Looking at ${possessive(c.project, "a project's")} designs`,
   get_design: (a, c) => `Reading the design ${c.design ? quote(c.design) : ""}`.trim(),
   create_design: (a) => `Starting a design, ${quote(a.name)}`,
@@ -198,6 +204,8 @@ export function endOf(name, a, out, store) {
   if ((name === "create_pattern" || name === "duplicate_pattern") && out?.id) { where.patternId = out.id; where.stitchIds = undefined; }
   if (name === "add_stitch" && out?.id) where.stitchIds = [out.id];
   if ((name === "add_stock" || name === "draw_svg" || name === "edit_svg" || name === "trace_to_svg" || name === "generate_image" || name === "generate_video") && out?.id) where.yarnId = out.id;
+  if ((name === "cut_out" || name === "keep_pose") && out?.id) where.yarnId = out.id;
+  if (name === "make_pose" && out?.jobId) where.jobId = out.jobId;
   if ((name === "import_yarn" || name === "import_yarn_file" || name === "crop_to_yarn") && out?.id) { where.yarnId = out.id; where.section = out.in === "reference" || a.reference ? "reference" : undefined; }
   if (name === "propose_swatch" && out?.id) where.swatchId = out.id;
   if ((name === "create_part" || name === "create_scene") && out?.id) where.partId = out.id;
