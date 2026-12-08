@@ -87,7 +87,10 @@ test("a card shows the poster with how long it runs, and plays the video where i
   const card = page.locator("li[data-thing]").first();
   const poster = card.locator('img[src$="/poster"]');
   await poster.waitFor();
-  assert.ok(await poster.evaluate((img) => img.complete && img.naturalWidth > 0), "the poster loaded");
+  assert.ok(await poster.evaluate((img) => (img.complete ? img.naturalWidth > 0 : new Promise((done) => {
+    img.addEventListener("load", () => done(img.naturalWidth > 0), { once: true });
+    img.addEventListener("error", () => done(false), { once: true });
+  }))), "the poster loaded");
   await card.getByText("▶ 0:05").waitFor();
   assert.equal(await card.locator("video").count(), 0, "nothing plays by itself");
   await card.hover();

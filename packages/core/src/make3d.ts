@@ -399,6 +399,24 @@ function setMadeCheck(store: Store, y: Yarn, check: NonNullable<MadeBy["check"]>
   return getYarn(store, y.id);
 }
 
+/**
+ * A posed model's picture kept in Yarn, see-through: under Characters/<name>/Poses when it is a
+ * character's model, else beside the model. Made on this computer, from the model, for free.
+ */
+export async function keepModelPicture(store: Store, modelId: string, png: Buffer, o: { pose: string; name?: string; character?: Character | null; actor?: "human" | "model" }): Promise<{ yarn: Yarn; existing: boolean }> {
+  const m = getYarn(store, modelId);
+  if (m.kind !== "model") throw new ValidationError(`${m.name} is not a 3D model.`);
+  const c = o.character ?? null;
+  const name = o.name?.trim() || `${c?.name ?? m.name}, ${o.pose}`.slice(0, 90);
+  const tmp = uploadTempPath(store, m.projectId);
+  await mkdir(join(tmp, ".."), { recursive: true });
+  let tight = png;
+  try { tight = await sharp(png).trim({ threshold: 0 }).toBuffer(); } catch { /* nothing to trim */ }
+  await writeFile(tmp, await sharp(tight).extend({ top: 24, bottom: 24, left: 24, right: 24, background: { r: 0, g: 0, b: 0, alpha: 0 } }).png().toBuffer());
+  const made: MadeBy = { by: "knitted", tool: "posed from its 3D model", prompt: o.pose, at: new Date().toISOString(), from: [{ id: m.id, name: m.name }] };
+  return importYarn(store, m.projectId, tmp, `${name}.png`, { name, folder: c ? `Characters/${c.name}/Poses` : m.folder ?? undefined, tags: ["pose", "3d"], actor: o.actor ?? "human", made });
+}
+
 /** A finished Make a 3D model job and what it made. */
 export function make3dJob(store: Store, jobId: string): Make3dResult {
   const job = store.getJob(jobId);

@@ -121,6 +121,8 @@ export interface PoseInput {
   aspect?: GenAspect;
   /** Which of its pictures to send, by Yarn id, instead of those picked for the pose. */
   refs?: string[];
+  /** A picture whose pose to follow, by Yarn id: its 3D model posed (pose_model), or a sketch. */
+  follow?: string;
   actor?: "human" | "model";
 }
 
@@ -138,6 +140,8 @@ export interface PoseResult {
   pose: string;
   prompt: string;
   refs: (CharacterRef & { name: string })[];
+  /** The picture whose pose it followed. */
+  follow?: { yarnId: string; name: string };
   provider: GenProvider;
   model: string;
   cost: number;
@@ -163,6 +167,7 @@ export interface PosePlan {
   plan: GenPlan;
   prompt: string;
   refs: CharacterRef[];
+  follow?: { yarnId: string; name: string };
   /** OpenAI makes a see-through background itself; another provider is asked for plain white, cut out here. */
   transparent: boolean;
   cutAfter: boolean;
@@ -191,14 +196,19 @@ export async function planPose(store: Store, characterId: string, input: PoseInp
   const bg: PoseBackground = input.background ?? { kind: "clear" };
   if (bg.kind === "color" && !/^#[0-9a-f]{6}$/i.test(bg.color)) throw new ValidationError("A background colour is #rrggbb, like #fff3e6.");
   if (bg.kind === "scene" && !bg.scene?.trim()) throw new ValidationError("Say what the scene is: \"a sunny cafe counter\".");
-  const base: GenInput = { kind: "image", prompt: pose, from: refs.map((r) => r.yarnId), count, aspect: input.aspect ?? "1:1", quality: input.quality, provider: input.provider, model: input.model, actor: input.actor };
+  let follow: Yarn | undefined;
+  if (input.follow) {
+    try { follow = getYarn(store, input.follow); } catch { throw new ValidationError(`There is no picture ${input.follow} in Yarn to follow.`); }
+    if (follow.kind !== "image" || follow.deletedAt) throw new ValidationError(`${follow.name} is not a picture, so its pose cannot be followed.`);
+  }
+  const base: GenInput = { kind: "image", prompt: pose, from: [...refs.map((r) => r.yarnId), ...(follow ? [follow.id] : [])], count, aspect: input.aspect ?? "1:1", quality: input.quality, provider: input.provider, model: input.model, actor: input.actor };
   let plan = await planGeneration(store, base, deps);
   const transparent = bg.kind === "clear" && plan.provider === "openai";
   if (transparent) plan = await planGeneration(store, { ...base, provider: plan.provider, model: plan.model, transparent: true }, deps);
   const cutAfter = bg.kind === "clear" && !transparent;
-  const prompt = posePrompt(character, { pose, background: cutAfter ? { kind: "color", color: "#ffffff" } : bg, refs });
+  const prompt = posePrompt(character, { pose, background: cutAfter ? { kind: "color", color: "#ffffff" } : bg, refs, follow: !!follow });
   const say = `${count} ${count === 1 ? "try" : "tries"} of ${character.name} ${pose}, with ${GEN_SOURCES[plan.provider].name}, for about ${money(plan.cost)}`;
-  return { character, plan, prompt, refs, transparent, cutAfter, say };
+  return { character, plan, prompt, refs, ...(follow ? { follow: { yarnId: follow.id, name: follow.name } } : {}), transparent, cutAfter, say };
 }
 
 /** Plan it, then make the tries as a job. Returns at once, with the job and the plan. */
@@ -223,7 +233,7 @@ export async function runPose(store: Store, jobId: string, p: PosePlan, input: P
   const c = p.character;
   try {
     progress({ step: "making", say: p.say });
-    const made = await makeFiles(store, c.projectId, p.plan, { kind: "image", prompt: p.prompt, from: p.refs.map((r) => r.yarnId), count: p.plan.count, aspect: p.plan.aspect, quality: p.plan.quality, provider: p.plan.provider, model: p.plan.model, transparent: p.transparent }, deps);
+    const made = await makeFiles(store, c.projectId, p.plan, { kind: "image", prompt: p.prompt, from: [...p.refs.map((r) => r.yarnId), ...(p.follow ? [p.follow.yarnId] : [])], count: p.plan.count, aspect: p.plan.aspect, quality: p.plan.quality, provider: p.plan.provider, model: p.plan.model, transparent: p.transparent }, deps);
     const dir = join(posesDir(store), jobId);
     await mkdir(dir, { recursive: true });
     const notes: string[] = [];
@@ -240,7 +250,7 @@ export async function runPose(store: Store, jobId: string, p: PosePlan, input: P
     }
     const refs = p.refs.map((r) => ({ ...r, name: getYarn(store, r.yarnId).name }));
     const result: PoseResult = {
-      characterId: c.id, characterName: c.name, pose: String(input.pose).trim(), prompt: p.prompt, refs,
+      characterId: c.id, characterName: c.name, pose: String(input.pose).trim(), prompt: p.prompt, refs, ...(p.follow ? { follow: p.follow } : {}),
       provider: p.plan.provider, model: p.plan.model, cost: made.cost, tries, checkedBy: null, checkCost: 0, notes,
     };
     if (deps.check) {
@@ -327,7 +337,7 @@ export async function keepPoses(store: Store, jobId: string, letters: string[], 
   if (!want.length) throw new ValidationError("Say which tries to keep, by letter: [\"A\", \"C\"].");
   for (const l of want) if (!result.tries.some((t) => t.letter === l)) throw new ValidationError(`There is no try ${l}. This job made ${result.tries.map((t) => t.letter).join(", ")}.`);
   const folder = `Characters/${character.name}/Poses`;
-  const from = result.refs.map((r) => ({ id: r.yarnId, name: r.name }));
+  const from = [...result.refs.map((r) => ({ id: r.yarnId, name: r.name })), ...(result.follow ? [{ id: result.follow.yarnId, name: result.follow.name }] : [])];
   const costEach = result.tries.length ? result.cost / result.tries.length : 0;
   const kept: Yarn[] = [];
   const notes: string[] = [];

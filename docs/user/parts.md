@@ -37,6 +37,7 @@ Your model changes one of your Parts with `edit_part`, through the same tools it
 A 3D scene is a Part too: a product turning on a stand, the logo floating, soft shapes drifting, cards circling, a title that assembles, a phone or a laptop with a picture on its screen, confetti. knitted draws it in the brand's colours, fonts and logo, lit and framed, and it moves on the Pattern's timeline: it starts when its Stitch comes in, scrubbing moves it, and it knits to stills and videos like everything else, the same frames every time.
 
 - Your model makes one from a preset with `create_scene`, changes it with `edit_scene` (by the names of the things in it: "make Title bigger", "Logo in the accent colour"), and checks it with `view_scene`, which also says in words what is wrong: something leaving the frame, words too small to read or turned away, two things inside each other. Choose **Ask your model** on the scene in Parts. Its own editor comes in a later release.
+- It can hold a 3D model from Yarn, like your character's. A model rigged with Mixamo's bones can be posed in it: waving, cheering, sitting, or any limb pointed in words. See [Characters](/docs/characters/).
 - Its slots work like any Part's: a title, a picture on a card or on a phone's screen, filled in each Pattern its own way.
 - Add it to a Pattern from the Parts panel. To fill the frame, make it the frame's size.
 - In Parts and in lists, a scene is drawn once as a picture; in the editor it is drawn live.

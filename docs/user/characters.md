@@ -47,6 +47,18 @@ Your model can make your character a 3D model, to place in a 3D scene: from its 
 
 A character drawn standing, arms a little out from its body, on a plain background, makes the best model.
 
+## Posing its 3D model
+
+Your model can pose your character's 3D model and show it to you from the front, three-quarter and side. It is drawn on your computer and costs nothing.
+
+- It starts from a pose: standing, T-pose, waving, cheering, pointing, pointing up, thumbs up, thinking, shrugging, hands on hips, welcoming, jumping, sitting, walking, running or bowing. Where one hand leads, it is the right; mirrored, the left.
+- Then it can point any limb in words: an arm "up and out", a thigh "forward and down", the head "forward". Left and right are your character's own.
+- It can keep one view as a picture on a see-through background, in Yarn, in **Characters**, your character's name, **Poses**.
+- A new pose can follow that picture: the pose is taken from it, and your character is drawn as it looks in its own pictures and style. It is the surest way to a pose that is hard to put into words. The kept pose says it was made from the picture it followed.
+- In a 3D scene, your character's model can take the same poses.
+
+It works on a model rigged with Mixamo's bones, as Make a 3D model makes them. A model without a rig is drawn as it is, and you are told it could not be posed.
+
 ## Cut out
 
 Your model can cut out a picture's background, kept as a new picture beside it. The original stays as it is.
@@ -57,4 +69,4 @@ Your model can cut out a picture's background, kept as a new picture beside it. 
 
 ## Your model
 
-Your model uses `list_characters`, `get_character`, `set_character`, `make_pose`, `keep_pose`, `make_3d_model` and `cut_out`. `get_guide` with the topic `characters` has the habits that keep a character on-model. For a model on your own computer, `?tools=characters` is the set for this.
+Your model uses `list_characters`, `get_character`, `set_character`, `make_pose`, `keep_pose`, `make_3d_model`, `pose_model` and `cut_out`. `get_guide` with the topic `characters` has the habits that keep a character on-model. For a model on your own computer, `?tools=characters` is the set for this.

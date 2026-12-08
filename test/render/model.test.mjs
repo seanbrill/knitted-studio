@@ -7,6 +7,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import sharp from "sharp";
+import { cleanPose } from "@knitted/core";
 import { getYarn, importYarn, openStore, uploadTempPath, yarnThumbPath } from "@knitted/core/node";
 import { drawModelThumb, modelSheet, openRenderer, viewModel } from "@knitted/engine";
 import { makeGlb } from "../../packages/core/test/fixtures/glb.mjs";
@@ -60,4 +61,42 @@ test("its thumbnail in Yarn is drawn from three-quarter and kept", async () => {
   assert.equal(m.hasAlpha, true);
   assert.equal(Math.max(m.width, m.height), 320);
   assert.deepEqual(y.meta.model.clips, ["Wave"]);
+});
+
+/** Is the middle of the drawing's top row drawn? The head is; a cheer's hands are either side of it. */
+async function topMiddle(png) {
+  const s = await seen(png);
+  const { data, info } = await sharp(png).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  const y = Math.round((s.y0 + 0.02 * (s.y1 - s.y0)) * info.height);
+  const mid = Math.round(((s.x0 + s.x1) / 2) * info.width);
+  let n = 0;
+  for (let x = mid - 3; x <= mid + 3; x++) if (data[(y * info.width + x) * 4 + 3] > 128) n++;
+  return n > 3;
+}
+
+test("posed: a T-pose is wide, a cheer has its hands above its head, on any Mixamo prefix", async () => {
+  const wide = async (id, pose) => {
+    const { views, problems } = await viewModel(store, id, { views: ["front"], size: 384, pose, renderer });
+    assert.deepEqual(problems, []);
+    const s = await seen(views[0].png);
+    return { ratio: (s.x1 - s.x0) / (s.y1 - s.y0), png: views[0].png };
+  };
+  const stand = await wide(bean.id, cleanPose("stand"));
+  const tpose = await wide(bean.id, cleanPose("t-pose"));
+  assert.ok(tpose.ratio > stand.ratio * 1.6, `arms out make it wide (${tpose.ratio} against ${stand.ratio})`);
+  assert.equal(await topMiddle(stand.png), true, "standing, the head is on top");
+  const cheer = await wide(bean.id, cleanPose("cheer"));
+  assert.equal(await topMiddle(cheer.png), false, "cheering, the hands are on top, either side");
+
+  writeFileSync(tmp, makeGlb({ prefix: "" }));
+  const plain = (await importYarn(store, project.id, tmp, "Plain bones.glb")).yarn;
+  assert.ok((await wide(plain.id, cleanPose("t-pose"))).ratio > stand.ratio * 1.6, "bones named without mixamorig: pose the same");
+});
+
+test("a model with no rig is drawn as it is, and says it could not be posed", async () => {
+  writeFileSync(tmp, makeGlb({ rig: false, color: "#3a7be0" }));
+  const stiff = (await importYarn(store, project.id, tmp, "Statue.glb")).yarn;
+  const { views, problems } = await viewModel(store, stiff.id, { views: ["front"], size: 256, pose: cleanPose("wave"), renderer });
+  assert.equal(views.length, 1);
+  assert.match(problems.join(" "), /it has no rig, so it cannot be posed/);
 });

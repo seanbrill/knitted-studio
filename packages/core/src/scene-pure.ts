@@ -6,6 +6,7 @@
 // studio, the engine and the model tools all use it.
 
 import { COLOR_ROLES, type ColorRole, type Ease, type PartSlot } from "./types.ts";
+import { PoseProblem, cleanPose, poseWords, type ScenePose } from "./pose-pure.ts";
 
 export const SCENE_SHAPES = ["box", "sphere", "cylinder", "cone", "torus", "capsule", "plane", "blob", "group"] as const;
 export type SceneShapeName = (typeof SCENE_SHAPES)[number];
@@ -38,6 +39,8 @@ export interface SceneObject {
   /** Drawn wider, taller or deeper than its shape, by these factors (0.05 to 20): a flat stand is a cylinder stretched [8, 1, 8]. */
   stretch?: [number, number, number];
   material?: { color?: ColorRole | string; finish?: SceneFinish };
+  /** A rigged model's pose: which way each limb points (pose-pure.ts). */
+  pose?: ScenePose;
   children?: SceneObject[];
 }
 
@@ -134,7 +137,7 @@ export function outlineScene(scene: Scene): string[] {
     for (const o of list) {
       const s = o.shape as Record<string, unknown>;
       const what = typeof o.shape === "string" ? o.shape : "text" in s ? `text "${s.text}"` : "logo" in s ? "the logo" : "picture" in s ? `picture ${s.picture}` : "model" in s ? `model ${s.model}` : "device" in s ? `${s.device}, screen ${s.screen}` : "particles" in s ? `${s.particles}` : "svg" in s ? `drawing ${s.svg}` : "group";
-      const bits = [what, o.material?.color && `in ${o.material.color}`, o.material?.finish, o.size && `${Math.round(o.size * 100)}% of the frame`, o.stretch && `stretched ${o.stretch.join(" x ")}`, o.place?.at && `at ${o.place.at.join(", ")}`, o.place?.on === "floor" && "on the floor", o.turn && `turned ${o.turn.join(", ")} degrees`, slotOf(o) && `slot "${slotOf(o)}"`].filter(Boolean);
+      const bits = [what, o.material?.color && `in ${o.material.color}`, o.material?.finish, o.size && `${Math.round(o.size * 100)}% of the frame`, o.stretch && `stretched ${o.stretch.join(" x ")}`, o.place?.at && `at ${o.place.at.join(", ")}`, o.place?.on === "floor" && "on the floor", o.turn && `turned ${o.turn.join(", ")} degrees`, o.pose && `posed ${poseWords(o.pose)}`, slotOf(o) && `slot "${slotOf(o)}"`].filter(Boolean);
       lines.push(`${"  ".repeat(depth)}- ${o.name}: ${bits.join(", ")}`);
       if (o.children) walk(o.children, depth + 1);
     }
@@ -211,6 +214,10 @@ function cleanObject(v: unknown, names: Set<string>): SceneObject {
   }
   const m = o.material as Record<string, unknown> | undefined;
   if (m) out.material = { ...(m.color != null ? { color: color(m.color, `${name}'s colour`) } : {}), ...(m.finish != null ? { finish: oneOf(m.finish, SCENE_FINISHES, `${name}'s finish`) } : {}) };
+  if (o.pose != null) {
+    if (typeof out.shape !== "object" || !("model" in out.shape)) fail(`Only a 3D model can be posed, and ${name} is not one.`);
+    try { out.pose = cleanPose(o.pose); } catch (e) { fail(`${name}'s pose: ${(e as PoseProblem).message}`); }
+  }
   if (Array.isArray(o.children) && o.children.length) out.children = o.children.map((c) => cleanObject(c, names));
   return out;
 }
@@ -313,9 +320,10 @@ export function applySceneOps(scene: Scene, ops: SceneOp[]): Scene {
             if (k === "material") o.material = { ...o.material, ...(v as object) };
             else if (k === "place") o.place = { ...o.place, ...(v as object) };
             else if (["shape", "turn", "size", "stretch"].includes(k)) (o as unknown as Record<string, unknown>)[k] = v;
+            else if (k === "pose") { if (v == null || v === "none") delete o.pose; else o.pose = v as ScenePose; }
             else if (k === "color" || k === "finish") o.material = { ...o.material, [k]: v };
             else if (k === "at") o.place = { ...o.place, at: v as [number, number, number] };
-            else fail(`set changes name (as rename), shape, place, at, turn, size, stretch, material, color or finish, not ${k}.`);
+            else fail(`set changes name (as rename), shape, place, at, turn, size, stretch, material, color, finish or pose, not ${k}.`);
           }
           if (rename) {
             const was = String(op.name).toLowerCase();

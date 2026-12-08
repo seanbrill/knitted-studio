@@ -1716,3 +1716,68 @@ test("3D models: a .glb imported gets its picture and facts, list_yarn and view_
     fake.close();
   }
 });
+
+test("posing: a character given its model, posed from a preset and limbs in words, a view kept, then followed by make_pose", async () => {
+  const t = toolByName();
+  const { getYarn, importYarn, uploadTempPath } = await import("@knitted/core/node");
+  const { makeGlb } = await import("../packages/core/test/fixtures/glb.mjs");
+  const { mkdirSync, writeFileSync } = await import("node:fs");
+  const sharp = (await import("sharp")).default;
+  const p = store.createProject({ name: "Posing" });
+  const asked = [];
+  const png = await sharp({ create: { width: 96, height: 96, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } }).composite([{ input: { create: { width: 40, height: 70, channels: 4, background: { r: 232, g: 93, b: 42, alpha: 1 } } }, left: 28, top: 13 }]).png().toBuffer();
+  const engine = {
+    viewModel: async (_s, id, o) => { asked.push({ id, views: o.views, pose: o.pose }); return { views: o.views.map((view) => ({ view, png })), problems: [], triangles: 132 }; },
+    modelSheet: async () => png,
+    drawModelThumb: async () => null,
+  };
+  const put = async (data, name) => {
+    const tmp = uploadTempPath(store, p.id);
+    mkdirSync(join(tmp, ".."), { recursive: true });
+    writeFileSync(tmp, data);
+    return (await importYarn(store, p.id, tmp, name)).yarn;
+  };
+  const figure = await put(makeGlb(), "Bean figure.glb");
+  const statue = await put(makeGlb({ rig: false }), "Statue.glb");
+  const front = await put(png, "Bean front.png");
+  await t.set_character.handler({ projectId: p.id, name: "Bean", pictures: [{ yarnId: front.id, view: "front" }] }, { store });
+
+  await assert.rejects(t.pose_model.handler({ projectId: p.id, character: "Bean", pose: "wave" }, { store, engine }), /Bean has no 3D model yet: make_3d_model makes one/);
+  await assert.rejects(t.set_character.handler({ projectId: p.id, character: "Bean", model: front.id }, { store }), /Bean front is not a 3D model, so it cannot be the character's model/);
+  await assert.rejects(t.set_character.handler({ projectId: p.id, character: "Bean", model: "yn_nothing" }, { store }), /There is no 3D model yn_nothing in Yarn/);
+  const given = await t.set_character.handler({ projectId: p.id, character: "Bean", model: figure.id }, { store });
+  assert.equal(given.modelYarnId, figure.id);
+
+  await assert.rejects(t.pose_model.handler({ projectId: p.id, yarnId: statue.id, pose: "wave" }, { store, engine }), /Statue has no rig, so it cannot be posed/);
+  await assert.rejects(t.pose_model.handler({ projectId: p.id, yarnId: front.id, pose: "wave" }, { store, engine }), /Bean front is not a 3D model/);
+  await assert.rejects(t.pose_model.handler({ projectId: p.id, character: "Bean", limbs: { tail: "up" } }, { store, engine }), /There is no limb called tail/);
+  assert.deepEqual(asked, [], "nothing is drawn for a pose that cannot be");
+
+  const looked = await t.pose_model.handler({ projectId: p.id, character: "Bean", pose: "wave", mirror: true, limbs: { head: "forward-down" } }, { store, engine });
+  assert.equal(looked.mime, "image/png");
+  assert.equal(looked.caption, "Bean, waving with its left hand, with the head moved, from the front, the three-quarter, the side.\nNothing is kept: keep: true keeps a view as a picture.");
+  assert.equal(looked.id, undefined);
+  const drew = asked.shift();
+  assert.deepEqual([drew.id, drew.views, drew.pose.preset, drew.pose.mirror, drew.pose.limbs.head], [figure.id, ["front", "three-quarter", "side"], "wave", true, [0, -0.707, 0.707]]);
+  assert.ok(drew.pose.limbs.leftArm[1] > 0, "the left arm up");
+
+  const kept = await t.pose_model.handler({ projectId: p.id, character: "Bean", pose: "cheer", views: ["side", "front"], keep: true, keepView: "front" }, { store, engine });
+  assert.match(kept.caption, /^Bean, both arms up, from the side, the front\.\nKept as Bean, cheering \(yn_[^)]+\), in Characters\/Bean\/Poses\. make_pose with follow: "yn_[^"]+" draws Bean in this pose in its own style\.$/);
+  const y = getYarn(store, kept.id);
+  assert.deepEqual([y.kind, y.folder, [...y.tags].sort(), y.meta.made.by, y.meta.made.tool, y.meta.made.from], ["image", "Characters/Bean/Poses", ["3d", "pose"], "knitted", "posed from its 3D model", [{ id: figure.id, name: "Bean figure" }]]);
+  const again = await t.pose_model.handler({ projectId: p.id, character: "Bean", pose: "cheer", keep: true }, { store, engine });
+  assert.match(again.caption, /Already in Yarn as Bean, cheering/);
+
+  const was = process.env.KNITTED_SECRET_GEN_GOOGLE;
+  process.env.KNITTED_SECRET_GEN_GOOGLE = "AIza-test-not-real";
+  try {
+    const price = await t.make_pose.handler({ projectId: p.id, character: "Bean", pose: "cheering", follow: kept.id, count: 1, estimate: true }, { store });
+    assert.deepEqual(price.follows, { yarnId: kept.id, name: "Bean, cheering" });
+    assert.match(price.would, /^1 try of Bean cheering, with Google/);
+    await assert.rejects(t.make_pose.handler({ projectId: p.id, character: "Bean", pose: "cheering", follow: figure.id, estimate: true }, { store }), /Bean figure is not a picture, so its pose cannot be followed/);
+  } finally {
+    if (was === undefined) delete process.env.KNITTED_SECRET_GEN_GOOGLE; else process.env.KNITTED_SECRET_GEN_GOOGLE = was;
+  }
+  const off = await t.set_character.handler({ projectId: p.id, character: "Bean", model: "none" }, { store });
+  assert.equal(off.modelYarnId, undefined);
+});

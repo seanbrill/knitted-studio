@@ -203,6 +203,30 @@ test("with no model that can see, or one that fails, the tries are still made, a
   assert.match(r2.notes[0], /The tries were not checked: Claude is busy/);
 });
 
+test("a pose to follow: sent last, named in the ask as a guide only, and kept as what it was made from", async () => {
+  const bean = characterIn(store, p.id, "Bean");
+  const guide = await put(p.id, await figure("#ffffff", 256, 256, "#9a9a9a"), "Bean model, waving.png");
+  const c = { name: "Bean", description: "A coffee bean.", keep: [], style: "flat" };
+  const ask = posePrompt(c, { pose: "waving", background: { kind: "clear" }, refs: [{ view: "front" }, { view: "side" }], follow: true });
+  assert.match(ask, /The last picture, picture 3, is only a guide to the pose: draw Bean in exactly that pose, from the same angle, but as it looks in its own pictures and style/);
+  assert.doesNotMatch(posePrompt(c, { pose: "waving", background: { kind: "clear" }, refs: [{ view: "front" }] }), /guide to the pose/);
+
+  const f = google([await figure("#ffffff", 240, 256, "#d0552a")]);
+  const deps = { fetch: f, key: keys({ google: "k" }), base: BASE };
+  await assert.rejects(planPose(store, bean.id, { pose: "waving", follow: "yn_nothing" }, deps), /There is no picture yn_nothing in Yarn to follow/);
+  await assert.rejects(planPose(store, bean.id, { pose: "waving", follow: notes.id }, deps), /Bean notes is not a picture, so its pose cannot be followed/);
+  const plan = await planPose(store, bean.id, { pose: "waving", count: 1, follow: guide.id }, deps);
+  assert.deepEqual(plan.follow, { yarnId: guide.id, name: guide.name });
+  assert.match(plan.prompt, new RegExp(`The last picture, picture ${plan.refs.length + 1}, is only a guide`));
+  const job = store.createJob("pose", p.id, { characterId: bean.id });
+  const r = await runPose(store, job.id, plan, { pose: "waving" }, deps);
+  const sent = f.asked.find((a) => a.path.endsWith("/interactions")).body.input;
+  assert.equal(sent.filter((x) => x.type === "image").length, plan.refs.length + 1, "its pictures, then the guide");
+  assert.deepEqual(r.follow, { yarnId: guide.id, name: guide.name });
+  const k = await keepPoses(store, job.id, ["A"]);
+  assert.deepEqual(k.kept[0].meta.made.from.at(-1), { id: guide.id, name: guide.name });
+});
+
 test("cut out: a plain background goes, softly; a busy one is refused in words unless a model gives the mask", async () => {
   const { data, info } = await sharp(await figure("#f4f4f4")).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
   const m = plainMask(data, info.width, info.height);

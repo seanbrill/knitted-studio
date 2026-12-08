@@ -202,10 +202,52 @@ async function shapeNode(o, ctx) {
     if (!url) return { node: centred(mesh(new THREE.CapsuleGeometry(0.3, 0.4, 16, 48))), missing: `${s.model} is not in Yarn` };
     const gltf = await new GLTFLoader().loadAsync(url);
     gltf.scene.traverse((m) => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } });
-    return { node: centred(gltf.scene), model: gltf };
+    // Posed before it is measured, so it is framed as it stands.
+    let missing;
+    if (o.pose?.limbs) {
+      const r = poseModel(gltf.scene, o.pose.limbs);
+      if (!r.rigged) missing = "it has no rig, so it cannot be posed";
+      else if (r.missing.length) missing = `its rig has no bone for ${r.missing.map((l) => LIMB_SAID[l]).join(", ")}, so that part of the pose was left out`;
+    }
+    return { node: centred(gltf.scene), model: gltf, ...(missing ? { missing } : {}) };
   }
   return { node: new THREE.Group() };
 }
+// ── a rigged model posed: each limb pointed in the character's own space ──
+// (+y up, +z its front, +x its own left), by turning its bone the shortest way. Bones are found
+// by Mixamo's names without their prefix ("mixamorig:LeftArm" is leftarm); a limb with no bone
+// past it (a forearm with no hand) is measured along the line it carries on from its parent.
+const BONE_KEY = (n) => String(n).replace(/^.*[:|]/, "").replace(/^mixamorig_?/i, "").toLowerCase();
+const LIMB_BONE = { spine: "spine", head: "head", leftArm: "leftarm", leftForeArm: "leftforearm", rightArm: "rightarm", rightForeArm: "rightforearm", leftUpLeg: "leftupleg", leftLeg: "leftleg", rightUpLeg: "rightupleg", rightLeg: "rightleg" };
+const LIMB_END = { spine: ["neck", "head"], head: ["headtop_end", "headtop"], leftArm: ["leftforearm"], leftForeArm: ["lefthand"], rightArm: ["rightforearm"], rightForeArm: ["righthand"], leftUpLeg: ["leftleg"], leftLeg: ["leftfoot"], rightUpLeg: ["rightleg"], rightLeg: ["rightfoot"] };
+const LIMB_SAID = { spine: "the body", head: "the head", leftArm: "the left upper arm", leftForeArm: "the left forearm", rightArm: "the right upper arm", rightForeArm: "the right forearm", leftUpLeg: "the left thigh", leftLeg: "the left shin", rightUpLeg: "the right thigh", rightLeg: "the right shin" };
+const LIMB_ORDER = ["spine", "head", "leftArm", "leftForeArm", "rightArm", "rightForeArm", "leftUpLeg", "leftLeg", "rightUpLeg", "rightLeg"];
+export function poseModel(root, limbs) {
+  const bones = new Map();
+  root.traverse((o) => { if (o.isBone) { const k = BONE_KEY(o.name); if (!bones.has(k)) bones.set(k, o); } });
+  if (!bones.size) return { rigged: false, missing: [] };
+  root.updateMatrixWorld(true);
+  const rootQ = root.getWorldQuaternion(new THREE.Quaternion());
+  const missing = [];
+  for (const limb of LIMB_ORDER) {
+    const want = limbs[limb];
+    if (!want) continue;
+    const bone = bones.get(LIMB_BONE[limb]);
+    if (!bone) { missing.push(limb); continue; }
+    const at = bone.getWorldPosition(new THREE.Vector3());
+    const end = LIMB_END[limb].map((k) => bones.get(k)).find((b) => b && b !== bone);
+    const now = end ? end.getWorldPosition(new THREE.Vector3()).sub(at) : bone.parent ? at.clone().sub(bone.parent.getWorldPosition(new THREE.Vector3())) : null;
+    if (!now || now.lengthSq() < 1e-12) continue;
+    const target = new THREE.Vector3(...want).normalize().applyQuaternion(rootQ);
+    const turn = new THREE.Quaternion().setFromUnitVectors(now.normalize(), target);
+    const pq = bone.parent ? bone.parent.getWorldQuaternion(new THREE.Quaternion()) : new THREE.Quaternion();
+    // The turn is in the world; the bone keeps its rotation in its parent's space.
+    bone.quaternion.premultiply(pq.clone().invert().multiply(turn).multiply(pq));
+    bone.updateMatrixWorld(true);
+  }
+  return { rigged: true, missing };
+}
+
 /** A picture filling a screen the way CSS cover does. */
 function fitCover(tex, boxAspect) {
   const t = tex.t, a = tex.aspect;

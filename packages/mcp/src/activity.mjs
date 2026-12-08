@@ -60,6 +60,7 @@ const SAY = {
   make_pose: (a) => (a.estimate ? "Pricing a new pose" : `Drawing ${quote(a.character)} ${String(a.pose ?? "in a new pose").trim().slice(0, 60)}`),
   keep_pose: (a) => `Keeping ${Array.isArray(a.letters) && a.letters.length ? words(a.letters.map(String)) : "tries"} of a new pose`,
   make_3d_model: (a) => (a.estimate ? "Pricing a 3D model" : `Making a 3D model of ${quote(a.character)}`),
+  pose_model: (a) => `Posing ${a.character ? quote(a.character) : "a 3D model"}${a.pose ? `: ${String(a.pose)}` : ""}`,
   cut_out: (a, c) => `Cutting out ${c.yarn ? quote(c.yarn) : "a picture"}`,
   list_designs: (a, c) => `Looking at ${possessive(c.project, "a project's")} designs`,
   get_design: (a, c) => `Reading the design ${c.design ? quote(c.design) : ""}`.trim(),
@@ -208,6 +209,7 @@ export function endOf(name, a, out, store) {
   if ((name === "cut_out" || name === "keep_pose") && out?.id) where.yarnId = out.id;
   if (name === "make_pose" && out?.jobId) where.jobId = out.jobId;
   if (name === "make_3d_model" && out?.id) where.yarnId = out.id;
+  if (name === "pose_model" && out?.id) where.yarnId = out.id;
   else if (name === "make_3d_model" && out?.jobId) where.jobId = out.jobId;
   if ((name === "import_yarn" || name === "import_yarn_file" || name === "crop_to_yarn") && out?.id) { where.yarnId = out.id; where.section = out.in === "reference" || a.reference ? "reference" : undefined; }
   if (name === "propose_swatch" && out?.id) where.swatchId = out.id;

@@ -1,5 +1,14 @@
 {
   "note": "Newest first. Each version's entry is added when main gives the app that version: what is under next, or else the commits that changed the app (docs/RELEASING.md).",
+  "next": {
+    "title": "Posing your character's 3D model",
+    "items": [
+      "Your model can pose your character's 3D model, free on your computer: waving, cheering, pointing, sitting, running and more, mirrored for the other hand, or any limb pointed in words.",
+      "It shows the pose from the front, three-quarter and side, and can keep a view as a see-through picture under Characters, its name, Poses.",
+      "A new pose can follow that picture: the pose comes from it, and your character is drawn in its own style.",
+      "In a 3D scene, a rigged model can take the same poses."
+    ]
+  },
   "entries": [
     {
       "version": "0.1.79",

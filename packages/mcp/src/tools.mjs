@@ -21,8 +21,8 @@ import { checkLayers, outlineLayers, componentFinder, blockLines, findBlock, slo
 import { GUIDE, GUIDE_TOPICS } from "./guide.mjs";
 import { LIBRARY_ID, briefDiff, describeAutomation, isLinkedInPage, unstyledClasses, SCENE_PRESETS, SCENE_OPS, SceneProblem, applySceneOps, outlineScene, sceneChecks, sceneDuration, sceneFromPreset, sceneObjects } from "@knitted/core";
 import { briefsWaiting, commitDraft, createAutomation, discardDraft, getRun, listAutomations, listDrafts, listRuns } from "@knitted/core/node";
-import { characterIn, createCharacter, cutOutYarn, keepPoses, listCharacters, make3dJob, plan3d, planPose, poseJob, poseSheet, start3d, startPose, updateCharacter } from "@knitted/core/node";
-import { CHARACTER_VIEWS, GEN_SOURCES, MODEL3D_SOURCES, modelWords } from "@knitted/core";
+import { characterIn, createCharacter, cutOutYarn, keepModelPicture, keepPoses, listCharacters, make3dJob, plan3d, planPose, poseJob, poseSheet, start3d, startPose, updateCharacter } from "@knitted/core/node";
+import { CHARACTER_VIEWS, GEN_SOURCES, MODEL3D_SOURCES, MODEL_POSES, MODEL_POSE_IDS, POSE_LIMBS, cleanPose, modelWords, poseWords } from "@knitted/core";
 import { basename } from "node:path";
 import { resolveDesign } from "./resolve.mjs";
 import { nameSession, setYarnScope, activeSwatch, cancelPost, createPost, getAccount, getPost, listAccounts, listPosts, postInsights, validatePost, cleanFolder, cropToYarn, getBrief, pdfText, readWebsite, setProfile, viewVideo, viewYarn, createFolder, createPart, editPart, updatePart, partUsage, createSwatch, createSwatchFromProposal, folderCounts, getKnit, getPart, getYarn, setKnitFavorite, setKnitPost, setKnitTags, importYarn, importYarnFromPath, importYarnFromUrl, searchStock, addStock, saveDrawing, editDrawing, readDrawing, drawingMorph, drawSheet, planGeneration, startGeneration, createCopy, createDesign, changeDesign, codeHash, getDesign, listDesigns, withPieces, listComments, replyComment, knitPath, listFolders, listKnits, countKnits, changedSince, withVersions, listParts, listYarn, moveAllToFolder, proposeFromWebsite, renameFolder, setCopyText, uploadTempPath, updateYarn, ensureBuiltinParts, SUPPORTED } from "@knitted/core/node";
@@ -309,7 +309,7 @@ function sceneNamed(store, ref, projectId) {
   throw new Error(here.length ? `${here.length} scenes are called ${ref}: give its id, from list_parts.` : `No 3D scene called ${JSON.stringify(String(ref))}: list_parts lists the parts, a scene marked scene: true.`);
 }
 const SCENE_DRAW = { type: "string", enum: ["full", "none"], description: "full (the default): pictures at its start, middle and end, with the checks. none: the outline and the checks in words only." };
-const SCENE_OP_WORDS = "Each op is one of: add {object: {name, shape, size?, place?: {at?: [x, y, z], on?: \"floor\"}, turn?: [x, y, z] degrees, stretch?: [x, y, z], material?: {color: a colour role, finish}}, parent?}; set {name, rename?, shape?, size?, at?, turn?, stretch?, color?, finish?}; remove {name}; arrange {names, as: row | circle | grid | stack, gap?}; camera {preset?: front | three-quarter | top | low | close, fov?, frame?: \"fit\" or names}; look {light?: studio | soft | dramatic | neon | sunset | night, background?: a colour role, transparent or yarn:<id>, floor?: none | shadow | reflective}; animate {target: a name or \"camera\", preset: spin | float | bob | pop-in | assemble | explode | wave | follow-path | play | orbit-camera | dolly-in, startMs, endMs, ease?, params?}; clear {target}. Shapes: box, sphere, cylinder, cone, torus, capsule, plane, blob, group, or {text, font?: display | body, depth?, slot?}, {logo: true, depth?}, {svg: yarn:<id>, depth?}, {picture: yarn:<id>, slot?, card?}, {device: phone | laptop | tablet, screen: yarn:<id>, slot?}, {particles: confetti | sparkles | dust, count?, seed?}. Sizes are shares of the frame's height (0.4 is 40%); places are in those units too, from the middle.";
+const SCENE_OP_WORDS = "Each op is one of: add {object: {name, shape, size?, place?: {at?: [x, y, z], on?: \"floor\"}, turn?: [x, y, z] degrees, stretch?: [x, y, z], material?: {color: a colour role, finish}}, parent?}; set {name, rename?, shape?, size?, at?, turn?, stretch?, color?, finish?, pose?}; remove {name}; arrange {names, as: row | circle | grid | stack, gap?}; camera {preset?: front | three-quarter | top | low | close, fov?, frame?: \"fit\" or names}; look {light?: studio | soft | dramatic | neon | sunset | night, background?: a colour role, transparent or yarn:<id>, floor?: none | shadow | reflective}; animate {target: a name or \"camera\", preset: spin | float | bob | pop-in | assemble | explode | wave | follow-path | play | orbit-camera | dolly-in, startMs, endMs, ease?, params?}; clear {target}. Shapes: box, sphere, cylinder, cone, torus, capsule, plane, blob, group, or {text, font?: display | body, depth?, slot?}, {logo: true, depth?}, {svg: yarn:<id>, depth?}, {picture: yarn:<id>, slot?, card?}, {device: phone | laptop | tablet, screen: yarn:<id>, slot?}, {particles: confetti | sparkles | dust, count?, seed?}, {model: yarn:<id>} (a 3D model in Yarn). A rigged model takes pose: a preset name or {preset, mirror, limbs} (as pose_model), in add's object or in set; set pose \"none\" takes it off. Sizes are shares of the frame's height (0.4 is 40%); places are in those units too, from the middle.";
 
 /**
  * A frame checked in words, for a model that reads them and cannot see the picture: its size as
@@ -690,9 +690,16 @@ export const TOOLS = [
     keep: { type: "array", maxItems: 20, items: { type: "string" }, description: "Rules that must never change" },
     style: { type: "string", enum: ["3d", "flat", "sketch"], description: "How it is drawn: flat if left out" },
     pictures: { type: "array", maxItems: 24, items: obj({ yarnId: str("A picture in Yarn"), view: { type: "string", enum: CHARACTER_VIEWS }, note: str("What it shows beyond its view, like laughing") }, ["yarnId", "view"]), description: "All its pictures, in order: this list takes the place of the ones it had" },
+    model: str("Its rigged 3D model in Yarn (a .glb), by id, for pose_model and 3D scenes; \"none\" to take it off. make_3d_model sets it"),
   }, ["projectId"]),
-    async handler({ projectId, character, name, description, keep, style, pictures }, { store }) {
-      const change = { name, description, keep, style, refs: pictures };
+    async handler({ projectId, character, name, description, keep, style, pictures, model }, { store }) {
+      const clear = model === "none" || model === "";
+      if (model !== undefined && !clear) {
+        let y;
+        try { y = getYarn(store, model); } catch { throw new Error(`There is no 3D model ${model} in Yarn. list_yarn with kind "model" shows them.`); }
+        if (y.kind !== "model" || y.deletedAt) throw new Error(`${y.name} is not a 3D model, so it cannot be the character's model.`);
+      }
+      const change = { name, description, keep, style, refs: pictures, ...(model !== undefined ? { modelYarnId: clear ? null : model } : {}) };
       const c = character ? updateCharacter(store, characterIn(store, projectId, character).id, change, { by: "model" }) : createCharacter(store, projectId, change, { by: "model" });
       const front = c.refs.some((r) => r.view === "front");
       return { ...characterOut(store, c), ...(character ? { changed: true } : { made: true }), ...(front ? {} : { next: "It has no front view yet. A new pose follows the first picture most: add one." }) };
@@ -703,14 +710,15 @@ export const TOOLS = [
     quality: { type: "string", enum: ["draft", "good", "best"], description: "good if left out" },
     aspect: { type: "string", enum: ["1:1", "4:5", "9:16", "16:9", "3:2", "2:3"], description: "1:1 if left out" },
     pictures: { type: "array", maxItems: 4, items: { type: "string" }, description: "Which of its pictures to send, by Yarn id. Left out, the best for the pose, front first" },
+    follow: str("A picture whose exact pose to follow, by Yarn id: its 3D model posed and kept with pose_model is best. Drawn in the character's own style, not the guide's"),
     estimate: { type: "boolean", description: "Only say what it would make and cost" }, wait: { type: "boolean", description: "Default true: wait until the tries are made and checked" },
   }, ["projectId", "character", "pose"]),
-    async handler({ projectId, character, pose, background, count, quality, aspect, pictures, estimate, wait = true }, { store, checkPose }) {
+    async handler({ projectId, character, pose, background, count, quality, aspect, pictures, follow, estimate, wait = true }, { store, checkPose }) {
       const c = characterIn(store, projectId, character);
-      const input = { pose, background: poseBackground(background), count, quality, aspect, refs: pictures, actor: "model" };
+      const input = { pose, background: poseBackground(background), count, quality, aspect, refs: pictures, follow, actor: "model" };
       if (estimate) {
         const p = await planPose(store, c.id, input);
-        return { would: p.say, costUsd: Math.round(p.plan.cost * 100) / 100, sends: p.refs.map((r) => ({ yarnId: r.yarnId, view: r.view })), checked: checkPose ? "by the person's Claude when their key is set, for a few cents more" : "no: there is no model here that can see. Look at each try beside its pictures yourself." };
+        return { would: p.say, costUsd: Math.round(p.plan.cost * 100) / 100, sends: p.refs.map((r) => ({ yarnId: r.yarnId, view: r.view })), ...(p.follow ? { follows: p.follow } : {}), checked: checkPose ? "by the person's Claude when their key is set, for a few cents more" : "no: there is no model here that can see. Look at each try beside its pictures yourself." };
       }
       const { job, say } = await startPose(store, c.id, input, { check: checkPose ?? null });
       if (!wait) return { jobId: job.id, making: say, next: "get_job with waitSeconds until it is done: its result has the tries and what the check said. Then keep_pose" };
@@ -744,6 +752,39 @@ export const TOOLS = [
       if (j.status === "failed") throw new Error(j.error ?? "The model could not be made.");
       if (j.status !== "done") return { jobId: j.id, status: j.status, making: say, next: "Still making: get_job with waitSeconds: 120, then view_yarn with its id" };
       return model3dShown(store, engine, job.id);
+    } },
+  { name: "pose_model", description: `POSE a rigged 3D model and see it: a character's (give character) or any in Yarn (give yarnId). Free: it is drawn on this computer. pose is a preset, ${MODEL_POSE_IDS.join(", ")} (right-handed: mirror: true for the left hand), and limbs points any limb in words, like {"rightArm": "up-out", "leftUpLeg": "forward-down"}: up, down, forward, back, out (to its own side), in, joined with "-"; its own left and right. keep: true keeps one view as a see-through picture in Yarn, under Characters/<name>/Poses: give it to make_pose as follow, so a new picture takes this exact pose in the character's own style. In a 3D scene, give the model's object the same pose with edit_scene.`, inputSchema: obj({
+    projectId: PROJECT, character: str("A character with a 3D model: its id or name"), yarnId: str("Or a 3D model in Yarn, by id"),
+    pose: { type: "string", enum: MODEL_POSE_IDS, description: "A preset. Left out, only limbs are moved" }, mirror: { type: "boolean", description: "The preset with left and right swapped" },
+    limbs: { type: "object", description: `Limbs to point, after the preset: ${POSE_LIMBS.join(", ")}, each "up", "forward-down", "out" and the like, or [x, y, z] (x its own left, y up, z its front)` },
+    views: { type: "array", items: { type: "string", enum: ["front", "three-quarter", "side", "back"] }, description: "Drawn from: front, three-quarter and side if left out" },
+    keep: { type: "boolean", description: "Keep a view as a picture in Yarn" }, keepView: { type: "string", enum: ["front", "three-quarter", "side", "back"], description: "The view kept: the first drawn if left out" }, name: str("What to call the kept picture"),
+  }, ["projectId"]),
+    async handler({ projectId, character, yarnId, pose, mirror, limbs, views, keep, keepView, name }, { store, engine }) {
+      const c = character ? characterIn(store, projectId, character) : null;
+      const id = yarnId ?? c?.modelYarnId;
+      if (!id) throw new Error(c ? `${c.name} has no 3D model yet: make_3d_model makes one from its pictures, or set_character model gives it one from Yarn.` : "Give a character with a 3D model, or a model's yarnId.");
+      const y = getYarn(store, id);
+      if (y.kind !== "model") throw new Error(`${y.name} is not a 3D model.`);
+      if (!y.meta.model?.rigged) throw new Error(`${y.name} has no rig, so it cannot be posed. make_3d_model rigs one; a model from elsewhere needs a humanoid rig with Mixamo's bone names.`);
+      let p;
+      try { p = cleanPose({ preset: pose, mirror, limbs }); } catch (e) { throw new Error(e.message); }
+      const said = poseWords(p);
+      const list = views?.length ? [...new Set(views)] : ["front", "three-quarter", "side"];
+      const v = await engine.viewModel(store, y.id, { views: list, pose: p, size: 768 });
+      const notes = [...v.problems, ...(y.meta.model.skeleton !== "mixamo" ? ["Its bones are not all named as Mixamo's, so some limbs may not have moved."] : [])];
+      let kept = null;
+      if (keep) {
+        const at = v.views.find((x) => x.view === (keepView ?? list[0])) ?? v.views[0];
+        kept = await keepModelPicture(store, y.id, at.png, { pose: MODEL_POSES.find((x) => x.id === p.preset)?.name.toLowerCase() ?? "posed", name, character: c, actor: "model" });
+      }
+      const sheet = await engine.modelSheet(v.views);
+      const caption = [
+        `${c ? c.name : y.name}, ${said}, from the ${v.views.map((x) => x.view).join(", the ")}.`,
+        ...notes,
+        kept ? `${kept.existing ? "Already in Yarn" : "Kept"} as ${kept.yarn.name} (${kept.yarn.id})${kept.yarn.folder ? `, in ${kept.yarn.folder}` : ""}.${c ? ` make_pose with follow: "${kept.yarn.id}" draws ${c.name} in this pose in its own style.` : ""}` : "Nothing is kept: keep: true keeps a view as a picture.",
+      ].join("\n");
+      return { __image: sheet.toString("base64"), mime: "image/png", caption, ...(kept ? { id: kept.yarn.id } : {}) };
     } },
   { name: "cut_out", description: "CUT OUT a picture's background, kept as a NEW picture in Yarn beside it, made from it: a character or a product on a plain background, ready to put on anything. The original stays as it is. It works on a background of one plain colour all round; a busy one is refused in words. outline: a sticker edge round it; shadow: a soft one under it. Free: it runs on this computer.", inputSchema: obj({
     yarnId: str("The picture, from list_yarn"), edges: { type: "boolean", description: "A softer edge, for fur and hair" }, shadow: { type: "boolean", description: "A soft shadow under it" },
@@ -1511,7 +1552,7 @@ export const TOOL_SETS = {
   // Drawings: made from shapes, changed by their elements, checked, and seen as a set.
   drawing: ["list_projects", "get_project", "get_guide", "get_brand_guidelines", "list_yarn", "list_folders", "view_yarn", "draw_svg", "edit_svg", "get_svg", "trace_to_svg", "view_sheet"],
   // Characters: kept with their pictures and rules, drawn in new poses, checked, kept, cut out.
-  characters: ["list_projects", "get_project", "get_guide", "list_yarn", "view_yarn", "view_sheet", "list_characters", "get_character", "set_character", "make_pose", "keep_pose", "make_3d_model", "cut_out", "get_job"],
+  characters: ["list_projects", "get_project", "get_guide", "list_yarn", "view_yarn", "view_sheet", "list_characters", "get_character", "set_character", "make_pose", "keep_pose", "make_3d_model", "pose_model", "cut_out", "get_job"],
   "3d": ["list_projects", "get_project", "get_guide", "get_brand_guidelines", "list_yarn", "list_parts", "list_scene_presets", "create_scene", "edit_scene", "view_scene", "list_patterns", "insert_part", "preview_pattern", "knit_pattern"],
   "design-code": ["get_guide", "get_studio_info", "list_projects", "create_project", "get_project", "list_yarn", "view_yarn", "import_yarn", "import_yarn_file", "get_brand_guidelines", "propose_swatch", "get_brief", "set_profile", "read_website", "capture_website", "list_designs", "get_design", "create_design", "set_design_frame", "arrange_design", "view_design", "list_comments", "view_comment", "reply_comment"],
 };

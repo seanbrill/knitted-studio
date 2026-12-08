@@ -206,6 +206,12 @@ A 3D model of it (make_3d_model), with the person's Tripo or Meshy key:
 4. It is drawn from the front, the side and the back and checked against its pictures, like a pose. Say what the check said; the person decides whether to keep using it.
 5. Put it in a 3D scene as an object with shape {"model": "yarn:<its id>"}. view_yarn draws it again.
 
+Posing its 3D model (pose_model), free:
+1. A preset (wave, cheer, point, think, sit, run, bow and more; mirror: true for the other hand), then any limb pointed in words: {"rightArm": "up-out"}.
+2. It is drawn from the front, three-quarter and side. Look before you say it is right.
+3. keep: true keeps a view as a see-through picture under Characters/<its name>/Poses. Then make_pose with follow: its id draws the character in exactly that pose, in its own style: the surest way to a pose words cannot describe.
+4. In a 3D scene, give its object the same pose: edit_scene set {name, pose}.
+
 Never change a character's rules to fit a try. Never draw another business's character, or a real person.`,
 
   designing: `# Designing a site: design sheets

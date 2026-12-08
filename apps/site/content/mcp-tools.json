@@ -690,6 +690,12 @@
         "type": "object[]",
         "required": false,
         "description": "All its pictures, in order: this list takes the place of the ones it had"
+      },
+      {
+        "name": "model",
+        "type": "string",
+        "required": false,
+        "description": "Its rigged 3D model in Yarn (a .glb), by id, for pose_model and 3D scenes; \"none\" to take it off. make_3d_model sets it"
       }
     ]
   },
@@ -744,6 +750,12 @@
         "type": "string[]",
         "required": false,
         "description": "Which of its pictures to send, by Yarn id. Left out, the best for the pose, front first"
+      },
+      {
+        "name": "follow",
+        "type": "string",
+        "required": false,
+        "description": "A picture whose exact pose to follow, by Yarn id: its 3D model posed and kept with pose_model is best. Drawn in the character's own style, not the guide's"
       },
       {
         "name": "estimate",
@@ -840,6 +852,72 @@
         "type": "boolean",
         "required": false,
         "description": "Default true: wait for it, up to 5 minutes"
+      }
+    ]
+  },
+  {
+    "name": "pose_model",
+    "summary": "POSE a rigged 3D model and see it: a character's (give character) or any in Yarn (give yarnId). Free: it is drawn on this computer. pose is a preset, stand, t-pose, wave, cheer, point, point-up, thumbs-up, think, shrug, hands-on-hips, welcome, jump, sit, walk, run, bow (right-handed: mirror: true for the left hand), and limbs points any limb in words, like {\"rightArm\": \"up-out\", \"leftUpLeg\": \"forward-down\"}: up, down, forward, back, out (to its own side), in, joined with \"-\"; its own left and right. keep: true keeps one view as a see-through picture in Yarn, under Characters/<name>/Poses: give it to make_pose as follow, so a new picture takes this exact pose in the character's own style. In a 3D scene, give the model's object the same pose with edit_scene.",
+    "params": [
+      {
+        "name": "projectId",
+        "type": "string",
+        "required": true,
+        "description": "The project's id, like pj_01..., or its name"
+      },
+      {
+        "name": "character",
+        "type": "string",
+        "required": false,
+        "description": "A character with a 3D model: its id or name"
+      },
+      {
+        "name": "yarnId",
+        "type": "string",
+        "required": false,
+        "description": "Or a 3D model in Yarn, by id"
+      },
+      {
+        "name": "pose",
+        "type": "string",
+        "required": false,
+        "description": "A preset. Left out, only limbs are moved. One of stand, t-pose, wave, cheer, point, point-up, thumbs-up, think, shrug, hands-on-hips, welcome, jump, sit, walk, run, bow."
+      },
+      {
+        "name": "mirror",
+        "type": "boolean",
+        "required": false,
+        "description": "The preset with left and right swapped"
+      },
+      {
+        "name": "limbs",
+        "type": "object",
+        "required": false,
+        "description": "Limbs to point, after the preset: spine, head, leftArm, leftForeArm, rightArm, rightForeArm, leftUpLeg, leftLeg, rightUpLeg, rightLeg, each \"up\", \"forward-down\", \"out\" and the like, or [x, y, z] (x its own left, y up, z its front)"
+      },
+      {
+        "name": "views",
+        "type": "string[]",
+        "required": false,
+        "description": "Drawn from: front, three-quarter and side if left out"
+      },
+      {
+        "name": "keep",
+        "type": "boolean",
+        "required": false,
+        "description": "Keep a view as a picture in Yarn"
+      },
+      {
+        "name": "keepView",
+        "type": "string",
+        "required": false,
+        "description": "The view kept: the first drawn if left out. One of front, three-quarter, side, back."
+      },
+      {
+        "name": "name",
+        "type": "string",
+        "required": false,
+        "description": "What to call the kept picture"
       }
     ]
   },
@@ -1738,7 +1816,7 @@
   },
   {
     "name": "edit_scene",
-    "summary": "CHANGE a 3D scene: ops, all or none, by object name. knitted lays things out (arrange, on the floor), frames them (camera frame \"fit\") and lights them; you say what goes where. Each op is one of: add {object: {name, shape, size?, place?: {at?: [x, y, z], on?: \"floor\"}, turn?: [x, y, z] degrees, stretch?: [x, y, z], material?: {color: a colour role, finish}}, parent?}; set {name, rename?, shape?, size?, at?, turn?, stretch?, color?, finish?}; remove {name}; arrange {names, as: row | circle | grid | stack, gap?}; camera {preset?: front | three-quarter | top | low | close, fov?, frame?: \"fit\" or names}; look {light?: studio | soft | dramatic | neon | sunset | night, background?: a colour role, transparent or yarn:<id>, floor?: none | shadow | reflective}; animate {target: a name or \"camera\", preset: spin | float | bob | pop-in | assemble | explode | wave | follow-path | play | orbit-camera | dolly-in, startMs, endMs, ease?, params?}; clear {target}. Shapes: box, sphere, cylinder, cone, torus, capsule, plane, blob, group, or {text, font?: display | body, depth?, slot?}, {logo: true, depth?}, {svg: yarn:<id>, depth?}, {picture: yarn:<id>, slot?, card?}, {device: phone | laptop | tablet, screen: yarn:<id>, slot?}, {particles: confetti | sparkles | dust, count?, seed?}. Sizes are shares of the frame's height (0.4 is 40%); places are in those units too, from the middle. Every pattern that uses the scene shows the change. Answers as create_scene does.",
+    "summary": "CHANGE a 3D scene: ops, all or none, by object name. knitted lays things out (arrange, on the floor), frames them (camera frame \"fit\") and lights them; you say what goes where. Each op is one of: add {object: {name, shape, size?, place?: {at?: [x, y, z], on?: \"floor\"}, turn?: [x, y, z] degrees, stretch?: [x, y, z], material?: {color: a colour role, finish}}, parent?}; set {name, rename?, shape?, size?, at?, turn?, stretch?, color?, finish?, pose?}; remove {name}; arrange {names, as: row | circle | grid | stack, gap?}; camera {preset?: front | three-quarter | top | low | close, fov?, frame?: \"fit\" or names}; look {light?: studio | soft | dramatic | neon | sunset | night, background?: a colour role, transparent or yarn:<id>, floor?: none | shadow | reflective}; animate {target: a name or \"camera\", preset: spin | float | bob | pop-in | assemble | explode | wave | follow-path | play | orbit-camera | dolly-in, startMs, endMs, ease?, params?}; clear {target}. Shapes: box, sphere, cylinder, cone, torus, capsule, plane, blob, group, or {text, font?: display | body, depth?, slot?}, {logo: true, depth?}, {svg: yarn:<id>, depth?}, {picture: yarn:<id>, slot?, card?}, {device: phone | laptop | tablet, screen: yarn:<id>, slot?}, {particles: confetti | sparkles | dust, count?, seed?}, {model: yarn:<id>} (a 3D model in Yarn). A rigged model takes pose: a preset name or {preset, mirror, limbs} (as pose_model), in add's object or in set; set pose \"none\" takes it off. Sizes are shares of the frame's height (0.4 is 40%); places are in those units too, from the middle. Every pattern that uses the scene shows the change. Answers as create_scene does.",
     "params": [
       {
         "name": "partId",

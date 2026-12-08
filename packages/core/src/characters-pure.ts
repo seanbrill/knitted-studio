@@ -146,7 +146,7 @@ const STYLE_LINE: Record<CharacterStyle, string> = {
 };
 
 /** What is asked of the picture model for a new pose: the character as it must stay, then the pose. */
-export function posePrompt(c: Pick<Character, "name" | "description" | "keep" | "style">, o: { pose: string; background: PoseBackground; refs: Pick<CharacterRef, "view" | "note">[] }): string {
+export function posePrompt(c: Pick<Character, "name" | "description" | "keep" | "style">, o: { pose: string; background: PoseBackground; refs: Pick<CharacterRef, "view" | "note">[]; follow?: boolean }): string {
   const shown = o.refs.map((r, i) => `picture ${i + 1} ${VIEW_PHRASE[r.view]}${r.note ? ` (${r.note})` : ""}`);
   const lines = [
     `A new picture of ${c.name}, the same character as in the reference pictures${shown.length ? `: ${shown.join(", ")}` : ""}.`,
@@ -155,6 +155,7 @@ export function posePrompt(c: Pick<Character, "name" | "description" | "keep" | 
   if (c.keep.length) lines.push(`These must never change:\n${c.keep.map((k) => `- ${k}`).join("\n")}`);
   lines.push(STYLE_LINE[c.style]);
   lines.push(`What it is doing: ${o.pose.trim().replace(/[.\s]+$/, "")}.`);
+  if (o.follow) lines.push(`The last picture, picture ${o.refs.length + 1}, is only a guide to the pose: draw ${c.name} in exactly that pose, from the same angle, but as it looks in its own pictures and style, not as the guide looks.`);
   const b = o.background;
   lines.push(b.kind === "clear" ? "Background: none. The character alone on a see-through background, with nothing else in the picture and no shadow."
     : b.kind === "color" ? `Background: one plain colour, ${b.color}, edge to edge, with no shadow, floor or pattern.`
