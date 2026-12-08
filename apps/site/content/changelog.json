@@ -1,15 +1,17 @@
 {
   "note": "Newest first. Each version's entry is added when main gives the app that version: what is under next, or else the commits that changed the app (docs/RELEASING.md).",
-  "next": {
-    "title": "Characters, new poses and cut-outs",
-    "items": [
-      "Your model can keep your mascot as a character: its pictures by view, its description, and the rules that must never change.",
-      "New pose: your model draws your character in a new pose with your image provider, four tries at a time, from its own pictures.",
-      "Each try is checked against the character's pictures and rules by Claude on your key, and you choose which to keep. Kept tries go to Characters, its name, Poses.",
-      "Cut out: a picture on a plain background, cut out on your computer, with a sticker outline and a soft shadow if you want them."
-    ]
-  },
   "entries": [
+    {
+      "version": "0.1.78",
+      "date": "2026-12-08",
+      "title": "Characters, new poses and cut-outs",
+      "items": [
+        "Your model can keep your mascot as a character: its pictures by view, its description, and the rules that must never change.",
+        "New pose: your model draws your character in a new pose with your image provider, four tries at a time, from its own pictures.",
+        "Each try is checked against the character's pictures and rules by Claude on your key, and you choose which to keep. Kept tries go to Characters, its name, Poses.",
+        "Cut out: a picture on a plain background, cut out on your computer, with a sticker outline and a soft shadow if you want them."
+      ]
+    },
     {
       "version": "0.1.77",
       "date": "2026-12-07",
