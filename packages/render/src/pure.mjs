@@ -7,7 +7,7 @@
 // reason. Anything that is a token (`$color.primary`, `$font.display`) resolves
 // against the Swatch here, so changing the brand restyles every Pattern.
 
-import { FALLBACK_SWATCH, resolveStyle, colorFor, fontFor, fillTemplate, compileMotion, entersAt, pieceTimes, textClip } from "@knitted/core";
+import { FALLBACK_SWATCH, COLOR_ROLES, resolveStyle, colorFor, fontFor, fillTemplate, compileMotion, entersAt, pieceTimes, textClip, fillScene, sceneYarn } from "@knitted/core";
 
 /**
  * @typedef {{ url: string, kind: string, mime?: string, width?: number, height?: number, meta?: Record<string, any> }} YarnRef
@@ -19,7 +19,13 @@ import { FALLBACK_SWATCH, resolveStyle, colorFor, fontFor, fillTemplate, compile
  *   footage?: (stitchId: string) => { url: string, offsetMs: number } | undefined,
  *   fontFaces?: string,
  *   mode?: "render" | "edit",
+ *   sceneRuntime?: string,
+ *   sceneStill?: boolean,
  * }} RenderCtx
+ *
+ * `sceneRuntime`: where the page loads knitted's 3D runtime from when a scene is on it (a file://
+ * in a knit; the studio's own route by default in the editor). `sceneStill`: a scene is drawn
+ * once and kept as a picture, for cards in a list, where each live one would hold a WebGL context.
  */
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -144,6 +150,11 @@ function partHtml(s, frame, ctx, attrs) {
   const part = ctx.part?.(s.partId);
   if (!part) return `<div ${attrs}>${ctx.mode === "edit" ? '<span class="missing">Missing part</span>' : ""}</div>`;
   const over = s.overrides ?? {};
+  if (part.kind === "scene") {
+    if (!part.scene) return `<div ${attrs}></div>`;
+    const values = Object.fromEntries((part.slots ?? []).map((sl) => [sl.name, over[sl.name] ?? sl.default ?? ""]));
+    return `<div ${attrs}>${sceneHost(fillScene(part.scene, values), ctx, entersAt(s.id, ctx.motion))}</div>`;
+  }
   if (part.kind === "code") {
     const values = Object.fromEntries((part.slots ?? []).map((sl) => [sl.name, over[sl.name] ?? sl.default ?? ""]));
     // No scripts, no network: the sandbox has neither, and a CSP says so again inside.
@@ -158,6 +169,24 @@ function partHtml(s, frame, ctx, attrs) {
     return stitchHtml(child, inner, ctx);
   }).join("");
   return `<div ${attrs}><div class="partstage">${kids}</div></div>`;
+}
+
+/**
+ * What the 3D runtime needs to draw a scene in this brand: the scene, the Swatch's colours by
+ * role, its two fonts (the page loads them), the Yarn the scene names, and the logo.
+ */
+export function sceneConfig(scene, ctx) {
+  const sw = ctx.swatch ?? FALLBACK_SWATCH;
+  const colors = Object.fromEntries(COLOR_ROLES.map((r) => [r, colorFor(sw, r)]));
+  const yarn = {};
+  for (const id of sceneYarn(scene)) { const y = ctx.yarn?.(id); if (y?.url) yarn[id] = y.url; }
+  const logoId = (sw.logos ?? []).find((l) => l.use === "full")?.yarnId ?? sw.logos?.[0]?.yarnId;
+  return { scene, colors, fonts: { display: fontFor(sw, "display"), body: fontFor(sw, "body") }, yarn, logo: (logoId && ctx.yarn?.(logoId)?.url) || null };
+}
+/** The box a scene is drawn in: the runtime finds it by its class, and starts its clock at `from`. */
+function sceneHost(scene, ctx, from) {
+  const extra = `${ctx.mode === "edit" ? ' data-dpr="1"' : ""}${ctx.sceneStill ? ' data-still="1"' : ""}`;
+  return `<div class="kn-scene" data-from="${Math.round(num(from, 0))}"${extra} data-cfg="${esc(JSON.stringify(sceneConfig(scene, ctx)))}"></div>`;
 }
 
 /** One stitch as HTML. */
@@ -254,6 +283,7 @@ const BASE_CSS = `
   .missing{position:absolute;inset:0;display:grid;place-items:center;font:600 14px/1 system-ui,sans-serif;color:#6a5d50;text-align:center}
   .partstage{position:absolute;inset:0}
   .partframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:transparent}
+  .kn-scene{position:absolute;inset:0;overflow:hidden}
   .chevrons{display:grid;width:100%;height:100%;align-content:center;gap:0}
   .chevrons svg{width:100%;height:auto;display:block}
   /* Every animation is paused and driven by seek(). A page that animates on its
@@ -268,8 +298,18 @@ const EDIT_CSS = `
 const RENDER_CSS = `:root{--kn-ph:transparent}`;
 
 /** The stage contract the engine depends on, plus text fitting. */
-function stageScript(duration, mode) {
+function stageScript(duration, mode, sceneRuntime) {
   return `
+  // 3D scenes: knitted's runtime, loaded only once a scene is on the page (the editor puts its
+  // content in after the page has loaded). It mounts every .kn-scene into window.__scenes.
+  const SCENE_RUNTIME = ${JSON.stringify(sceneRuntime ?? "")};
+  const scenes = () => window.__scenes || [];
+  function loadScenes(){
+    if (!SCENE_RUNTIME || !document.querySelector('.kn-scene')) return Promise.resolve();
+    if (window.__knittedScene) { window.__knittedScene.mountAll(); return Promise.resolve(); }
+    return window.__sceneLoad || (window.__sceneLoad = new Promise(r => { const s = document.createElement('script'); s.src = SCENE_RUNTIME; s.onload = s.onerror = () => r(); document.head.append(s); }));
+  }
+  async function scenesReady(){ await loadScenes(); await Promise.all(scenes().map(s => s.ready.catch(() => {}))); }
   function fitAll(){
     // Fitted as it is once everything has landed: a word still waiting to rise in sits below its
     // line, and shrinking the text to make room for it left it too small.
@@ -317,6 +357,8 @@ function stageScript(duration, mode) {
       // A code Part lives in its own (script-free, same-origin) frame: reach in and set its clock too.
       for (const f of document.querySelectorAll("iframe.partframe")) { try { for (const a of f.contentDocument.getAnimations()) a.currentTime = ms; } catch {} }
       document.documentElement.style.setProperty("--t", ms + "ms");
+      // Each scene to its own moment, from when its stitch comes in; it draws there and then.
+      for (const s of scenes()) s.seek(Math.max(0, ms - s.from));
       // Each video to its own moment (from when its stitch comes in), looping when the pattern runs
       // longer: a frame is taken once they are all there.
       const vids = [...document.querySelectorAll("video.kn-video")].filter(v => v.readyState >= 1 && v.duration > 0);
@@ -337,6 +379,9 @@ function stageScript(duration, mode) {
       await Promise.all([...document.images].filter(i => !i.complete).map(i => new Promise(r => { i.onload = i.onerror = r; })));
       await Promise.all([...document.querySelectorAll("video.kn-video")].filter(v => v.readyState < 2).map(v => new Promise(r => { const t = setTimeout(r, 8000); const done = () => { clearTimeout(t); r(); }; v.addEventListener("loadeddata", done, { once: true }); v.addEventListener("error", done, { once: true }); })));
       await Promise.all([...document.querySelectorAll("iframe.partframe")].map(f => new Promise(r => { if (f.contentDocument && f.contentDocument.readyState === "complete") r(); else f.addEventListener("load", r, { once: true }); })));
+      await scenesReady();
+      // Drawn where the clock is: a still that is never sought is taken at 0.
+      for (const s of scenes()) s.seek(Math.max(0, (window.__t || 0) - s.from));
       fitAll();
       // Two frames, so the first paint has certainly happened.
       await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
@@ -345,9 +390,11 @@ function stageScript(duration, mode) {
   ${mode === "edit" ? `window.__edit = {
     // Content and motion are replaced together, then the clock is put back where it was,
     // so editing while scrubbed does not snap the preview back to the start.
-    set(html, css) { if (css !== undefined) document.getElementById('kn-motion').textContent = css; document.getElementById('root').innerHTML = html; fitAll(); for (const v of document.querySelectorAll("video.kn-video")) v.addEventListener("loadedmetadata", () => window.__stage.seek(window.__t || 0), { once: true }); if (window.__t) window.__stage.seek(window.__t); },
+    set(html, css) { if (css !== undefined) document.getElementById('kn-motion').textContent = css; document.getElementById('root').innerHTML = html; fitAll(); for (const v of document.querySelectorAll("video.kn-video")) v.addEventListener("loadedmetadata", () => window.__stage.seek(window.__t || 0), { once: true }); if (window.__t) window.__stage.seek(window.__t); scenesReady().then(() => { if (scenes().length) window.__stage.seek(window.__t || 0); }); },
     fit: fitAll };
-  if (document.fonts) document.fonts.ready.then(fitAll);` : ""}
+  if (document.fonts) document.fonts.ready.then(fitAll);
+  // A card seeks once, as it loads; its scenes come later, and are drawn where its clock is then.
+  addEventListener("load", () => scenesReady().then(() => { if (scenes().length) window.__stage.seek(window.__t || 0); }));` : ""}
   `;
 }
 
@@ -380,6 +427,6 @@ export function pageFor(pattern, ctx = {}) {
 <div class="stage" id="root">
 ${body}
 </div>
-<script>${stageScript(pattern.durationMs, mode)}</script>
+<script>${stageScript(pattern.durationMs, mode, ctx.sceneRuntime ?? (mode === "edit" ? "/api/scene-runtime.js" : ""))}</script>
 </body></html>`;
 }

@@ -17,6 +17,7 @@ import sharp from "sharp";
 import { applyCommand, claimTexts, fontFor, hasErrors, overflowIssues, posterMs, postflight, preflight, resolveStyle, safeZoneIssues, SIZES, videoFps } from "@knitted/core";
 import { activeSwatch, chooseKnit, findKnitByHash, getPart, insertKnit, jobPreviewPath, knitPath, knitPosterPath, listYarn, savePoster, unitKey, versionsOf } from "@knitted/core/node";
 import { fontFaceCss, fontPath, manifest as fontManifest } from "@knitted/fonts";
+import { sceneRuntimePath } from "@knitted/scene";
 import { familiesUsed, pageFor } from "@knitted/render";
 import { fastShots, FPS, frameTimes, run } from "./knit.mjs";
 import { openRenderer } from "./renderer.mjs";
@@ -225,6 +226,8 @@ export function renderContext(store, projectId, pattern, swatch, yarn, yarnMap) 
   ].join("\n");
   return {
     swatch, mode: "render", fontFaces,
+    // A 3D scene's runtime, from disk like everything else on the page.
+    sceneRuntime: pathToFileURL(sceneRuntimePath).href,
     part: (id) => { try { return getPart(store, id); } catch { return undefined; } },
     yarn: (id) => { const y = yarnMap[id]; return y && !y.deletedAt ? { url: pathToFileURL(join(store.paths.yarnDir(projectId), y.file)).href, kind: y.kind, mime: y.mime, width: y.width, height: y.height, meta: y.meta, posterUrl: y.meta.thumb ? pathToFileURL(join(store.paths.yarnDir(projectId), ".thumbs", y.meta.thumb)).href : undefined } : undefined; },
   };

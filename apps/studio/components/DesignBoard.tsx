@@ -1983,7 +1983,7 @@ function PiecePane({ design, projectId, section, frame, things, change, onSelect
           {kind === "pattern" && <Link className="btn btn-sm btn-primary" href={editorHref}><ExternalLink size={14} aria-hidden /> Open in the editor</Link>}
           {pattern && <Button size="sm" tip="Real files from the pattern as it is now, into Knits." onClick={() => setKnitting(true)}>Knit</Button>}
           {kind === "yarn" && <Link className="btn btn-sm" href={`/projects/${projectId}/yarn?open=${id}`}><ExternalLink size={14} aria-hidden /> Open in Yarn</Link>}
-          {kind === "part" && (part && !part.builtin && part.kind !== "code"
+          {kind === "part" && (part && !part.builtin && part.kind === "stitches"
             ? <Button size="sm" variant="primary" tip="Every pattern that uses it is offered the change." onClick={() => void openPart()}><ExternalLink size={14} aria-hidden /> Open in the editor</Button>
             : <Link className="btn btn-sm" href={`/projects/${projectId}/parts`}><ExternalLink size={14} aria-hidden /> Open in Parts</Link>)}
           {about && <AskModelButton size="sm" about={about} />}

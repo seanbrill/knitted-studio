@@ -8,6 +8,7 @@ import { Button, Chip, ConfirmDialog, ContextMenu, Dialog, EmptyState, Field, Ic
 import { useLive } from "@/lib/hooks";
 import { leadOf, useMarks } from "@/lib/agent";
 import { ModelMark } from "./ModelMark";
+import { AskModelButton, aboutPart } from "./AskModel";
 import { PartThumb } from "./editor/PartThumb";
 import { FolderCrumbs, FolderDialogs, FolderList, NewFolderButton, useFolders } from "./Folders";
 import { ViewBar, commonSorts, layout, useView } from "./Views";
@@ -88,7 +89,7 @@ export function PartsManager({ projectId }: { projectId: string }) {
             <PartWell part={p} swatch={swatch} projectId={projectId} />
             <div className="part-words">
               <p className="label part-name" title={p.name}>{p.name}</p>
-              <p className="body-sm muted part-meta">{p.builtin ? "Starter" : p.projectId ? "This project" : "Library"} · {p.kind === "code" ? "code" : "stitches"}{p.version > 1 ? ` · v${p.version}` : ""}</p>
+              <p className="body-sm muted part-meta">{p.builtin ? "Starter" : p.projectId ? "This project" : "Library"} · {p.kind === "code" ? "code" : p.kind === "scene" ? "3D scene" : "stitches"}{p.version > 1 ? ` · v${p.version}` : ""}</p>
             </div>
             {p.slots.length ? (
               <ul className="part-slots" aria-label="Slots">
@@ -97,7 +98,8 @@ export function PartsManager({ projectId }: { projectId: string }) {
               </ul>
             ) : <div className="part-slots" aria-hidden />}
             <div className="part-actions">
-              <Button size="sm" aria-label={`${p.builtin ? "Edit a copy of" : "Edit"} ${p.name}`} tip={p.builtin ? "A starter stays as it comes: this makes a copy of your own and opens it." : p.kind === "code" ? "Its markup and CSS." : "Opens it in the editor. Every pattern that uses it shows the change."} onClick={() => edit(p)}><Pencil size={12} aria-hidden /> {p.builtin ? "Edit a copy" : "Edit"}</Button>
+              {/* A 3D scene is changed by the person's model for now (edit_scene): its own editor comes next. */}
+              {p.kind === "scene" ? <AskModelButton size="sm" about={aboutPart(p, projectId)} /> : <Button size="sm" aria-label={`${p.builtin ? "Edit a copy of" : "Edit"} ${p.name}`} tip={p.builtin ? "A starter stays as it comes: this makes a copy of your own and opens it." : p.kind === "code" ? "Its markup and CSS." : "Opens it in the editor. Every pattern that uses it shows the change."} onClick={() => edit(p)}><Pencil size={12} aria-hidden /> {p.builtin ? "Edit a copy" : "Edit"}</Button>}
               <Menu trigger={<IconButton label={`Actions for ${p.name}`} className="part-more"><MoreHorizontal size={16} /></IconButton>} items={menuFor(p, editable)} />
             </div>
           </li>

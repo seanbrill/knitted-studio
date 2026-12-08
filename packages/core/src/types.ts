@@ -335,7 +335,8 @@ export interface Knit {
   error?: string;
 }
 
-export type PartKind = "stitches" | "code";
+/** stitches: drawn like a pattern; code: hand-written markup; scene: a 3D scene (scene-pure.ts), drawn by knitted's runtime. */
+export type PartKind = "stitches" | "code" | "scene";
 /** Where a model's call works: what the studio points at and highlights while it does. */
 export interface AgentWhere {
   projectId?: string; patternId?: string; stitchIds?: string[]; yarnId?: string; partId?: string; swatchId?: string;
@@ -445,6 +446,8 @@ export interface Part {
   /** kind "code": hand-written markup and styles, rendered in a sandbox with no script. */
   html?: string;
   css?: string;
+  /** kind "scene": the 3D scene, a description knitted draws. */
+  scene?: import("./scene-pure.ts").Scene;
   slots: PartSlot[];
   /** Width over height of the Part's box. */
   aspect: number;

@@ -1457,3 +1457,41 @@ test("drafts: made for a proposal, out of Designs until committed, one change on
   const { READ_ONLY } = await import("@knitted/mcp/tools");
   assert.ok(READ_ONLY.has("export_design") && !READ_ONLY.has("commit_draft") && !READ_ONLY.has("discard_draft"));
 });
+
+// ── 3D scenes (phase 9a): made from a preset, changed by ops, checked in words ──
+test("a model makes a 3D scene from a preset, changes it by name, and reads its checks", async () => {
+  const t = toolByName();
+  const looked = [];
+  // The engine draws in a browser (test/render/scene.test.mjs covers that): here it measures a title that leaves the frame.
+  const engine = { viewScene: async (_s, id, o) => { looked.push({ id, pictures: o.pictures }); return { picture: o.pictures ? Buffer.from("png") : null, moments: [0, 700, 1400], width: 1080, height: 1080, lengthMs: 1400, triangles: 1200, problems: [],
+    samples: [0, 700, 1400].map((ms) => ({ ms, objects: [{ name: "Title", visible: true, x0: ms ? -0.2 : 0.2, x1: 0.8, y0: 0.4, y1: 0.55, facing: 1, box: [0, 0, 0, 1, 0.2, 0.05] }] })) }; } };
+  const presets = await t.list_scene_presets.handler({});
+  assert.ok(presets.some((p) => p.id === "exploding-title" && p.slots.includes("title")));
+  const made = await t.create_scene.handler({ projectId: project.id, preset: "exploding-title", name: "Launch title", slots: { title: "Spring is here" }, colors: { Title: "accent" }, draw: "none" }, { store, engine });
+  assert.match(made.said, /Made Launch title, a 3D scene from Exploding title/);
+  assert.match(made.outline.join("\n"), /Title: text "Spring is here", in accent/);
+  assert.deepEqual(made.checks, ["Title is partly outside the frame from 0.7s."]);
+  assert.match(made.next, /Fix what the checks say with edit_scene/);
+  assert.deepEqual(looked.at(-1).pictures, false, "draw none asks for no pictures");
+  const listed = (await tools.list_parts({ projectId: project.id })).find((p) => p.id === made.id);
+  assert.equal(listed.scene, true);
+  assert.deepEqual(listed.slots, ["title"]);
+
+  const pic = await t.edit_scene.handler({ partId: made.id, ops: [{ op: "set", name: "title", size: 0.12 }, { op: "look", light: "neon" }] }, { store, engine });
+  assert.equal(pic.mime, "image/png");
+  assert.match(pic.caption, /Changed Launch title: 2 ops, now version 2/);
+  assert.match(pic.caption, /light neon/);
+  assert.match(pic.caption, /The pictures are at 0.0s, 0.7s, 1.4s, left to right/);
+  await assert.rejects(t.edit_scene.handler({ partId: made.id, ops: [{ op: "set", name: "Logo", color: "accent" }] }, { store, engine }), /Op 1 \(set\): there is no object called Logo. The scene has Title/);
+  await assert.rejects(t.create_scene.handler({ projectId: project.id, preset: "exploding-title", slots: { subtitle: "x" } }, { store, engine }), /has the slots title: not subtitle/);
+
+  const viewed = await t.view_scene.handler({ partId: made.id, draw: "none", lengthMs: 6000 }, { store, engine });
+  assert.ok(viewed.checks.includes("Nothing moves after 1.4s, and it runs 6.0s: add float or bob to the end, or end it sooner."));
+  const { READ_ONLY, TOOL_SETS } = await import("@knitted/mcp/tools");
+  assert.ok(READ_ONLY.has("view_scene") && READ_ONLY.has("list_scene_presets") && !READ_ONLY.has("edit_scene"));
+  assert.deepEqual(TOOL_SETS["3d"].filter((n) => !t[n]), [], "the 3d set names real tools");
+  // Without knitted's browser, the words still come, and say why there is no picture.
+  const noBrowser = { viewScene: async () => { throw new Error("knitted needs to download its browser before it can knit."); } };
+  const words = await t.view_scene.handler({ partId: made.id }, { store, engine: noBrowser });
+  assert.match(words.note, /could not be drawn or checked here/);
+});

@@ -37,6 +37,8 @@ export default {
   outputFileTracingIncludes: {
     "/api/fonts/[file]": ["../../packages/fonts/files/**"],
     "/api/projects/[id]/fonts.css": ["../../packages/fonts/src/**"],
+    // The 3D runtime: served to the editor here, and read by path by the engine for a knit.
+    "/api/scene-runtime.js": ["../../packages/scene/files/**"],
     "/api/renderer": [
       ...["package.json", "index.js", "index.mjs", "LICENSE", "NOTICE"].map((f) => `../../node_modules/playwright/${f}`),
       "../../node_modules/playwright-core/**",

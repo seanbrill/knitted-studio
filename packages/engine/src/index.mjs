@@ -9,3 +9,4 @@ export * from "./footage.mjs";
 export * from "./design.mjs";
 export * from "./design-bundle.mjs";
 export * from "./comments.mjs";
+export * from "./scene.mjs";

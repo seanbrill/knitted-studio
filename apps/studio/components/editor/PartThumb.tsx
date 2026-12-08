@@ -14,7 +14,7 @@ export function PartThumb({ part, swatch, projectId, width = 220, bare }: { part
   const doc = useMemo(() => {
     const inst: Stitch = { id: "i", kind: "part", x: 0, y: 0, w: 1, h: 1, locked: false, partId: part.id, overrides: {}, partSlots: part.slots };
     return pageFor({ id: "t", projectId: "", name: "", version: 1, updatedAt: "", durationMs: 0, size: { name: "t", w: W, h: H }, stitches: [inst] } as never,
-      { swatch, mode: "edit", part: () => part, fontFaces: `@import url("/api/projects/${projectId}/fonts.css");` });
+      { swatch, mode: "edit", sceneStill: true, part: () => part, fontFaces: `@import url("/api/projects/${projectId}/fonts.css");` });
   }, [part, swatch, projectId, W, H]);
   const scale = width / W;
   return (

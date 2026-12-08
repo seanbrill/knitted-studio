@@ -60,7 +60,7 @@ export function PartsPanel({ projectId, onPartsChanged }: { projectId: string; o
                 <button aria-label={`Add ${p.name}${from ? `, from ${from.split("/").join(" / ")}` : ""}`} onClick={() => insertPart(p)} style={{ position: "absolute", inset: 0, zIndex: 1, background: "transparent", border: 0, cursor: "pointer", borderRadius: "var(--radius-md)" }} />
                 <PartThumb part={p} swatch={swatch} projectId={projectId} width={208} />
                 <span className="label" aria-hidden style={{ display: "block", marginTop: 6 }}>{p.name}</span>
-                <span className="body-sm" aria-hidden style={{ color: "var(--ink-muted)" }}>{p.builtin ? "Starter" : p.projectId ? "This project" : "Library"}{p.kind === "code" ? " · code" : ""}</span>
+                <span className="body-sm" aria-hidden style={{ color: "var(--ink-muted)" }}>{p.builtin ? "Starter" : p.projectId ? "This project" : "Library"}{p.kind === "code" ? " · code" : p.kind === "scene" ? " · 3D scene" : ""}</span>
                 {from && <span aria-hidden style={{ display: "block", marginTop: 2 }}><InFolder path={from} /></span>}
               </div>
             </li>
@@ -207,7 +207,7 @@ export function PartInstanceInspector({ stitch }: { stitch: Stitch }) {
         </Field>
       ))}
       {!part.builtin && part.kind === "stitches" && <Button tip="Opens the part itself. A change there shows in every pattern that uses it." onClick={edit}>Change the part</Button>}
-      <Button onClick={detach}>Detach to edit freely</Button>
+      {part.kind !== "scene" && <Button onClick={detach}>Detach to edit freely</Button>}
     </div>
   );
 }

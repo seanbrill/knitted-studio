@@ -133,6 +133,13 @@ export function aboutRebuild(projectId: string, design: { id: string; name: stri
 }
 
 export function aboutPart(p: Part, projectId: string): About {
+  if (p.kind === "scene") return {
+    projectId, name: p.name, what: "this 3D scene",
+    context: `This is about the 3D scene "${p.name}" (${p.id}), a part. Read get_guide 3d, look at it with view_scene, change it with edit_scene, and look again until its checks are clear. Say what you changed, and which patterns it changes.`,
+    ideas: ["Use our accent colour on it", "Slow the spin down", "Make the title bigger", "Add confetti at the end"],
+    facts: [`3D scene, ${p.slots.length} ${p.slots.length === 1 ? "slot" : "slots"}, version ${p.version}`],
+    back: "Your model changes the scene itself. Every pattern that uses it shows the change.",
+  };
   return {
     projectId, name: p.name, what: "this part",
     context: `This is about the part "${p.name}" (${p.id}). Look at it with list_parts first. Say what you changed, and which patterns it changes.`,

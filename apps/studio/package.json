@@ -19,6 +19,7 @@
     "@knitted/fonts": "*",
     "@knitted/local": "*",
     "@knitted/render": "*",
+    "@knitted/scene": "*",
     "@knitted/social": "*",
     "@knitted/ui": "*",
     "next": "15.5.28",

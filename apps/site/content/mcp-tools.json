@@ -1,13 +1,13 @@
 [
   {
     "name": "get_guide",
-    "summary": "How to use knitted well, a topic at a time: the numbers and habits that make work look designed, not merely generated. Read start first, then the topic before your first task of that kind. Topics: start, patterns, motion, voice, yarn, drawing, making, designing, layers, knitting, brief, parts, posts, copywriting, organizing.",
+    "summary": "How to use knitted well, a topic at a time: the numbers and habits that make work look designed, not merely generated. Read start first, then the topic before your first task of that kind. Topics: start, patterns, motion, voice, yarn, drawing, making, designing, layers, knitting, brief, parts, 3d, posts, copywriting, organizing.",
     "params": [
       {
         "name": "topic",
         "type": "string",
         "required": false,
-        "description": "Leave out for start. One of start, patterns, motion, voice, yarn, drawing, making, designing, layers, knitting, brief, parts, posts, copywriting, organizing."
+        "description": "Leave out for start. One of start, patterns, motion, voice, yarn, drawing, making, designing, layers, knitting, brief, parts, 3d, posts, copywriting, organizing."
       }
     ]
   },
@@ -1278,6 +1278,131 @@
         "type": "string",
         "required": true,
         "description": "The project's id, like pj_01..., or its name"
+      }
+    ]
+  },
+  {
+    "name": "list_scene_presets",
+    "summary": "The 3D scenes to start from, one line each with their slots: a product turntable, a floating logo, hero shapes, orbiting cards, an exploding title, phone and laptop mockups, a mascot stage, confetti. create_scene makes one, in the brand's colours.",
+    "params": []
+  },
+  {
+    "name": "create_scene",
+    "summary": "MAKE a 3D scene from a preset (list_scene_presets): a part, drawn by knitted in the brand's colours, fonts and logo, that moves on a pattern's timeline and knits to stills and video. Answers with its outline, checks in words and pictures at its start, middle and end. slots: words for a text slot, yarn:<id> for a picture or a screen. colors: an object's colour role, by name, like {\"Logo\": \"accent\"}. aspect: its box's width over height (0.8 for a 4:5 post, 0.5625 for a story; 1 if left out). Change it with edit_scene; read get_guide 3d first.",
+    "params": [
+      {
+        "name": "projectId",
+        "type": "string",
+        "required": true,
+        "description": "The project's id, like pj_01..., or its name"
+      },
+      {
+        "name": "preset",
+        "type": "string",
+        "required": true,
+        "description": "One of turntable, floating-logo, hero-shapes, orbiting-cards, exploding-title, phone-mockup, laptop-mockup, mascot-stage, confetti."
+      },
+      {
+        "name": "name",
+        "type": "string",
+        "required": false,
+        "description": "What to call it, like \"Spring launch turntable\""
+      },
+      {
+        "name": "slots",
+        "type": "object",
+        "required": false,
+        "description": ""
+      },
+      {
+        "name": "colors",
+        "type": "object",
+        "required": false,
+        "description": ""
+      },
+      {
+        "name": "aspect",
+        "type": "number",
+        "required": false,
+        "description": ""
+      },
+      {
+        "name": "folder",
+        "type": "string",
+        "required": false,
+        "description": "The folder the scene goes in, as a path from the top of its section, like Royalty free music/Lo-fi. Made when it is not there. Left out, the top."
+      },
+      {
+        "name": "draw",
+        "type": "string",
+        "required": false,
+        "description": "full (the default): pictures at its start, middle and end, with the checks. none: the outline and the checks in words only.. One of full, none."
+      }
+    ]
+  },
+  {
+    "name": "edit_scene",
+    "summary": "CHANGE a 3D scene: ops, all or none, by object name. knitted lays things out (arrange, on the floor), frames them (camera frame \"fit\") and lights them; you say what goes where. Each op is one of: add {object: {name, shape, size?, place?: {at?: [x, y, z], on?: \"floor\"}, turn?: [x, y, z] degrees, stretch?: [x, y, z], material?: {color: a colour role, finish}}, parent?}; set {name, rename?, shape?, size?, at?, turn?, stretch?, color?, finish?}; remove {name}; arrange {names, as: row | circle | grid | stack, gap?}; camera {preset?: front | three-quarter | top | low | close, fov?, frame?: \"fit\" or names}; look {light?: studio | soft | dramatic | neon | sunset | night, background?: a colour role, transparent or yarn:<id>, floor?: none | shadow | reflective}; animate {target: a name or \"camera\", preset: spin | float | bob | pop-in | assemble | explode | wave | follow-path | play | orbit-camera | dolly-in, startMs, endMs, ease?, params?}; clear {target}. Shapes: box, sphere, cylinder, cone, torus, capsule, plane, blob, group, or {text, font?: display | body, depth?, slot?}, {logo: true, depth?}, {svg: yarn:<id>, depth?}, {picture: yarn:<id>, slot?, card?}, {device: phone | laptop | tablet, screen: yarn:<id>, slot?}, {particles: confetti | sparkles | dust, count?, seed?}. Sizes are shares of the frame's height (0.4 is 40%); places are in those units too, from the middle. Every pattern that uses the scene shows the change. Answers as create_scene does.",
+    "params": [
+      {
+        "name": "partId",
+        "type": "string",
+        "required": true,
+        "description": "The scene: its id, from create_scene or list_parts, or its name"
+      },
+      {
+        "name": "ops",
+        "type": "object[]",
+        "required": true,
+        "description": ""
+      },
+      {
+        "name": "projectId",
+        "type": "string",
+        "required": false,
+        "description": "For a library scene: whose brand to draw it in"
+      },
+      {
+        "name": "draw",
+        "type": "string",
+        "required": false,
+        "description": "full (the default): pictures at its start, middle and end, with the checks. none: the outline and the checks in words only.. One of full, none."
+      }
+    ]
+  },
+  {
+    "name": "view_scene",
+    "summary": "LOOK at a 3D scene: pictures at its start, middle and end, and checks in words a model that cannot see pictures can use: what leaves the frame and when, words too small to read or turned away, objects inside each other, a scene still for too long, too many triangles. overrides: its slots filled as a pattern fills them. lengthMs: how long the pattern it goes in runs. draw none: the words only.",
+    "params": [
+      {
+        "name": "partId",
+        "type": "string",
+        "required": true,
+        "description": "The scene: its id or its name"
+      },
+      {
+        "name": "projectId",
+        "type": "string",
+        "required": false,
+        "description": "For a library scene: whose brand to draw it in"
+      },
+      {
+        "name": "overrides",
+        "type": "object",
+        "required": false,
+        "description": ""
+      },
+      {
+        "name": "lengthMs",
+        "type": "number",
+        "required": false,
+        "description": ""
+      },
+      {
+        "name": "draw",
+        "type": "string",
+        "required": false,
+        "description": "full (the default): pictures at its start, middle and end, with the checks. none: the outline and the checks in words only.. One of full, none."
       }
     ]
   },

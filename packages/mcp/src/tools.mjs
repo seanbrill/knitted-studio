@@ -19,11 +19,11 @@
 
 import { checkLayers, outlineLayers, componentFinder, blockLines, findBlock, slotsOf, slotWords, applyCommand, claimTexts, findSection, findTab, noSuchSection, sectionsOn, styleOf, frameSize, DESIGN_DEVICES, TOKEN_NAMES, instanceOf, joinFolder, motionLint, sceneChange, parentOf, partFromStitches, preflight, uniqueSlotName, checkPost, metricsLine, COLOR_ROLES, FOLDER_SECTIONS, PLATFORMS, PRESETS, SIZES, KNIT_SIZES, sizeNamed, CommandSchema } from "@knitted/core";
 import { GUIDE, GUIDE_TOPICS } from "./guide.mjs";
-import { LIBRARY_ID, briefDiff, describeAutomation, isLinkedInPage, unstyledClasses } from "@knitted/core";
+import { LIBRARY_ID, briefDiff, describeAutomation, isLinkedInPage, unstyledClasses, SCENE_PRESETS, SCENE_OPS, SceneProblem, applySceneOps, outlineScene, sceneChecks, sceneDuration, sceneFromPreset, sceneObjects } from "@knitted/core";
 import { briefsWaiting, commitDraft, createAutomation, discardDraft, getRun, listAutomations, listDrafts, listRuns } from "@knitted/core/node";
 import { basename } from "node:path";
 import { resolveDesign } from "./resolve.mjs";
-import { nameSession, setYarnScope, activeSwatch, cancelPost, createPost, getAccount, getPost, listAccounts, listPosts, postInsights, validatePost, cleanFolder, cropToYarn, getBrief, pdfText, readWebsite, setProfile, viewVideo, viewYarn, createFolder, createPart, editPart, partUsage, createSwatch, createSwatchFromProposal, folderCounts, getKnit, getPart, getYarn, setKnitFavorite, setKnitPost, setKnitTags, importYarn, importYarnFromPath, importYarnFromUrl, searchStock, addStock, saveDrawing, drawSheet, planGeneration, startGeneration, createCopy, createDesign, changeDesign, codeHash, getDesign, listDesigns, withPieces, listComments, replyComment, knitPath, listFolders, listKnits, countKnits, changedSince, withVersions, listParts, listYarn, moveAllToFolder, proposeFromWebsite, renameFolder, setCopyText, uploadTempPath, updateYarn, ensureBuiltinParts, SUPPORTED } from "@knitted/core/node";
+import { nameSession, setYarnScope, activeSwatch, cancelPost, createPost, getAccount, getPost, listAccounts, listPosts, postInsights, validatePost, cleanFolder, cropToYarn, getBrief, pdfText, readWebsite, setProfile, viewVideo, viewYarn, createFolder, createPart, editPart, updatePart, partUsage, createSwatch, createSwatchFromProposal, folderCounts, getKnit, getPart, getYarn, setKnitFavorite, setKnitPost, setKnitTags, importYarn, importYarnFromPath, importYarnFromUrl, searchStock, addStock, saveDrawing, drawSheet, planGeneration, startGeneration, createCopy, createDesign, changeDesign, codeHash, getDesign, listDesigns, withPieces, listComments, replyComment, knitPath, listFolders, listKnits, countKnits, changedSince, withVersions, listParts, listYarn, moveAllToFolder, proposeFromWebsite, renameFolder, setCopyText, uploadTempPath, updateYarn, ensureBuiltinParts, SUPPORTED } from "@knitted/core/node";
 
 const obj = (properties, required = []) => ({ type: "object", properties, required, additionalProperties: false });
 const str = (description) => ({ type: "string", description });
@@ -62,7 +62,7 @@ function into(store, projectId, library, reference) {
   return LIBRARY_ID;
 }
 
-export const READ_ONLY = new Set(["get_guide", "get_studio_info", "set_session_name", "list_projects", "get_project", "list_yarn", "view_yarn", "get_brand_guidelines", "get_brief", "read_website", "list_patterns", "get_pattern", "describe_pattern", "list_parts", "list_presets", "list_voices", "preview_pattern", "check_pattern", "check_claims", "get_job", "list_knits", "list_folders", "list_social_accounts", "list_posts", "post_insights", "search_stock", "view_sheet", "list_designs", "get_design", "view_design", "export_design", "list_comments", "view_comment", "list_blocks", "list_automations", "get_automation_run"]);
+export const READ_ONLY = new Set(["list_scene_presets", "view_scene", "get_guide", "get_studio_info", "set_session_name", "list_projects", "get_project", "list_yarn", "view_yarn", "get_brand_guidelines", "get_brief", "read_website", "list_patterns", "get_pattern", "describe_pattern", "list_parts", "list_presets", "list_voices", "preview_pattern", "check_pattern", "check_claims", "get_job", "list_knits", "list_folders", "list_social_accounts", "list_posts", "post_insights", "search_stock", "view_sheet", "list_designs", "get_design", "view_design", "export_design", "list_comments", "view_comment", "list_blocks", "list_automations", "get_automation_run"]);
 
 // When the process answering started. A build made after it means an older copy is answering.
 const STARTED_AT = new Date(Date.now() - process.uptime() * 1000).toISOString();
@@ -247,6 +247,41 @@ async function lookAt(engine, store, designId, o, max) {
   try { return await engine.forModel(await engine.renderDesign(store, designId, o), max ? { max } : undefined); }
   catch (e) { if (browserGate(e?.message)) return null; throw e; }
 }
+/**
+ * A scene Part as a model checks it: its outline, the checks in words, and (unless `draw` is
+ * "none") pictures at its start, middle and end. Without knitted's browser, the words alone.
+ */
+async function sceneAnswer(engine, store, part, { projectId, draw = "full", said, overrides, lengthMs }) {
+  const outline = outlineScene(part.scene);
+  const home = part.projectId ?? projectId;
+  let v = null, why = "";
+  if (!home) why = "It is a library scene: give projectId to draw it, and check it, in that project's brand.";
+  else {
+    try { v = await engine.viewScene(store, part.id, { projectId: home, overrides, pictures: draw !== "none" }); }
+    catch (e) { if (browserGate(e?.message)) why = `It could not be drawn or checked here: ${e.message}`; else throw e; }
+  }
+  const checks = v ? sceneChecks(part.scene, v.samples, { triangles: v.triangles, problems: v.problems, lengthMs }) : [];
+  const end = sceneDuration(part.scene);
+  const next = checks.length ? "Fix what the checks say with edit_scene, then look again."
+    : `Put it in a pattern with insert_part (x 0, y 0, w 1 fills the frame), and give the pattern ${end ? `at least ${(end / 1000).toFixed(1)}s (its last move ends there)` : "the length it needs"}.`;
+  const words = [said, "", ...outline, "", v ? (checks.length ? `Checks:\n${checks.map((c) => `- ${c}`).join("\n")}` : "Checks: none. Everything stays in the frame, words are big enough and face the camera, and nothing is inside anything else.") : why].join("\n");
+  if (v?.picture && draw !== "none") {
+    const at = v.moments.map((t) => `${(t / 1000).toFixed(1)}s`).join(", ");
+    return { __image: v.picture.toString("base64"), mime: "image/png", caption: `${words}\nThe pictures are at ${at}, left to right, ${v.width}x${v.height}. ${next}`, id: part.id };
+  }
+  return { said, id: part.id, outline, ...(v ? { checks } : { note: why }), next };
+}
+/** A scene by its id, or by its name in the project (or the library). */
+function sceneNamed(store, ref, projectId) {
+  try { return getPart(store, ref); } catch (e) { if (e?.kind !== "not_found") throw e; }
+  const rows = store.db.prepare("select id, project_id from parts where kind = 'scene' and lower(name) = lower(?)").all(String(ref).trim());
+  const here = projectId ? rows.filter((r) => r.project_id === projectId || r.project_id == null) : rows;
+  if (here.length === 1) return getPart(store, here[0].id);
+  throw new Error(here.length ? `${here.length} scenes are called ${ref}: give its id, from list_parts.` : `No 3D scene called ${JSON.stringify(String(ref))}: list_parts lists the parts, a scene marked scene: true.`);
+}
+const SCENE_DRAW = { type: "string", enum: ["full", "none"], description: "full (the default): pictures at its start, middle and end, with the checks. none: the outline and the checks in words only." };
+const SCENE_OP_WORDS = "Each op is one of: add {object: {name, shape, size?, place?: {at?: [x, y, z], on?: \"floor\"}, turn?: [x, y, z] degrees, stretch?: [x, y, z], material?: {color: a colour role, finish}}, parent?}; set {name, rename?, shape?, size?, at?, turn?, stretch?, color?, finish?}; remove {name}; arrange {names, as: row | circle | grid | stack, gap?}; camera {preset?: front | three-quarter | top | low | close, fov?, frame?: \"fit\" or names}; look {light?: studio | soft | dramatic | neon | sunset | night, background?: a colour role, transparent or yarn:<id>, floor?: none | shadow | reflective}; animate {target: a name or \"camera\", preset: spin | float | bob | pop-in | assemble | explode | wave | follow-path | play | orbit-camera | dolly-in, startMs, endMs, ease?, params?}; clear {target}. Shapes: box, sphere, cylinder, cone, torus, capsule, plane, blob, group, or {text, font?: display | body, depth?, slot?}, {logo: true, depth?}, {svg: yarn:<id>, depth?}, {picture: yarn:<id>, slot?, card?}, {device: phone | laptop | tablet, screen: yarn:<id>, slot?}, {particles: confetti | sparkles | dust, count?, seed?}. Sizes are shares of the frame's height (0.4 is 40%); places are in those units too, from the middle.";
+
 /**
  * A frame checked in words, for a model that reads them and cannot see the picture: its size as
  * drawn, what is cut off or reaches past its edge, boxes that paint but have no size, classes no
@@ -730,7 +765,7 @@ export const TOOLS = [
 
   // ── parts and motion ──
   { name: "list_parts", description: "Reusable parts you can insert: lower thirds, quotes, price tags and the project's own. Each lists its slots.", inputSchema: obj({ projectId: PROJECT }, ["projectId"]),
-    async handler({ projectId }, { store }) { ensureBuiltinParts(store); return listParts(store, projectId).map((p) => ({ id: p.id, name: p.name, category: p.category, slots: p.slots.map((s) => `${s.name}${s.locked ? " [locked]" : ""}`), aspect: +p.aspect.toFixed(2), ...(p.builtin ? { starter: true } : !p.projectId ? { library: true } : {}), ...(p.kind === "code" ? { code: true } : {}), ...filed(p) })); } },
+    async handler({ projectId }, { store }) { ensureBuiltinParts(store); return listParts(store, projectId).map((p) => ({ id: p.id, name: p.name, category: p.category, slots: p.slots.map((s) => `${s.name}${s.locked ? " [locked]" : ""}`), aspect: +p.aspect.toFixed(2), ...(p.builtin ? { starter: true } : !p.projectId ? { library: true } : {}), ...(p.kind === "code" ? { code: true } : p.kind === "scene" ? { scene: true } : {}), ...filed(p) })); } },
   { name: "insert_part", description: "Put a part into a pattern. Then fill its slots with fill_slots using `instance.slot`.", inputSchema: obj({ patternId: PATTERN, partId: str("From list_parts"), slot: str("A name for this instance"), x: { type: "number" }, y: { type: "number" }, w: { type: "number" }, overrides: { type: "object", additionalProperties: { type: "string" } } }, ["patternId", "partId"]),
     async handler({ patternId, partId, slot, x = 0.1, y = 0.7, w = 0.6, overrides = {} }, { store }) {
       const part = getPart(store, partId); const p = store.getPattern(patternId);
@@ -767,6 +802,38 @@ export const TOOLS = [
       const p = editPart(store, partId, projectId);
       const used = partUsage(store, partId).length;
       return { patternId: p.id, name: p.name, size: `${p.size.w}x${p.size.h}`, stitches: p.stitches.map((s) => s.slot ?? s.id), usedIn: `${used} ${used === 1 ? "pattern" : "patterns"}` };
+    } },
+  // ── 3D scenes: a kind of part, a description knitted draws ──
+  { name: "list_scene_presets", description: "The 3D scenes to start from, one line each with their slots: a product turntable, a floating logo, hero shapes, orbiting cards, an exploding title, phone and laptop mockups, a mascot stage, confetti. create_scene makes one, in the brand's colours.", inputSchema: obj({}),
+    async handler() { return SCENE_PRESETS.map((p) => ({ id: p.id, name: p.name, about: p.about, slots: p.slots, lengthMs: sceneDuration(p.scene) })); } },
+  { name: "create_scene", description: "MAKE a 3D scene from a preset (list_scene_presets): a part, drawn by knitted in the brand's colours, fonts and logo, that moves on a pattern's timeline and knits to stills and video. Answers with its outline, checks in words and pictures at its start, middle and end. slots: words for a text slot, yarn:<id> for a picture or a screen. colors: an object's colour role, by name, like {\"Logo\": \"accent\"}. aspect: its box's width over height (0.8 for a 4:5 post, 0.5625 for a story; 1 if left out). Change it with edit_scene; read get_guide 3d first.", inputSchema: obj({ projectId: PROJECT, preset: { type: "string", enum: SCENE_PRESETS.map((p) => p.id) }, name: str("What to call it, like \"Spring launch turntable\""), slots: { type: "object", additionalProperties: { type: "string" } }, colors: { type: "object", additionalProperties: { type: "string", enum: COLOR_ROLES } }, aspect: { type: "number" }, folder: FOLDER("the scene"), draw: SCENE_DRAW }, ["projectId", "preset"]),
+    async handler({ projectId, preset, name, slots = {}, colors = {}, aspect = 1, folder, draw }, { store, engine }) {
+      const p = SCENE_PRESETS.find((x) => x.id === preset);
+      let scene;
+      try {
+        scene = sceneFromPreset(preset, slots);
+        const ops = Object.entries(colors).map(([n, color]) => ({ op: "set", name: n, color }));
+        if (ops.length) scene = applySceneOps(scene, ops);
+      } catch (e) { throw e instanceof SceneProblem ? new Error(e.message) : e; }
+      const part = createPart(store, projectId, { name: name || p.name, description: p.about, category: "motion", kind: "scene", scene, aspect, folder }, "model");
+      return sceneAnswer(engine, store, part, { projectId, draw, said: `Made ${part.name}, a 3D scene from ${p.name} (${part.id}).` });
+    } },
+  { name: "edit_scene", description: `CHANGE a 3D scene: ops, all or none, by object name. knitted lays things out (arrange, on the floor), frames them (camera frame "fit") and lights them; you say what goes where. ${SCENE_OP_WORDS} Every pattern that uses the scene shows the change. Answers as create_scene does.`, inputSchema: obj({ partId: str("The scene: its id, from create_scene or list_parts, or its name"), ops: { type: "array", items: { type: "object" } }, projectId: str("For a library scene: whose brand to draw it in"), draw: SCENE_DRAW }, ["partId", "ops"]),
+    async handler({ partId, ops, projectId, draw }, { store, engine }) {
+      const part = sceneNamed(store, partId, projectId);
+      if (part.kind !== "scene") throw new Error(`${part.name} is not a 3D scene: edit_part changes a part of stitches.`);
+      if (!Array.isArray(ops) || !ops.length) throw new Error(`Give ops, like [{"op": "set", "name": "${sceneObjects(part.scene)[0]?.name ?? "Logo"}", "color": "accent"}]. They are ${SCENE_OPS.join(", ")}.`);
+      let scene;
+      try { scene = applySceneOps(part.scene, ops); } catch (e) { throw e instanceof SceneProblem ? new Error(e.message) : e; }
+      const saved = updatePart(store, part.id, { scene });
+      const used = partUsage(store, part.id).length;
+      return sceneAnswer(engine, store, saved, { projectId, draw, said: `Changed ${saved.name}: ${ops.length} op${ops.length === 1 ? "" : "s"}, now version ${saved.version}${used ? `, in ${used} pattern${used === 1 ? "" : "s"}` : ""}.` });
+    } },
+  { name: "view_scene", description: "LOOK at a 3D scene: pictures at its start, middle and end, and checks in words a model that cannot see pictures can use: what leaves the frame and when, words too small to read or turned away, objects inside each other, a scene still for too long, too many triangles. overrides: its slots filled as a pattern fills them. lengthMs: how long the pattern it goes in runs. draw none: the words only.", inputSchema: obj({ partId: str("The scene: its id or its name"), projectId: str("For a library scene: whose brand to draw it in"), overrides: { type: "object", additionalProperties: { type: "string" } }, lengthMs: { type: "number" }, draw: SCENE_DRAW }, ["partId"]),
+    async handler({ partId, projectId, overrides, lengthMs, draw }, { store, engine }) {
+      const part = sceneNamed(store, partId, projectId);
+      if (part.kind !== "scene") throw new Error(`${part.name} is not a 3D scene: preview_pattern shows a pattern that uses it.`);
+      return sceneAnswer(engine, store, part, { projectId, draw, overrides, lengthMs, said: `${part.name}, a 3D scene, version ${part.version}, ${(sceneDuration(part.scene) / 1000).toFixed(1)}s of movement.` });
     } },
   { name: "list_presets", description: "The animation presets available to set_motion.", inputSchema: obj({}),
     async handler() { return PRESETS.map((p) => ({ id: p.id, label: p.label, kind: p.kind, defaultMs: p.defaultMs, ...(p.text ? { onlyText: true } : {}), ...(p.image ? { onlyImages: true } : {}) })); } },
@@ -1210,6 +1277,8 @@ export const TOOL_SETS = {
   patterns: ["describe_pattern", "fill_slots", "update_stitch", "preview_pattern", "check_pattern", "knit_pattern", "list_yarn", "get_brief", "get_brand_guidelines", "set_knit_post", "check_claims", "get_guide"],
   // Nothing open yet: finding the way to a pattern, a design or a knit.
   start: ["list_projects", "get_project", "list_patterns", "describe_pattern", "list_designs", "list_knits", "set_knit_post", "check_claims", "get_brief", "get_brand_guidelines", "get_guide"],
+  // 3D scenes: made, changed and checked, then put in a pattern and knitted.
+  "3d": ["list_projects", "get_project", "get_guide", "get_brand_guidelines", "list_yarn", "list_parts", "list_scene_presets", "create_scene", "edit_scene", "view_scene", "list_patterns", "insert_part", "preview_pattern", "knit_pattern"],
   "design-code": ["get_guide", "get_studio_info", "list_projects", "create_project", "get_project", "list_yarn", "view_yarn", "import_yarn", "import_yarn_file", "get_brand_guidelines", "propose_swatch", "get_brief", "set_profile", "read_website", "capture_website", "list_designs", "get_design", "create_design", "set_design_frame", "arrange_design", "view_design", "list_comments", "view_comment", "reply_comment"],
 };
 /** Sets sent with SHORT's words: for a model on the person's own computer, which pays for every one. */

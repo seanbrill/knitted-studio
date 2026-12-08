@@ -11,6 +11,7 @@
     "@knitted/render": "*",
     "@knitted/fonts": "*",
     "sharp": "*",
-    "@knitted/voice": "*"
+    "@knitted/voice": "*",
+    "@knitted/scene": "*"
   }
 }

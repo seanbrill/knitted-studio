@@ -11,7 +11,7 @@ export const GET = route(async (_: Request, { params }: Ctx) => ok(listParts(sto
 const Slot = z.object({ name: z.string().max(41), kind: z.enum(["text", "image"]), default: z.string().max(2000).optional(), locked: z.boolean() });
 const Create = z.object({
   name: z.string().max(120), description: z.string().max(400).optional(), category: z.enum(["text", "media", "motion", "frame", "cta", "other"]).optional(),
-  kind: z.enum(["stitches", "code"]).optional(), stitches: z.array(StitchSchema).max(60).optional(), html: z.string().max(60_000).optional(), css: z.string().max(60_000).optional(),
+  kind: z.enum(["stitches", "code", "scene"]).optional(), scene: z.unknown().optional(), stitches: z.array(StitchSchema).max(60).optional(), html: z.string().max(60_000).optional(), css: z.string().max(60_000).optional(),
   slots: z.array(Slot).max(24).optional(), aspect: z.number().optional(), durationMs: z.number().optional(), scope: z.enum(["project", "library"]).optional(),
   file: z.unknown().optional(), folder: z.string().max(400).optional(),
 });

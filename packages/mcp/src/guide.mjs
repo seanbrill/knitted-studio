@@ -283,6 +283,19 @@ A part is a reusable piece, like a lower third, a quote card, a price tag or the
 - create_part makes one from stitches already in a pattern (replace: true swaps them for a linked copy). Slots stay slots, locks stay locks.
 - edit_part changes one of the person's own parts: it gives a patternId, and the usual pattern tools change the part through it. Its frame is the part's box. Every pattern that uses the part shows the change; the person accepts it in each. Starter parts are duplicated first; code parts are not edited this way.`,
 
+  "3d": `# 3D scenes
+
+A 3D scene is a part: a description knitted draws with three.js, in the brand's colours, fonts and logo. You never write WebGL. It moves on the pattern's timeline and knits to stills and video like everything else.
+- Start from a preset (list_scene_presets, then create_scene). A preset already looks designed: change it with edit_scene rather than building from nothing.
+- One main object. A title, a product or the logo, big and clear; anything else small and in the brand's quieter colours.
+- Sizes are shares of the frame's height: 0.4 is 40% of it. Words need 0.08 or more to be read on a phone; a title 0.12 to 0.2.
+- Let knitted lay things out: arrange {names, as: row | circle | grid | stack}, place {on: "floor"}, and the camera's frame "fit" keeps everything in. Move by small amounts (at [0.2, 0, 0] is a fifth of the frame's height to the right).
+- Colours by role (primary, accent, text, neutral), never hex, so a new swatch restyles the scene. Finishes: matte, gloss, metal, glass, clay, toon, glow.
+- Motion that starts and settles: pop-in, assemble or follow-path to arrive, then a slow float or bob; a spin of whole turns ends where it began. Keep words still and facing the camera long enough to read.
+- Slots: a text slot and picture slots ({picture: "", slot: "product"}) are filled per pattern, like any part's. Pictures are yarn:<id>; the logo is {logo: true}, from the Swatch.
+- Check before you hand it over: view_scene draws it at its start, middle and end and says in words what is wrong (out of the frame, too small, turned away, inside each other, still for too long). With draw "none" it gives the words alone.
+- In a pattern: insert_part with x 0, y 0, w 1 fills the frame. Its clock starts when its stitch comes in. Give the pattern at least the scene's length.`,
+
   posts: `# Posts: what goes with a knit
 
 A knit is posted with a caption, hashtags and maybe a track. Write them in the brand's voice (get_brand_guidelines), true to the Brief, and read the copywriting topic first:

@@ -32,6 +32,15 @@ On the Parts page, **Edit** opens one of your Parts in the editor. Its canvas is
 
 Your model changes one of your Parts with `edit_part`, through the same tools it uses on a Pattern.
 
+## 3D scenes
+
+A 3D scene is a Part too: a product turning on a stand, the logo floating, soft shapes drifting, cards circling, a title that assembles, a phone or a laptop with a picture on its screen, confetti. knitted draws it in the brand's colours, fonts and logo, lit and framed, and it moves on the Pattern's timeline: it starts when its Stitch comes in, scrubbing moves it, and it knits to stills and videos like everything else, the same frames every time.
+
+- Your model makes one from a preset with `create_scene`, changes it with `edit_scene` (by the names of the things in it: "make Title bigger", "Logo in the accent colour"), and checks it with `view_scene`, which also says in words what is wrong: something leaving the frame, words too small to read or turned away, two things inside each other. Choose **Ask your model** on the scene in Parts. Its own editor comes in a later release.
+- Its slots work like any Part's: a title, a picture on a card or on a phone's screen, filled in each Pattern its own way.
+- Add it to a Pattern from the Parts panel. To fill the frame, make it the frame's size.
+- In Parts and in lists, a scene is drawn once as a picture; in the editor it is drawn live.
+
 ## Sorting them
 
 Your own Parts can be sorted into folders on the Parts page. See [Folders](/docs/folders/). **To library** puts a Part in the library, and every project's Parts list it, marked Library.

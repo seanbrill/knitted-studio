@@ -100,6 +100,10 @@ const SAY = {
   insert_part: (a, c) => `Adding ${c.part ? quote(c.part) : "a part"} to ${c.p}`,
   create_part: (a, c) => `Making a part, ${quote(a.name)}, from ${c.p}`,
   edit_part: (a, c) => `Opening ${c.part ? quote(c.part) : "a part"} to change it`,
+  list_scene_presets: () => "Looking at the 3D scenes",
+  create_scene: (a) => `Making a 3D scene, ${quote(a.name ?? a.preset ?? "Scene")}`,
+  edit_scene: (a, c) => { const n = Array.isArray(a.ops) ? a.ops.length : 0; return `Changing ${c.part ? quote(c.part) : "a 3D scene"}, ${n} change${n === 1 ? "" : "s"}`; },
+  view_scene: (a, c) => `Looking at ${c.part ? quote(c.part) : "a 3D scene"}`,
   list_presets: () => "Looking at the animations",
   set_motion: (a, c) => `Animating ${a.stitch} on ${c.p}`,
   list_voices: () => "Looking at the voices",
@@ -193,7 +197,7 @@ export function endOf(name, a, out, store) {
   if ((name === "add_stock" || name === "draw_svg" || name === "generate_image" || name === "generate_video") && out?.id) where.yarnId = out.id;
   if ((name === "import_yarn" || name === "import_yarn_file" || name === "crop_to_yarn") && out?.id) { where.yarnId = out.id; where.section = out.in === "reference" || a.reference ? "reference" : undefined; }
   if (name === "propose_swatch" && out?.id) where.swatchId = out.id;
-  if (name === "create_part" && out?.id) where.partId = out.id;
+  if ((name === "create_part" || name === "create_scene") && out?.id) where.partId = out.id;
   if (name === "create_design" && out?.id) where.designId = out.id;
   // Committed, it is on the sheet it went into; discarded, there is nowhere to follow it to.
   if (name === "commit_draft" && out?.designId) { where.designId = out.designId; where.frameIds = Object.values(out.frames ?? {}); }

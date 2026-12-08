@@ -16,7 +16,8 @@ export function thumbContext(projectId: string, { swatch, yarn, parts }: Look) {
   const yarnById = new Map(yarn.map((y) => [y.id, y]));
   const partById = new Map(parts.map((p) => [p.id, p]));
   return {
-    swatch, mode: "edit" as const,
+    // A 3D scene on a card is drawn once and kept as a picture: a list of live ones would run out of WebGL.
+    swatch, mode: "edit" as const, sceneStill: true,
     yarn: (id: string) => {
       const y = yarnById.get(id);
       return y && !y.deletedAt ? { url: y.kind === "image" && y.meta.thumb ? yarnPictureUrl(y) : yarnFileUrl(y), kind: y.kind, mime: y.mime, width: y.width, height: y.height, meta: y.meta, posterUrl: y.meta.thumb ? yarnThumbUrl(y) : undefined } : undefined;

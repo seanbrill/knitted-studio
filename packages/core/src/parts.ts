@@ -6,15 +6,17 @@ import { NotFoundError, ValidationError, type Store } from "./store.ts";
 import type { Actor, Part, PartCategory, PartKind, PartSlot, Pattern, Stitch } from "./types.ts";
 import { editorFromPart, hasLintErrors, lintCodePart, partFromEditor } from "./parts-pure.ts";
 import { cleanFolder, fileInto } from "./folders.ts";
+import { cleanScene, sceneDuration, sceneSlots, SceneProblem, type Scene } from "./scene-pure.ts";
 
 type Row = Record<string, unknown>;
 const CATEGORIES: PartCategory[] = ["text", "media", "motion", "frame", "cta", "other"];
 
 function toPart(r: Row): Part {
-  const data = JSON.parse(r.data as string) as { stitches: Stitch[]; html?: string; css?: string };
+  const data = JSON.parse(r.data as string) as { stitches: Stitch[]; html?: string; css?: string; scene?: Scene };
   return {
     id: r.id as string, projectId: (r.project_id as string) ?? null, builtin: !!r.builtin, name: r.name as string, description: r.description as string,
     category: r.category as PartCategory, tags: JSON.parse(r.tags as string), kind: r.kind as PartKind, stitches: data.stitches ?? [], html: data.html, css: data.css,
+    ...(data.scene ? { scene: data.scene } : {}),
     slots: JSON.parse(r.slots as string) as PartSlot[], aspect: Number(r.aspect), durationMs: Number(r.duration_ms), version: Number(r.version),
     folder: (r.folder as string) ?? "", createdAt: r.created_at as string, updatedAt: r.updated_at as string,
   };
@@ -50,26 +52,36 @@ export function ensureBuiltinParts(store: Store): void {
 export interface PartInput {
   name: string; description?: string; category?: PartCategory; tags?: string[]; kind?: PartKind;
   stitches?: Stitch[]; html?: string; css?: string; slots?: PartSlot[]; aspect?: number; durationMs?: number; folder?: string;
+  /** kind "scene": the scene. Its slots are read from it, and its length is its last clip's end. */
+  scene?: unknown;
 }
 
-function clean(i: PartInput): Required<Omit<PartInput, "html" | "css" | "folder">> & { html?: string; css?: string } {
+type Clean = Required<Omit<PartInput, "html" | "css" | "folder" | "scene">> & { html?: string; css?: string; scene?: Scene };
+const dataOf = (c: Clean) => JSON.stringify({ stitches: c.stitches, html: c.html, css: c.css, ...(c.scene ? { scene: c.scene } : {}) });
+
+function clean(i: PartInput): Clean {
   const name = String(i.name ?? "").trim().replace(/\s+/g, " ");
   if (!name) throw new ValidationError("Give the part a name.");
   if (name.length > 80) throw new ValidationError("That part name is too long. Keep it under 80 characters.");
-  const kind: PartKind = i.kind === "code" ? "code" : "stitches";
-  if (kind === "code") {
+  const kind: PartKind = i.kind === "code" ? "code" : i.kind === "scene" ? "scene" : "stitches";
+  let scene: Scene | undefined;
+  if (kind === "scene") {
+    try { scene = cleanScene(i.scene); } catch (e) { throw e instanceof SceneProblem ? new ValidationError(e.message) : e; }
+    if (!scene.objects.length) throw new ValidationError("A scene needs at least one object in it.");
+  } else if (kind === "code") {
     const lint = lintCodePart(i.html ?? "", i.css ?? "");
     if (hasLintErrors(lint)) throw new ValidationError(lint.find((l) => l.level === "error")!.message);
     if (!(i.html ?? "").trim()) throw new ValidationError("A code part needs some markup.");
   } else if (!(i.stitches?.length)) throw new ValidationError("A part needs at least one stitch in it.");
-  const slots = (i.slots ?? []).slice(0, 24).map((s) => {
+  // A scene's slots are its objects' own; which of them are locked is kept.
+  const slots = (scene ? sceneSlots(scene, (i.slots ?? []).filter((s) => s.locked).map((s) => s.name)) : i.slots ?? []).slice(0, 24).map((s) => {
     if (!/^[a-z][a-z0-9_]{0,40}$/.test(s.name)) throw new ValidationError(`"${s.name}" is not a slot name. Use lowercase letters, numbers and underscores, like headline.`);
     return { name: s.name, kind: s.kind === "image" ? "image" as const : "text" as const, default: s.default, locked: !!s.locked };
   });
   if (new Set(slots.map((s) => s.name)).size !== slots.length) throw new ValidationError("Two slots have the same name. Each slot needs its own.");
   const aspect = Number(i.aspect ?? 1);
   if (!(aspect > 0.05 && aspect < 50)) throw new ValidationError("That shape is too extreme. The part's width over height has to be between 0.05 and 50.");
-  return { name, description: String(i.description ?? "").slice(0, 400), category: CATEGORIES.includes(i.category as PartCategory) ? i.category as PartCategory : "other", tags: (i.tags ?? []).slice(0, 12), kind, stitches: i.stitches ?? [], html: i.html, css: i.css, slots, aspect, durationMs: Math.max(0, Math.round(i.durationMs ?? 0)) };
+  return { name, description: String(i.description ?? "").slice(0, 400), category: CATEGORIES.includes(i.category as PartCategory) ? i.category as PartCategory : "other", tags: (i.tags ?? []).slice(0, 12), kind, stitches: scene ? [] : i.stitches ?? [], html: scene ? undefined : i.html, css: scene ? undefined : i.css, ...(scene ? { scene } : {}), slots, aspect, durationMs: scene ? sceneDuration(scene) : Math.max(0, Math.round(i.durationMs ?? 0)) };
 }
 
 export function createPart(store: Store, projectId: string | null, input: PartInput, actor: Actor = "human"): Part {
@@ -79,7 +91,7 @@ export function createPart(store: Store, projectId: string | null, input: PartIn
   const id = newId("pa"), t = new Date().toISOString();
   store.write(() => {
     store.db.prepare("insert into parts (id, project_id, builtin, name, description, category, tags, kind, data, slots, aspect, duration_ms, version, folder, created_at, updated_at) values (?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)")
-      .run(id, projectId, c.name, c.description, c.category, JSON.stringify(c.tags), c.kind, JSON.stringify({ stitches: c.stitches, html: c.html, css: c.css }), JSON.stringify(c.slots), c.aspect, c.durationMs, fileInto(store, projectId, "parts", input.folder), t, t);
+      .run(id, projectId, c.name, c.description, c.category, JSON.stringify(c.tags), c.kind, dataOf(c), JSON.stringify(c.slots), c.aspect, c.durationMs, fileInto(store, projectId, "parts", input.folder), t, t);
     if (projectId) store.logRow(projectId, actor, "part.created", c.name, null);
   });
   return getPart(store, id);
@@ -91,7 +103,7 @@ export function updatePart(store: Store, id: string, patch: Partial<PartInput>):
   if (cur.builtin) throw new ValidationError("The starter parts are read-only. Duplicate one to make it yours.");
   const c = clean({ ...cur, ...patch });
   store.write(() => store.db.prepare("update parts set name = ?, description = ?, category = ?, tags = ?, kind = ?, data = ?, slots = ?, aspect = ?, duration_ms = ?, version = version + 1, updated_at = ? where id = ?")
-    .run(c.name, c.description, c.category, JSON.stringify(c.tags), c.kind, JSON.stringify({ stitches: c.stitches, html: c.html, css: c.css }), JSON.stringify(c.slots), c.aspect, c.durationMs, new Date().toISOString(), id));
+    .run(c.name, c.description, c.category, JSON.stringify(c.tags), c.kind, dataOf(c), JSON.stringify(c.slots), c.aspect, c.durationMs, new Date().toISOString(), id));
   return getPart(store, id);
 }
 
@@ -121,7 +133,8 @@ export function deletePart(store: Store, id: string): { usedIn: number } {
 export function editPart(store: Store, id: string, projectId: string): Pattern {
   const part = getPart(store, id);
   if (part.builtin) throw new ValidationError("The starter parts are read-only. Edit a copy to make it yours.");
-  if (part.kind !== "stitches") throw new ValidationError("A part written in code is edited as code, on the Parts page.");
+  if (part.kind === "code") throw new ValidationError("A part written in code is edited as code, on the Parts page.");
+  if (part.kind === "scene") throw new ValidationError("A 3D scene is not edited in the pattern editor: your model changes it (edit_scene).");
   const home = part.projectId ?? projectId;
   store.getProject(home);
   const row = store.db.prepare("select id, project_id from patterns where part_id = ? order by updated_at desc limit 1").get(id) as Row | undefined;
@@ -158,7 +171,7 @@ export function setPartScope(store: Store, id: string, projectId: string | null)
 // ── a Part as a plain file, so people can share them ─────────────────────────
 export function exportPart(store: Store, id: string) {
   const p = getPart(store, id);
-  return { format: "knitted-part", version: 1, part: { name: p.name, description: p.description, category: p.category, tags: p.tags, kind: p.kind, stitches: p.stitches, html: p.html, css: p.css, slots: p.slots, aspect: p.aspect, durationMs: p.durationMs } };
+  return { format: "knitted-part", version: 1, part: { name: p.name, description: p.description, category: p.category, tags: p.tags, kind: p.kind, stitches: p.stitches, html: p.html, css: p.css, ...(p.scene ? { scene: p.scene } : {}), slots: p.slots, aspect: p.aspect, durationMs: p.durationMs } };
 }
 /** A part from a file, into `folder` in Parts. Where it was filed where it came from is not in the file. */
 export function importPart(store: Store, projectId: string | null, file: unknown, folder?: string): Part {

@@ -248,3 +248,30 @@ test("a code part renders inside a sandbox with no script and a CSP, and an inje
   assert.match(srcdoc, /Content-Security-Policy/);
   assert.doesNotMatch(srcdoc.replace(/&lt;script&gt;/g, ""), /<script/i, "the injected script is text, not markup");
 });
+
+// ── a 3D scene is a part too (phase 9a) ──────────────────────────────────────
+test("a scene part keeps its scene, reads its slots from it, and is changed by its model, not the editor", async () => {
+  const { sceneFromPreset } = await import("../src/index.ts");
+  const scene = sceneFromPreset("confetti", { title: "Hooray" });
+  const p = createPart(store, project.id, { name: "Party", kind: "scene", scene, aspect: 0.8, slots: [{ name: "title", kind: "text", locked: true }] });
+  assert.equal(p.kind, "scene");
+  assert.deepEqual(p.slots, [{ name: "title", kind: "text", default: "Hooray", locked: true }], "its slots are its scene's, and a lock asked for is kept");
+  assert.equal(p.durationMs, 800, "its length is its last clip's end");
+  assert.deepEqual(p.stitches, []);
+  assert.equal(getPart(store, p.id).scene.objects[0].shape.text, "Hooray");
+  assert.throws(() => createPart(store, project.id, { name: "Bad", kind: "scene", scene: { objects: [{ name: "A", shape: "pyramid" }] } }), (e) => e instanceof ValidationError && /A's shape is one of box/.test(e.message));
+  assert.throws(() => createPart(store, project.id, { name: "Empty", kind: "scene", scene: { objects: [] } }), /at least one object/);
+  const next = updatePart(store, p.id, { scene: { ...scene, look: { ...scene.look, light: "neon" } } });
+  assert.equal(next.version, 2);
+  assert.equal(next.scene.look.light, "neon");
+  assert.throws(() => editPart(store, p.id, project.id), /A 3D scene is not edited in the pattern editor/);
+  const again = importPart(store, project.id, exportPart(store, p.id));
+  assert.equal(again.kind, "scene");
+  assert.deepEqual(again.scene.objects.map((o) => o.name), ["Title", "Confetti"]);
+  // Drawn into a page: a host the runtime finds, with the brand and its clock's start.
+  const html = pageFor({ id: "t", projectId: project.id, name: "t", version: 1, updatedAt: "", durationMs: 800, size: { name: "s", w: 1080, h: 1350 }, stitches: [{ id: "i", kind: "part", x: 0, y: 0, w: 1, h: 1, locked: false, partId: p.id, overrides: { title: "Yay" }, partSlots: p.slots }] }, { part: () => getPart(store, p.id), sceneRuntime: "file:///x/scene-runtime.js" });
+  assert.match(html, /class="kn-scene" data-from="0" data-cfg="/);
+  assert.match(html, /&quot;text&quot;:&quot;Yay&quot;/, "the instance's slot is filled in");
+  assert.match(html, /const SCENE_RUNTIME = "file:\/\/\/x\/scene-runtime.js"/);
+  assert.doesNotMatch(pageFor({ id: "t", projectId: project.id, name: "t", version: 1, updatedAt: "", durationMs: 0, size: { name: "s", w: 10, h: 10 }, stitches: [] }, {}), /scene-runtime/, "a knit with no runtime given loads none");
+});

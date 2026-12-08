@@ -14,7 +14,7 @@ const BANNED = [
 ];
 
 export default tseslint.config(
-  { ignores: ["**/node_modules/**", "**/.next/**", "**/out/**", "dist/**", "claude-workspace/**", "**/next-env.d.ts"] },
+  { ignores: ["**/node_modules/**", "**/.next/**", "**/out/**", "dist/**", "claude-workspace/**", "**/next-env.d.ts", "packages/scene/files/**"] },
   ...tseslint.configs.recommended,
   {
     languageOptions: { globals: { ...globals.node, ...globals.browser } },
