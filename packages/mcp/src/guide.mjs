@@ -160,7 +160,7 @@ The person sees each drawing marked as drawn by their model, with what they aske
 
 generate_image and generate_video make new photos and clips with the person's own provider key, set in Settings, Photos and video. They cost the person real money, so choose the cheapest way that serves the post:
 - An icon, a badge, a flat illustration: draw_svg. It is free, and stays sharp.
-- The brand's character or mascot in a new pose: make_pose, from its pictures, checked against them (get_guide characters).
+- The brand's character or mascot in a new pose: make_pose, from its pictures, checked against them (get_guide characters). As a 3D model, to place in a 3D scene: make_3d_model.
 - A real photo of something common (coffee, a beach, hands typing): search_stock. It is free.
 - The brand's own product, mascot or place in a new scene, or something no stock has: generate_image, from their pictures.
 - Movement nothing else has: generate_video.
@@ -198,6 +198,13 @@ A new pose (make_pose):
 3. background: clear for a cut-out to place on anything (the default), a colour, or a scene in words.
 4. It shows you the tries, A to D, and what the check said of each: on-model, or what is off ("C changed the scarf to blue"). The check is the person's Claude looking at the tries beside the pictures. It is advice: say it, and let the person choose.
 5. keep_pose with the letters they pick. Keep an off-model try only when the person says so. asRefs: true adds kept tries to its pictures, so later poses can follow them: only on-model ones.
+
+A 3D model of it (make_3d_model), with the person's Tripo or Meshy key:
+1. It is made from its front picture (Tripo), or up to four pictures, front first (Meshy). A character drawn standing, arms a little out from its body, on a plain background, makes the best model.
+2. Run it with estimate: true first and say the price; ask the person before making it. It takes a few minutes.
+3. It is rigged with Mixamo's bones, so it can be posed, unless the provider says it cannot be. It goes in Yarn under Characters/<its name>/3D and becomes the character's model.
+4. It is drawn from the front, the side and the back and checked against its pictures, like a pose. Say what the check said; the person decides whether to keep using it.
+5. Put it in a 3D scene as an object with shape {"model": "yarn:<its id>"}. view_yarn draws it again.
 
 Never change a character's rules to fit a try. Never draw another business's character, or a real person.`,
 

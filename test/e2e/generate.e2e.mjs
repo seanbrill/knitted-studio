@@ -76,7 +76,7 @@ test("with no key, Make says which key to add, and where", async () => {
 });
 
 test("Settings, Photos and video: a Google key is saved and tested, and never comes back", async () => {
-  await page.getByRole("heading", { name: "Make photos and video" }).waitFor();
+  await page.getByRole("heading", { name: "Make photos, video and 3D models" }).waitFor();
   const g = page.getByRole("region", { name: /^Google Gemini/ });
   await g.getByText(/no free tier/).waitFor();
   await g.getByLabel("Google Gemini key").fill(KEY);

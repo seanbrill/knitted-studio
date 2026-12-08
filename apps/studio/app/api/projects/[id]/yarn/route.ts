@@ -1,6 +1,7 @@
 import { cleanFolder, cleanShelf, importYarn, listYarn, uploadTempPath, DEFAULT_MAX_BYTES } from "@knitted/core/node";
 import { fail, ok, route, store } from "@/lib/server";
 import { bodyToFile } from "@/lib/upload-stream";
+import { withModelThumb } from "@/lib/model-thumb";
 
 export const dynamic = "force-dynamic";
 type Ctx = { params: Promise<{ id: string }> };
@@ -33,6 +34,6 @@ export const POST = route(async (req: Request, { params }: Ctx) => {
     if (req.signal.aborted) return new Response(null, { status: 499 });
     throw e;
   }
-  const r = await importYarn(s, id, tmp, filename, { folder, shelf });
+  const r = await withModelThumb(s, await importYarn(s, id, tmp, filename, { folder, shelf }));
   return ok(r, r.existing ? 200 : 201);
 });

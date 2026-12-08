@@ -41,7 +41,7 @@ export interface Swatch {
   updatedAt: string;
 }
 
-export type YarnKind = "image" | "video" | "audio" | "font" | "copy" | "pdf";
+export type YarnKind = "image" | "video" | "audio" | "font" | "copy" | "pdf" | "model";
 /** Where a file is kept: Yarn, to use in patterns, or the Brief's reference, for a model to look at. */
 export type Shelf = "yarn" | "reference";
 
@@ -126,6 +126,8 @@ export interface YarnMeta {
   made?: MadeBy;
   /** Plain-language problems found at import, shown beside the file. */
   warnings?: string[];
+  /** A 3D model (.glb): its triangles, its clips by name, and its rig, if it has one. */
+  model?: { triangles: number; clips: string[]; bones: number; rigged: boolean; skeleton: "mixamo" | "other" | null };
 }
 
 /**

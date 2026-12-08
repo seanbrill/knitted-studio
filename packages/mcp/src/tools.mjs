@@ -21,8 +21,8 @@ import { checkLayers, outlineLayers, componentFinder, blockLines, findBlock, slo
 import { GUIDE, GUIDE_TOPICS } from "./guide.mjs";
 import { LIBRARY_ID, briefDiff, describeAutomation, isLinkedInPage, unstyledClasses, SCENE_PRESETS, SCENE_OPS, SceneProblem, applySceneOps, outlineScene, sceneChecks, sceneDuration, sceneFromPreset, sceneObjects } from "@knitted/core";
 import { briefsWaiting, commitDraft, createAutomation, discardDraft, getRun, listAutomations, listDrafts, listRuns } from "@knitted/core/node";
-import { characterIn, createCharacter, cutOutYarn, keepPoses, listCharacters, planPose, poseJob, poseSheet, startPose, updateCharacter } from "@knitted/core/node";
-import { CHARACTER_VIEWS, GEN_SOURCES } from "@knitted/core";
+import { characterIn, createCharacter, cutOutYarn, keepPoses, listCharacters, make3dJob, plan3d, planPose, poseJob, poseSheet, start3d, startPose, updateCharacter } from "@knitted/core/node";
+import { CHARACTER_VIEWS, GEN_SOURCES, MODEL3D_SOURCES, modelWords } from "@knitted/core";
 import { basename } from "node:path";
 import { resolveDesign } from "./resolve.mjs";
 import { nameSession, setYarnScope, activeSwatch, cancelPost, createPost, getAccount, getPost, listAccounts, listPosts, postInsights, validatePost, cleanFolder, cropToYarn, getBrief, pdfText, readWebsite, setProfile, viewVideo, viewYarn, createFolder, createPart, editPart, updatePart, partUsage, createSwatch, createSwatchFromProposal, folderCounts, getKnit, getPart, getYarn, setKnitFavorite, setKnitPost, setKnitTags, importYarn, importYarnFromPath, importYarnFromUrl, searchStock, addStock, saveDrawing, editDrawing, readDrawing, drawingMorph, drawSheet, planGeneration, startGeneration, createCopy, createDesign, changeDesign, codeHash, getDesign, listDesigns, withPieces, listComments, replyComment, knitPath, listFolders, listKnits, countKnits, changedSince, withVersions, listParts, listYarn, moveAllToFolder, proposeFromWebsite, renameFolder, setCopyText, uploadTempPath, updateYarn, ensureBuiltinParts, SUPPORTED } from "@knitted/core/node";
@@ -408,7 +408,15 @@ const tagList = (tags) => { if (tags !== undefined && !(Array.isArray(tags) && t
 /** What an import added. The same file twice is the same Yarn, so the tags asked for land on the one there, and it stays where it is filed. */
 function added(store, r, tags) {
   const y = r.existing && tags?.length ? updateYarn(store, r.yarn.id, { tags: [...r.yarn.tags, ...tags] }) : r.yarn;
-  return { id: y.id, name: y.name, kind: y.kind, tags: y.tags, ...filed(y), existing: r.existing };
+  const model = y.kind === "model" && y.meta.model ? { model: modelWords(y.meta.model), ...(y.meta.warnings?.length ? { warnings: y.meta.warnings } : {}) } : {};
+  return { id: y.id, name: y.name, kind: y.kind, tags: y.tags, ...filed(y), existing: r.existing, ...model };
+}
+
+/** A 3D model just added gets its picture in Yarn, drawn by the engine; one that cannot be drawn says so. */
+async function withModelThumb(store, engine, r) {
+  if (r.yarn.kind !== "model" || r.yarn.meta.thumb) return r;
+  try { return { ...r, yarn: await engine.drawModelThumb(store, r.yarn.id) }; }
+  catch (e) { return { ...r, yarn: { ...r.yarn, meta: { ...r.yarn.meta, warnings: [...(r.yarn.meta.warnings ?? []), `It could not be drawn: ${String(e?.message ?? e).slice(0, 200)}`] } } }; }
 }
 
 /** generate_image and generate_video: plan it, make it as a job, wait, and show what came back. */
@@ -466,6 +474,32 @@ async function poseShown(store, jobId) {
   ].join("\n");
   try { const sheet = await poseSheet(store, jobId); return { __image: sheet.data.toString("base64"), mime: sheet.mime, caption, jobId }; }
   catch { return { jobId, said: caption }; }
+}
+
+/** A 3D model drawn from the front, the side and the back, with what it is in words. */
+async function modelShown(store, engine, y, said) {
+  const m = y.meta.model;
+  const words = `${said}${m ? `, ${modelWords(m)}` : ""}${m?.skeleton === "mixamo" ? ", with Mixamo's bones, so it can be posed" : m?.rigged ? ", with a rig whose bones are not Mixamo's" : ""}.${m?.clips.length ? ` Its clips: ${m.clips.slice(0, 12).join(", ")}.` : ""}`;
+  try {
+    const v = await engine.viewModel(store, y.id, { views: ["front", "side", "back"], size: 512 });
+    const sheet = await engine.modelSheet(v.views);
+    return { __image: sheet.toString("base64"), mime: "image/png", caption: `${words} Drawn from the front, the side and the back.${v.problems.length ? ` ${v.problems.join(" ")}` : ""}`, id: y.id };
+  } catch (e) { return { id: y.id, name: y.name, said: `${words} It could not be drawn here: ${String(e?.message ?? e).slice(0, 200)}` }; }
+}
+
+/** A finished Make a 3D model as the model sees it: the model drawn, the check and the notes in words. */
+async function model3dShown(store, engine, jobId) {
+  const r = make3dJob(store, jobId);
+  const y = getYarn(store, r.yarn.id);
+  const check = !r.check ? "" : r.check.onModel === true ? ` The check: on-model. ${r.check.summary}` : r.check.onModel === false ? ` The check: OFF-MODEL. ${r.check.summary}` : ` The check could not say. ${r.check.summary}`;
+  const said = [
+    `Made ${y.name} (${y.id}) with ${MODEL3D_SOURCES[r.provider]?.name ?? r.provider} for $${r.cost.toFixed(2)}, in ${y.folder ?? "Yarn"}.${check}${r.check ? ` Checked by ${r.check.by} for $${r.check.cost.toFixed(3)}.` : ""}`,
+    r.setAsModel ? `It is ${r.characterName}'s 3D model now.` : "",
+    ...r.notes,
+    'Show the person it, and what the check said. Put it in a 3D scene with create_scene or change_scene, as an object with shape {"model": "yarn:<its id>"}.',
+  ].filter(Boolean).join("\n");
+  const shown = await modelShown(store, engine, y, "Its model");
+  return shown.__image ? { ...shown, caption: `${said}\n${shown.caption}`, jobId } : { jobId, id: y.id, said: `${said}\n${shown.said}` };
 }
 
 /** import_yarn with a yarnId: a piece of copy gets new text, and the name, tags and folder given. */
@@ -570,12 +604,12 @@ export const TOOLS = [
     async handler({ projectId, yarnId }, { store }) { const p = store.updateProject(projectId, { coverYarnId: yarnId || null }, "model"); return { id: p.id, picture: p.coverYarnId }; } },
 
   // ── yarn ──
-  { name: "list_yarn", description: "List the files (Yarn) in a project: images, video, audio, fonts, PDFs and saved copy. Filter by kind, tag, a search word or a folder. Use a Yarn name or id when filling an image slot. The Library's files, which every project shares (a logo, a font used for every brand), come after the project's own, marked library: true, unless a folder is given. With reference: true, the Brief's reference instead: files about the business to look at with view_yarn, like pictures of its website.", inputSchema: obj({ projectId: PROJECT, kind: { type: "string", enum: ["image", "video", "audio", "font", "copy", "pdf"] }, tag: str("Only Yarn with this tag"), q: str("Search the names"), folder: str("Only Yarn in this folder and the folders inside it, like Royalty free music"), reference: REFERENCE }, ["projectId"]),
+  { name: "list_yarn", description: "List the files (Yarn) in a project: images, video, audio, fonts, PDFs, 3D models and saved copy. Filter by kind, tag, a search word or a folder. Use a Yarn name or id when filling an image slot. The Library's files, which every project shares (a logo, a font used for every brand), come after the project's own, marked library: true, unless a folder is given. With reference: true, the Brief's reference instead: files about the business to look at with view_yarn, like pictures of its website.", inputSchema: obj({ projectId: PROJECT, kind: { type: "string", enum: ["image", "video", "audio", "font", "copy", "pdf", "model"], description: "model: 3D models (.glb)" }, tag: str("Only Yarn with this tag"), q: str("Search the names"), folder: str("Only Yarn in this folder and the folders inside it, like Royalty free music"), reference: REFERENCE }, ["projectId"]),
     async handler({ projectId, kind, tag, q, folder, reference }, { store }) {
-      return listYarn(store, projectId, { kind, tag, q, folder, shelf: reference ? "reference" : "yarn" }).slice(0, 60).map((y) => ({ id: y.id, name: y.name, kind: y.kind, tags: y.tags, ...(y.projectId === LIBRARY_ID && projectId !== LIBRARY_ID ? { library: true } : {}), ...filed(y), ...(y.width ? { size: `${y.width}x${y.height}` } : {}), ...(y.kind === "pdf" ? { pages: y.meta.pages ?? 1 } : {}), ...(y.meta.site ? { page: y.meta.site.url, device: y.meta.site.device } : {}), ...(y.durationMs ? { seconds: +(y.durationMs / 1000).toFixed(1) } : {}), ...(y.kind === "copy" ? { text: untrusted(`yarn:${y.name}`, (y.meta.text ?? "").slice(0, 800)) } : {}), ...(y.meta.warnings?.length ? { warnings: y.meta.warnings } : {}) }));
+      return listYarn(store, projectId, { kind, tag, q, folder, shelf: reference ? "reference" : "yarn" }).slice(0, 60).map((y) => ({ id: y.id, name: y.name, kind: y.kind, tags: y.tags, ...(y.projectId === LIBRARY_ID && projectId !== LIBRARY_ID ? { library: true } : {}), ...filed(y), ...(y.width ? { size: `${y.width}x${y.height}` } : {}), ...(y.kind === "pdf" ? { pages: y.meta.pages ?? 1 } : {}), ...(y.kind === "model" && y.meta.model ? { model: modelWords(y.meta.model) } : {}), ...(y.meta.site ? { page: y.meta.site.url, device: y.meta.site.device } : {}), ...(y.durationMs ? { seconds: +(y.durationMs / 1000).toFixed(1) } : {}), ...(y.kind === "copy" ? { text: untrusted(`yarn:${y.name}`, (y.meta.text ?? "").slice(0, 800)) } : {}), ...(y.meta.warnings?.length ? { warnings: y.meta.warnings } : {}) }));
     } },
   { name: "import_yarn", description: "Add a file to a project's Yarn from a public web address: an image, a video, a sound, a font (to use it in a swatch), a PDF or a text file. Or save a piece of text as reusable copy. A file on this computer goes in with import_yarn_file instead. A file that is already there is not added twice: you get the one there, with these tags added. To bring a piece of copy up to date, give its yarnId with the new text: it keeps its id, and no second copy is saved beside it.", inputSchema: obj({ projectId: PROJECT, url: str(`A public https link to a ${SUPPORTED} file`), text: str("Copy to save, instead of a file"), yarnId: str("A piece of copy already in Yarn, by its id, to give it this text instead of saving new copy"), name: str("What to call it"), tags: { type: "array", items: { type: "string" }, description: "Tags to give it, like [\"product\"], so a slot can take `tag:product`" }, folder: FOLDER("it"), reference: REFERENCE, library: { type: "boolean", description: "Into the Library, which every project shares, instead of this project's Yarn: for what every brand uses" } }, ["projectId"]),
-    async handler({ projectId: asked, url, text, yarnId, name, tags, folder, reference, library }, { store }) {
+    async handler({ projectId: asked, url, text, yarnId, name, tags, folder, reference, library }, { store, engine }) {
       tagList(tags);
       const projectId = into(store, asked, library, reference);
       if (yarnId) return newText(store, { projectId, yarnId, text, name, tags, folder });
@@ -584,12 +618,12 @@ export const TOOLS = [
       if (text) r = await createCopy(store, projectId, { name: name ?? (reference ? "Note" : "Saved text"), text, tags, folder, shelf }, "model");
       else if (url) r = await importYarnFromUrl(store, projectId, url, { name, tags, folder, shelf, actor: "model" });
       else throw new Error("Give a url to fetch, or text to save. For a file on this computer, use import_yarn_file.");
-      return added(store, r, tags);
+      return added(store, await withModelThumb(store, engine, r), tags);
     } },
   { name: "import_yarn_file", description: `Add a file on this computer to a project's Yarn, by its whole path, like /Users/you/Pictures/hero.png: an image, a video, a sound, a font, a PDF or a text file, for one that has no public address. It is copied in, and the file on the computer is left as it is. A file that is already there is not added twice: you get the one there, with these tags added. Hidden folders and files, like ~/.ssh or .env, are not read. The studio reads the computer it runs on: when you are on another one, publish the file at a public address and use import_yarn with its url.`, inputSchema: obj({ projectId: PROJECT, path: str(`The whole path of a ${SUPPORTED} on this computer`), name: str("What to call it, instead of the file's own name"), tags: { type: "array", items: { type: "string" }, description: "Tags to give it, like [\"product\"], so a slot can take `tag:product`" }, folder: FOLDER("it"), reference: REFERENCE, library: { type: "boolean", description: "Into the Library, which every project shares, instead of this project's Yarn: for what every brand uses" } }, ["projectId", "path"]),
-    async handler({ projectId, path, name, tags, folder, reference, library }, { store }) {
+    async handler({ projectId, path, name, tags, folder, reference, library }, { store, engine }) {
       tagList(tags);
-      return added(store, await importYarnFromPath(store, into(store, projectId, library, reference), path, { name, tags, folder, shelf: reference ? "reference" : "yarn", actor: "model" }), tags);
+      return added(store, await withModelThumb(store, engine, await importYarnFromPath(store, into(store, projectId, library, reference), path, { name, tags, folder, shelf: reference ? "reference" : "yarn", actor: "model" })), tags);
     } },
   { name: "draw_svg", description: "DRAW a picture as SVG and keep it in Yarn: an icon, a set of icons for a website, a mascot in a new pose, a badge, a divider. Give shapes and knitted computes their exact paths (stars, polygons, rings, arcs, arrows, speech bubbles, badges, ribbons, waves, blobs, smooth curves through points, words in the brand's own font as outlines) and ops over them (union, subtract, intersect, exclude, offset, outline a stroke, smooth, mirror, align, distribute). Or write the markup (svg), or both: shapes go in after it. A colour can be a role of the brand, \"role:primary\": the drawing then follows the brand when its Swatch changes. Every element gets a readable id, for edit_svg. It is optimised, checked in words (too many points, edges between pixels at 24, strokes off the set's style, colours not the brand's) and drawn back on white and on dark, and at 16 to 64 pixels when square, so you SEE it before the person does. redraw with its id draws it again in place. Read get_guide drawing first.", inputSchema: obj({ projectId: PROJECT,
     shapes: { type: "array", maxItems: 300, items: { type: "object" }, description: "Shapes in order, back to front. Each { shape, its numbers, id, fill, stroke, width, cap, join, opacity, rotate }, or { op, of, id }. at is a shape's middle [x, y], in the viewBox's units; angles are degrees, 0 up, clockwise. circle {at, r}; ellipse {at, rx, ry}; rect {at, w, h, round}; polygon {at, r, sides, round, turn}; star {at, r, points, inner (0 to 1), round, turn}; ring {at, r, thickness}; arc {at, r, from, to, thickness}; arrow {from, to, thickness, head}; bubble {at, w, h, round, tail: [x, y] outside it}; badge {at, r, bumps, depth, zigzag}; ribbon {at, w, h, notch}; wave {at, w, h, waves, amp, seed, fillTo: bottom|top|none}; blob {at, r, points, wobble, seed}; curve {points, closed, tension}; line {points, closed}; path {d}; text {text, at, size, font: display|body, weight, anchor: start|middle|end}. Ops: union, subtract, intersect, exclude {of: [ids]}; offset {of, by}; outline {of} (a stroke made a filled shape); smooth {of}; mirror {of, axis: x|y, about}; align {of: [ids], to: left|center|right|top|middle|bottom}; distribute {of: [ids], axis}. A shape an op uses is not drawn itself, unless keep: true." },
@@ -690,6 +724,27 @@ export const TOOLS = [
       const r = await keepPoses(store, jobId, letters, { asRefs: asRefs === true, actor: "model" });
       return { kept: r.kept.map((y) => ({ id: y.id, name: y.name, ...filed(y) })), ...(asRefs ? { pictures: r.character.refs.length } : {}), ...(r.notes.length ? { notes: r.notes } : {}), id: r.kept[0]?.id };
     } },
+  { name: "make_3d_model", description: "MAKE a 3D model of a character from its pictures, with the person's Tripo or Meshy key: textured, and rigged with Mixamo's bones so it can be posed. It is kept in Yarn under Characters/<its name>/3D, becomes the character's model, and is drawn from the front, the side and the back and checked against its pictures with the person's Claude when their key is set. It needs a front picture. It COSTS the person money, about $0.55 with Tripo and $0.72 with Meshy: estimate: true says the price first; ask the person before making it. It takes a few minutes.", inputSchema: obj({
+    projectId: PROJECT, character: str("Its id or name"), provider: { type: "string", enum: ["tripo", "meshy"], description: "The one with a key if left out, Tripo first" },
+    rig: { type: "boolean", description: "Default true: rigged, so it can be posed" }, pictures: { type: "array", maxItems: 4, items: { type: "string" }, description: "Which of its pictures, by Yarn id, the front first. Left out: its front, three-quarter, side and back. Tripo uses the front alone" },
+    setAsModel: { type: "boolean", description: "Default true: it becomes the character's 3D model" }, name: str("What to call it: \"<its name>, 3D\" if left out"),
+    estimate: { type: "boolean", description: "Only say what it would make and cost" }, wait: { type: "boolean", description: "Default true: wait for it, up to 5 minutes" },
+  }, ["projectId", "character"]),
+    async handler({ projectId, character, provider, rig, pictures, setAsModel, name, estimate, wait = true }, { store, engine, checkPose }) {
+      const c = characterIn(store, projectId, character);
+      const input = { provider, rig, refs: pictures, setAsModel, name, actor: "model" };
+      if (estimate) {
+        const p = await plan3d(store, c.id, input);
+        return { would: p.say, costUsd: Math.round(p.cost * 100) / 100, sends: p.refs.map((r) => ({ yarnId: r.yarnId, view: r.view })), checked: checkPose ? "drawn from the front, the side and the back, and checked by the person's Claude when their key is set, for a few cents more" : "no: there is no model here that can see. Look at it with view_yarn beside its pictures yourself." };
+      }
+      const deps = { views: async (id, views) => (await engine.viewModel(store, id, { views, size: 768 })).views, thumb: (id) => engine.drawModelThumb(store, id), check: checkPose ?? null };
+      const { job, say } = await start3d(store, c.id, input, deps);
+      if (!wait) return { jobId: job.id, making: say, next: "get_job with waitSeconds until it is done: its result has the model's id and what the check said. Then view_yarn to look at it" };
+      const j = await settled(store, job.id, 5 * 60_000);
+      if (j.status === "failed") throw new Error(j.error ?? "The model could not be made.");
+      if (j.status !== "done") return { jobId: j.id, status: j.status, making: say, next: "Still making: get_job with waitSeconds: 120, then view_yarn with its id" };
+      return model3dShown(store, engine, job.id);
+    } },
   { name: "cut_out", description: "CUT OUT a picture's background, kept as a NEW picture in Yarn beside it, made from it: a character or a product on a plain background, ready to put on anything. The original stays as it is. It works on a background of one plain colour all round; a busy one is refused in words. outline: a sticker edge round it; shadow: a soft one under it. Free: it runs on this computer.", inputSchema: obj({
     yarnId: str("The picture, from list_yarn"), edges: { type: "boolean", description: "A softer edge, for fur and hair" }, shadow: { type: "boolean", description: "A soft shadow under it" },
     outline: { type: "string", enum: ["none", "thin", "thick"], description: "A sticker outline: none if left out" }, outlineColor: str("The outline's colour as #rrggbb: white if left out"),
@@ -728,8 +783,8 @@ export const TOOLS = [
     } },
   { name: "tag_yarn", description: "Set the tags on a piece of Yarn. Tags let a batch pick from a group, like `tag:product`.", inputSchema: obj({ yarnId: str("The yarn id"), tags: { type: "array", items: { type: "string" } } }, ["yarnId", "tags"]),
     async handler({ yarnId, tags }, { store }) { return { id: yarnId, tags: updateYarn(store, yarnId, { tags }).tags }; } },
-  { name: "view_yarn", description: "LOOK at any file in Yarn or the reference, to know what it is when its name does not say: a picture, a page of a PDF, or a VIDEO as a sheet of frames from across it, each marked with its time (give from and to, in seconds, to look closer at a part); for audio, its length and how loud it is over time. A picture much taller than it is wide, like a whole web page, comes a part at a time from the top: the caption gives the box for the next part. Give box to look closely at one part. For a PDF's words, or a piece of copy, text: true reads them instead.", inputSchema: obj({ yarnId: str("From list_yarn"), page: { type: "number", description: "A PDF's page, from 1" }, box: BOX, text: { type: "boolean", description: "Read the words of a PDF or a piece of copy, instead of looking" }, from: { type: "number", description: "A video: look from this second" }, to: { type: "number", description: "A video: look up to this second" }, frames: { type: "number", description: "A video: how many frames, 1 to 16 (9 if left out)" } }, ["yarnId"]),
-    async handler({ yarnId, page, box, text, from, to, frames }, { store }) {
+  { name: "view_yarn", description: "LOOK at any file in Yarn or the reference, to know what it is when its name does not say: a picture, a page of a PDF, a 3D model drawn from the front, the side and the back, or a VIDEO as a sheet of frames from across it, each marked with its time (give from and to, in seconds, to look closer at a part); for audio, its length and how loud it is over time. A picture much taller than it is wide, like a whole web page, comes a part at a time from the top: the caption gives the box for the next part. Give box to look closely at one part. For a PDF's words, or a piece of copy, text: true reads them instead.", inputSchema: obj({ yarnId: str("From list_yarn"), page: { type: "number", description: "A PDF's page, from 1" }, box: BOX, text: { type: "boolean", description: "Read the words of a PDF or a piece of copy, instead of looking" }, from: { type: "number", description: "A video: look from this second" }, to: { type: "number", description: "A video: look up to this second" }, frames: { type: "number", description: "A video: how many frames, 1 to 16 (9 if left out)" } }, ["yarnId"]),
+    async handler({ yarnId, page, box, text, from, to, frames }, { store, engine }) {
       const y = getYarn(store, yarnId);
       if (y.kind === "video" && !text) {
         const v = await viewVideo(store, yarnId, { fromMs: from != null ? from * 1000 : undefined, toMs: to != null ? to * 1000 : undefined, frames });
@@ -742,6 +797,7 @@ export const TOOLS = [
         return { id: y.id, name: y.name, kind: "audio", seconds: y.durationMs ? +(y.durationMs / 1000).toFixed(1) : null, tags: y.tags, loudness: seg.length ? `How loud, in eighths from start to end (0 quiet, 9 loudest): ${seg.join(" ")}` : "Not measured", note: "Sound cannot be listened to here. Go by its length, how its loudness moves (steady music, speech with pauses, a short effect), its name and tags, and ask the person when it matters." };
       }
       if (y.kind === "copy") return { id: y.id, name: y.name, text: untrusted(`yarn:${y.name}`, (y.meta.text ?? "").slice(0, 40_000)) };
+      if (y.kind === "model" && !text) return modelShown(store, engine, y, `${y.name}: a 3D model`);
       if (text) {
         if (y.kind !== "pdf") throw new Error(`${y.name} is a ${y.kind} with no words to read. Leave out text to look at it.`);
         const pages = await pdfText(store, y);
@@ -829,7 +885,7 @@ export const TOOLS = [
         by: b.by, builtAt: b.builtAt, ...(b.notes ? { notes: b.notes } : {}),
         ...(b.source.kind ? { from: b.source.kind === "site" ? `${b.source.url ?? "a website"}, ${b.source.pages?.length ?? 0} pages` : "written by the person" } : {}),
         website: b.site.url ?? null, ...(b.site.syncedAt ? { synced: b.site.syncedAt } : {}),
-        reference: ref.slice(0, 60).map((y) => ({ id: y.id, name: y.name, kind: y.kind, ...filed(y), ...(y.kind === "pdf" ? { pages: y.meta.pages ?? 1 } : {}), ...(y.meta.site ? { page: y.meta.site.url, device: y.meta.site.device } : {}) })),
+        reference: ref.slice(0, 60).map((y) => ({ id: y.id, name: y.name, kind: y.kind, ...filed(y), ...(y.kind === "pdf" ? { pages: y.meta.pages ?? 1 } : {}), ...(y.kind === "model" && y.meta.model ? { model: modelWords(y.meta.model) } : {}), ...(y.meta.site ? { page: y.meta.site.url, device: y.meta.site.device } : {}) })),
         ...(ref.length > 60 ? { more: `${ref.length - 60} more: list_yarn with reference: true and a folder or a search finds them.` } : {}),
         ...(!b.profile ? { next: b.site.url ? "There is no profile yet. The person can build one in the Brief tab with Sync." : "There is no profile yet. Ask the person for their website, or what to know about the business." } : {}),
       };
@@ -1087,7 +1143,7 @@ export const TOOLS = [
       if (browserGate(r.error)) r.error += CHECK_STILL_WORKS;
       return r;
     } },
-  { name: "get_job", description: "Check on a job: a knit, a voiceover, pictures of a website, photos or a video being made, or a character's new pose. Give waitSeconds to wait for it to finish, rather than calling again and again: every call re-reads the whole conversation, which costs the person.", inputSchema: obj({ jobId: str("From knit_pattern, synthesize_voiceover or capture_website"), waitSeconds: { type: "number", minimum: 0, maximum: 300, description: "Wait up to this long for it to finish before answering" } }, ["jobId"]),
+  { name: "get_job", description: "Check on a job: a knit, a voiceover, pictures of a website, photos or a video being made, a character's new pose, or its 3D model. Give waitSeconds to wait for it to finish, rather than calling again and again: every call re-reads the whole conversation, which costs the person.", inputSchema: obj({ jobId: str("From knit_pattern, synthesize_voiceover, capture_website, make_pose or make_3d_model"), waitSeconds: { type: "number", minimum: 0, maximum: 300, description: "Wait up to this long for it to finish before answering" } }, ["jobId"]),
     async handler({ jobId, waitSeconds = 0 }, { store }) { const j = waitSeconds > 0 ? await settled(store, jobId, Math.min(300, waitSeconds) * 1000) : store.getJob(jobId); return { jobId: j.id, status: j.status, progress: j.progress && { done: j.progress.done, total: j.progress.total, current: j.progress.current }, result: j.result, error: j.error }; } },
   { name: "cancel_job", description: "Stop a running job.", inputSchema: obj({ jobId: str("The job id") }, ["jobId"]),
     async handler({ jobId }, { store, engine }) { return { status: engine.cancelJob(store, jobId).status }; } },
@@ -1455,7 +1511,7 @@ export const TOOL_SETS = {
   // Drawings: made from shapes, changed by their elements, checked, and seen as a set.
   drawing: ["list_projects", "get_project", "get_guide", "get_brand_guidelines", "list_yarn", "list_folders", "view_yarn", "draw_svg", "edit_svg", "get_svg", "trace_to_svg", "view_sheet"],
   // Characters: kept with their pictures and rules, drawn in new poses, checked, kept, cut out.
-  characters: ["list_projects", "get_project", "get_guide", "list_yarn", "view_yarn", "view_sheet", "list_characters", "get_character", "set_character", "make_pose", "keep_pose", "cut_out", "get_job"],
+  characters: ["list_projects", "get_project", "get_guide", "list_yarn", "view_yarn", "view_sheet", "list_characters", "get_character", "set_character", "make_pose", "keep_pose", "make_3d_model", "cut_out", "get_job"],
   "3d": ["list_projects", "get_project", "get_guide", "get_brand_guidelines", "list_yarn", "list_parts", "list_scene_presets", "create_scene", "edit_scene", "view_scene", "list_patterns", "insert_part", "preview_pattern", "knit_pattern"],
   "design-code": ["get_guide", "get_studio_info", "list_projects", "create_project", "get_project", "list_yarn", "view_yarn", "import_yarn", "import_yarn_file", "get_brand_guidelines", "propose_swatch", "get_brief", "set_profile", "read_website", "capture_website", "list_designs", "get_design", "create_design", "set_design_frame", "arrange_design", "view_design", "list_comments", "view_comment", "reply_comment"],
 };
@@ -1473,7 +1529,7 @@ export const SHORT = {
   },
   list_yarn: {
     description: "List a project's files (Yarn): pictures, video, audio, fonts and copy. Filter by kind, tag, q (a word in its name) or folder. Put a picture in a slot as yarn:<id>, or yarn:logo for the brand's logo. reference: true lists the Brief's reference instead: files about the business to read, not to put on a page.",
-    inputSchema: obj({ projectId: PROJECT, kind: { type: "string", enum: ["image", "video", "audio", "font", "copy", "pdf"] }, tag: str("Only Yarn with this tag"), q: str("A word in its name"), folder: str("Only Yarn in this folder"), reference: { type: "boolean" } }, ["projectId"]),
+    inputSchema: obj({ projectId: PROJECT, kind: { type: "string", enum: ["image", "video", "audio", "font", "copy", "pdf", "model"] }, tag: str("Only Yarn with this tag"), q: str("A word in its name"), folder: str("Only Yarn in this folder"), reference: { type: "boolean" } }, ["projectId"]),
   },
   create_design: {
     description: "START a design sheet for a site. start \"brand\" (the default) begins with Foundations, a Header and a Footer the pages share, and Home made of blocks, all in the brand's colours and fonts, its slots empty to fill from the Brief. \"blank\" begins with one empty Pages section. Then add pages with add_page.",

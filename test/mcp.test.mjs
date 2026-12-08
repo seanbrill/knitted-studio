@@ -1646,3 +1646,73 @@ test("a model sets up a character, prices and makes a new pose, sees the tries c
   assert.ok(READ_ONLY.has("list_characters") && READ_ONLY.has("get_character") && !READ_ONLY.has("make_pose") && !READ_ONLY.has("cut_out"));
   assert.deepEqual(TOOL_SETS.characters.filter((x) => !t[x]), [], "the characters set names real tools");
 });
+
+test("3D models: a .glb imported gets its picture and facts, list_yarn and view_yarn know it, and make_3d_model prices then makes Bean's rigged model", async () => {
+  const t = toolByName();
+  const { createCharacter, getCharacter, importYarn, uploadTempPath } = await import("@knitted/core/node");
+  const { makeGlb } = await import("../packages/core/test/fixtures/glb.mjs");
+  const { mkdirSync, writeFileSync } = await import("node:fs");
+  const { createServer } = await import("node:http");
+  const sharp = (await import("sharp")).default;
+  const p = store.createProject({ name: "Models" });
+  // The engine draws in a browser (test/render/model.test.mjs covers that); here it says what it was asked.
+  const drawn = [];
+  const png = await sharp({ create: { width: 64, height: 64, channels: 4, background: { r: 232, g: 93, b: 42, alpha: 1 } } }).png().toBuffer();
+  const engine = {
+    viewModel: async (_s, id, o) => { drawn.push(["view", id, o.views.join(",")]); return { views: o.views.map((view) => ({ view, png })), problems: [], triangles: 132 }; },
+    modelSheet: async () => png,
+    drawModelThumb: async (s, id) => { drawn.push(["thumb", id]); const { setYarnThumb } = await import("@knitted/core/node"); return setYarnThumb(s, id, png); },
+  };
+  const file = join(home, "Bean figure.glb");
+  writeFileSync(file, makeGlb({ clips: ["Wave"] }));
+  const added = await t.import_yarn_file.handler({ projectId: p.id, path: file, name: "Bean figure" }, { store, engine });
+  assert.deepEqual([added.kind, added.model], ["model", "132 triangles, rigged, 1 clip"]);
+  assert.deepEqual(drawn.shift(), ["thumb", added.id], "its picture in Yarn is drawn when it comes in");
+  const listed = await t.list_yarn.handler({ projectId: p.id, kind: "model" }, { store });
+  assert.deepEqual(listed.map((y) => [y.name, y.model]), [["Bean figure", "132 triangles, rigged, 1 clip"]]);
+  const seen = await t.view_yarn.handler({ yarnId: added.id }, { store, engine });
+  assert.equal(seen.caption, "Bean figure: a 3D model, 132 triangles, rigged, 1 clip, with Mixamo's bones, so it can be posed. Its clips: Wave. Drawn from the front, the side and the back.");
+
+  const put = async (data, name) => {
+    const tmp = uploadTempPath(store, p.id);
+    mkdirSync(join(tmp, ".."), { recursive: true });
+    writeFileSync(tmp, data);
+    return (await importYarn(store, p.id, tmp, name)).yarn;
+  };
+  const front = await put(png, "Bean front.png");
+  createCharacter(store, p.id, { name: "Bean", refs: [{ yarnId: front.id, view: "front" }] });
+  // Tripo, here on this computer: the model, then its rig.
+  const asked = [];
+  const fake = createServer(async (req, res) => {
+    for await (const _ of req) { /* drained */ }
+    asked.push(`${req.method} ${req.url}`);
+    const send = (b) => res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(b));
+    if (req.url.endsWith(".glb")) { const g = makeGlb(); res.writeHead(200, { "content-length": String(g.length) }).end(g); return; }
+    if (req.url === "/openapi.tripo3d.ai/v3/files") return send({ code: 0, data: { file_token: "ft" } });
+    if (req.url === "/openapi.tripo3d.ai/v3/generation/image-to-model") return send({ code: 0, data: { task_id: "t1" } });
+    if (req.url === "/openapi.tripo3d.ai/v3/animations/rig-check") return send({ code: 0, data: { status: "success", output: { riggable: true, rig_type: "biped" } } });
+    if (req.url === "/openapi.tripo3d.ai/v3/animations/rig") return send({ code: 0, data: { task_id: "r1" } });
+    if (req.url.startsWith("/openapi.tripo3d.ai/v3/tasks/")) return send({ code: 0, data: { status: "success", output: { model_url: `https://tripo-data.example/${req.url.split("/").pop()}.glb` } } });
+    res.writeHead(404).end("{}");
+  });
+  await new Promise((r) => fake.listen(0, "127.0.0.1", r));
+  const was = { api: process.env.KNITTED_GENERATE_API, key: process.env.KNITTED_SECRET_GEN_TRIPO };
+  process.env.KNITTED_GENERATE_API = `http://127.0.0.1:${fake.address().port}`;
+  process.env.KNITTED_SECRET_GEN_TRIPO = "tsk-test-not-real";
+  try {
+    const price = await t.make_3d_model.handler({ projectId: p.id, character: "Bean", estimate: true }, { store, engine });
+    assert.equal(price.would, "a rigged 3D model of Bean from its front picture, with Tripo, for about $0.55");
+    assert.match(price.checked, /no model here that can see/);
+    assert.deepEqual(asked, [], "pricing it asks nothing");
+    const shown = await t.make_3d_model.handler({ projectId: p.id, character: "Bean" }, { store, engine });
+    assert.equal(shown.mime, "image/png");
+    assert.match(shown.caption, /^Made Bean, 3D \(yn_[^)]+\) with Tripo for \$0\.55, in Characters\/Bean\/3D\.\nIt is Bean's 3D model now\.\n/);
+    assert.match(shown.caption, /not checked against its pictures: that needs a model that can see/);
+    assert.match(shown.caption, /Its model, 132 triangles, rigged, with Mixamo's bones, so it can be posed\./);
+    assert.equal(getCharacter(store, (await t.list_characters.handler({ projectId: p.id }, { store })).characters[0].id).modelYarnId, shown.id);
+    assert.ok(asked.includes("GET /tripo-data.example/r1.glb"), "the rigged one is kept");
+  } finally {
+    for (const [k, v] of [["KNITTED_GENERATE_API", was.api], ["KNITTED_SECRET_GEN_TRIPO", was.key]]) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+    fake.close();
+  }
+});

@@ -17,7 +17,7 @@ const { Pencil, Sparkles } = icons;
 const TABS = [
   { href: "", label: "Patterns", what: "Layouts with slots to fill: a post, a story, a banner. Open one to edit it, or knit it into files." },
   { href: "/brief", label: "Brief", what: "What your model knows about the business: a profile from its website or from you, and reference files to look at." },
-  { href: "/yarn", label: "Yarn", what: "Your files to put in patterns: photos, logos, video, sound, fonts, PDFs and saved text." },
+  { href: "/yarn", label: "Yarn", what: "Your files to put in patterns: photos, logos, video, sound, fonts, PDFs, 3D models and saved text." },
   { href: "/swatch", label: "Swatch", what: "The brand: its colours, fonts, logo and voice. Every pattern draws with it." },
   { href: "/parts", label: "Parts", what: "Pieces to reuse in any pattern, like a lower third, a quote or a price tag." },
   { href: "/designs", label: "Designs", what: "Whole sites on one board, like a Figma file: pages and the pieces they share, in labelled sections, in your brand." },

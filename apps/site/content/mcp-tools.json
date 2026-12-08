@@ -83,7 +83,7 @@
   },
   {
     "name": "list_yarn",
-    "summary": "List the files (Yarn) in a project: images, video, audio, fonts, PDFs and saved copy. Filter by kind, tag, a search word or a folder. Use a Yarn name or id when filling an image slot. The Library's files, which every project shares (a logo, a font used for every brand), come after the project's own, marked library: true, unless a folder is given. With reference: true, the Brief's reference instead: files about the business to look at with view_yarn, like pictures of its website.",
+    "summary": "List the files (Yarn) in a project: images, video, audio, fonts, PDFs, 3D models and saved copy. Filter by kind, tag, a search word or a folder. Use a Yarn name or id when filling an image slot. The Library's files, which every project shares (a logo, a font used for every brand), come after the project's own, marked library: true, unless a folder is given. With reference: true, the Brief's reference instead: files about the business to look at with view_yarn, like pictures of its website.",
     "params": [
       {
         "name": "projectId",
@@ -95,7 +95,7 @@
         "name": "kind",
         "type": "string",
         "required": false,
-        "description": "One of image, video, audio, font, copy, pdf."
+        "description": "model: 3D models (.glb). One of image, video, audio, font, copy, pdf, model."
       },
       {
         "name": "tag",
@@ -137,7 +137,7 @@
         "name": "url",
         "type": "string",
         "required": false,
-        "description": "A public https link to a PNG, JPG, WebP, GIF, AVIF, SVG, MP4, MOV, WebM, MP3, WAV, M4A, OGG, TTF, OTF, WOFF, WOFF2, PDF or a text file file"
+        "description": "A public https link to a PNG, JPG, WebP, GIF, AVIF, SVG, MP4, MOV, WebM, MP3, WAV, M4A, OGG, TTF, OTF, WOFF, WOFF2, PDF, GLB or a text file file"
       },
       {
         "name": "text",
@@ -197,7 +197,7 @@
         "name": "path",
         "type": "string",
         "required": true,
-        "description": "The whole path of a PNG, JPG, WebP, GIF, AVIF, SVG, MP4, MOV, WebM, MP3, WAV, M4A, OGG, TTF, OTF, WOFF, WOFF2, PDF or a text file on this computer"
+        "description": "The whole path of a PNG, JPG, WebP, GIF, AVIF, SVG, MP4, MOV, WebM, MP3, WAV, M4A, OGG, TTF, OTF, WOFF, WOFF2, PDF, GLB or a text file on this computer"
       },
       {
         "name": "name",
@@ -784,6 +784,66 @@
     ]
   },
   {
+    "name": "make_3d_model",
+    "summary": "MAKE a 3D model of a character from its pictures, with the person's Tripo or Meshy key: textured, and rigged with Mixamo's bones so it can be posed. It is kept in Yarn under Characters/<its name>/3D, becomes the character's model, and is drawn from the front, the side and the back and checked against its pictures with the person's Claude when their key is set. It needs a front picture. It COSTS the person money, about $0.55 with Tripo and $0.72 with Meshy: estimate: true says the price first; ask the person before making it. It takes a few minutes.",
+    "params": [
+      {
+        "name": "projectId",
+        "type": "string",
+        "required": true,
+        "description": "The project's id, like pj_01..., or its name"
+      },
+      {
+        "name": "character",
+        "type": "string",
+        "required": true,
+        "description": "Its id or name"
+      },
+      {
+        "name": "provider",
+        "type": "string",
+        "required": false,
+        "description": "The one with a key if left out, Tripo first. One of tripo, meshy."
+      },
+      {
+        "name": "rig",
+        "type": "boolean",
+        "required": false,
+        "description": "Default true: rigged, so it can be posed"
+      },
+      {
+        "name": "pictures",
+        "type": "string[]",
+        "required": false,
+        "description": "Which of its pictures, by Yarn id, the front first. Left out: its front, three-quarter, side and back. Tripo uses the front alone"
+      },
+      {
+        "name": "setAsModel",
+        "type": "boolean",
+        "required": false,
+        "description": "Default true: it becomes the character's 3D model"
+      },
+      {
+        "name": "name",
+        "type": "string",
+        "required": false,
+        "description": "What to call it: \"<its name>, 3D\" if left out"
+      },
+      {
+        "name": "estimate",
+        "type": "boolean",
+        "required": false,
+        "description": "Only say what it would make and cost"
+      },
+      {
+        "name": "wait",
+        "type": "boolean",
+        "required": false,
+        "description": "Default true: wait for it, up to 5 minutes"
+      }
+    ]
+  },
+  {
     "name": "cut_out",
     "summary": "CUT OUT a picture's background, kept as a NEW picture in Yarn beside it, made from it: a character or a product on a plain background, ready to put on anything. The original stays as it is. It works on a background of one plain colour all round; a busy one is refused in words. outline: a sticker edge round it; shadow: a soft one under it. Free: it runs on this computer.",
     "params": [
@@ -947,7 +1007,7 @@
   },
   {
     "name": "view_yarn",
-    "summary": "LOOK at any file in Yarn or the reference, to know what it is when its name does not say: a picture, a page of a PDF, or a VIDEO as a sheet of frames from across it, each marked with its time (give from and to, in seconds, to look closer at a part); for audio, its length and how loud it is over time. A picture much taller than it is wide, like a whole web page, comes a part at a time from the top: the caption gives the box for the next part. Give box to look closely at one part. For a PDF's words, or a piece of copy, text: true reads them instead.",
+    "summary": "LOOK at any file in Yarn or the reference, to know what it is when its name does not say: a picture, a page of a PDF, a 3D model drawn from the front, the side and the back, or a VIDEO as a sheet of frames from across it, each marked with its time (give from and to, in seconds, to look closer at a part); for audio, its length and how loud it is over time. A picture much taller than it is wide, like a whole web page, comes a part at a time from the top: the caption gives the box for the next part. Give box to look closely at one part. For a PDF's words, or a piece of copy, text: true reads them instead.",
     "params": [
       {
         "name": "yarnId",
@@ -1964,13 +2024,13 @@
   },
   {
     "name": "get_job",
-    "summary": "Check on a job: a knit, a voiceover, pictures of a website, photos or a video being made, or a character's new pose. Give waitSeconds to wait for it to finish, rather than calling again and again: every call re-reads the whole conversation, which costs the person.",
+    "summary": "Check on a job: a knit, a voiceover, pictures of a website, photos or a video being made, a character's new pose, or its 3D model. Give waitSeconds to wait for it to finish, rather than calling again and again: every call re-reads the whole conversation, which costs the person.",
     "params": [
       {
         "name": "jobId",
         "type": "string",
         "required": true,
-        "description": "From knit_pattern, synthesize_voiceover or capture_website"
+        "description": "From knit_pattern, synthesize_voiceover, capture_website, make_pose or make_3d_model"
       },
       {
         "name": "waitSeconds",

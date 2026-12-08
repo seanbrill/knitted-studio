@@ -16,6 +16,7 @@ import type { PostChange, SocialAccount, SocialPost } from "./social.ts";
 import type { Platform } from "./social-pure.ts";
 import type { StockItem, StockKind, StockProvider, StockSource } from "./stock-pure.ts";
 import type { GenAspect, GenKind, GenProvider, GenQuality, GenSource } from "./gen-pure.ts";
+import type { Model3dProvider, Model3dSource } from "./make3d-pure.ts";
 import type { Insights } from "./social-insights.ts";
 import type { Design, DesignLint, DesignMade, DesignMeta, DesignOp, FrameCode } from "./design-pure.ts";
 
@@ -254,9 +255,9 @@ export const api = {
   /** Photos and video made by a provider, on the person's own key. */
   generate: {
     config: () => call<GenConfig>("GET", "/api/generate/config"),
-    saveKey: (provider: GenProvider, b: { apiKey?: string; clearKey?: boolean }) => call<GenConfig>("PUT", "/api/generate/config", { provider, ...b }),
+    saveKey: (provider: GenProvider | Model3dProvider, b: { apiKey?: string; clearKey?: boolean }) => call<GenConfig>("PUT", "/api/generate/config", { provider, ...b }),
     choose: (choice: Partial<GenConfig["choice"]>) => call<GenConfig>("PUT", "/api/generate/config", { choice }),
-    test: (provider: GenProvider) => call<{ ok: true } | { ok: false; why: string }>("POST", "/api/generate/test", { provider }),
+    test: (provider: GenProvider | Model3dProvider) => call<{ ok: true } | { ok: false; why: string }>("POST", "/api/generate/test", { provider }),
     estimate: (projectId: string, b: GenRequest) => call<{ plan: GenPlanView }>("POST", `/api/projects/${projectId}/generate`, { ...b, estimate: true }),
     start: (projectId: string, b: GenRequest) => call<{ job: GenJob; plan: GenPlanView }>("POST", `/api/projects/${projectId}/generate`, b),
     job: (id: string) => call<GenJob>("GET", `/api/jobs/${id}`),
@@ -470,7 +471,7 @@ export interface VoiceConfig {
 }
 
 type KeyStatus = { present: boolean; source: "environment" | "keychain" | "none"; backend: string | null; canStore: boolean };
-export interface GenConfig { sources: (GenSource & { key: KeyStatus })[]; choice: { image: { provider: GenProvider; model: string } | null; video: { provider: GenProvider; model: string } | null } }
+export interface GenConfig { sources: (GenSource & { key: KeyStatus })[]; models3d: (Model3dSource & { key: KeyStatus })[]; choice: { image: { provider: GenProvider; model: string } | null; video: { provider: GenProvider; model: string } | null } }
 export interface GenRequest { kind: GenKind; prompt: string; from?: string[]; count?: number; aspect?: GenAspect; quality?: GenQuality; seconds?: number; transparent?: boolean; name?: string; folder?: string; tags?: string[] }
 export interface GenJob { id: string; status: JobItem["status"]; error: string | null; progress: { step: "asking" | "keeping" | "done"; say: string } | null; result: { yarn: { id: string; name: string }[]; cost: number } | null }
 /**

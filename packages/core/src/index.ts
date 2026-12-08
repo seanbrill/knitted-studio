@@ -23,6 +23,8 @@ export * from "./social-pure.ts";
 export * from "./review-pure.ts";
 export * from "./automations-pure.ts";
 export * from "./characters-pure.ts";
+export * from "./make3d-pure.ts";
+export * from "./glb-pure.ts";
 export type { TrashItem } from "./knits.ts";
 export type { ReviewTo, ReviewWas, ReviewResult } from "./review.ts";
 export * from "./social-insights.ts";

@@ -2,6 +2,7 @@ import { createReadStream, statSync } from "node:fs";
 import { Readable } from "node:stream";
 import { extname } from "node:path";
 import { getYarn, replaceTempPath, importYarn, yarnPath } from "@knitted/core/node";
+import { withModelThumb } from "@/lib/model-thumb";
 import { fail, route, store, ok } from "@/lib/server";
 import { bodyToFile } from "@/lib/upload-stream";
 
@@ -50,5 +51,5 @@ export const PUT = route(async (req: Request, { params }: Ctx) => {
   const filename = new URL(req.url).searchParams.get("filename") ?? y.originalName;
   const tmp = replaceTempPath(s, y.projectId);
   await bodyToFile(req, tmp, 2 * 1024 ** 3);
-  return ok(await importYarn(s, y.projectId, tmp, filename, { replaceId: y.id }));
+  return ok(await withModelThumb(s, await importYarn(s, y.projectId, tmp, filename, { replaceId: y.id })));
 });

@@ -11,3 +11,4 @@ export * from "./design-bundle.mjs";
 export * from "./comments.mjs";
 export * from "./scene.mjs";
 export * from "./trace.mjs";
+export * from "./model.mjs";

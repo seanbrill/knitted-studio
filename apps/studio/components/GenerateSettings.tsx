@@ -1,11 +1,12 @@
 "use client";
 
-// Keys for making photos and video, and which model makes each. A key is the person's own, kept
+// Keys for making photos and video, and which model makes each; and keys for making a
+// character's 3D model (Tripo, Meshy). A key is the person's own, kept
 // in the computer's secret store and only sent to its own provider. Test checks a key without
 // making anything, so it costs nothing.
 
 import { api, type GenConfig } from "@knitted/core/client";
-import type { GenKind, GenProvider } from "@knitted/core";
+import type { GenKind, GenProvider, Model3dProvider } from "@knitted/core";
 import { Select, icons, useToast } from "@knitted/ui";
 import { useLive } from "@/lib/hooks";
 import { KeyField, SetCard, SetRow } from "./SettingsParts";
@@ -20,6 +21,7 @@ export function GenerateSettings() {
     <>
       <Choose cfg={cfg} onChanged={refresh} />
       {cfg.sources.map((s) => <Provider key={s.provider} s={s} onChanged={refresh} />)}
+      {cfg.models3d.map((s) => <Provider key={s.provider} s={{ ...s, makes: "3D models of your characters" }} onChanged={refresh} />)}
     </>
   );
 }
@@ -45,8 +47,10 @@ function Choose({ cfg, onChanged }: { cfg: GenConfig; onChanged: () => void }) {
   return <SetCard label="What makes what">{row("image", "Photos are made by")}{row("video", "Videos are made by")}</SetCard>;
 }
 
-function Provider({ s, onChanged }: { s: GenConfig["sources"][number]; onChanged: () => void }) {
-  const makes = s.kinds.map((k) => (k === "image" ? "photos" : "video")).join(" and ");
+type Source = Pick<GenConfig["sources"][number], "name" | "keyUrl" | "notes" | "key"> & { provider: GenProvider | Model3dProvider; kinds?: GenKind[]; makes?: string };
+
+function Provider({ s, onChanged }: { s: Source; onChanged: () => void }) {
+  const makes = s.makes ?? (s.kinds ?? []).map((k) => (k === "image" ? "photos" : "video")).join(" and ");
   const save = async (b: { apiKey?: string; clearKey?: boolean }) => { await api.generate.saveKey(s.provider, b); onChanged(); };
   return (
     <SetCard label={`${s.name}, ${makes}`} title={s.name} actions={<a className="link body-sm set-get" href={s.keyUrl} target="_blank" rel="noreferrer">Get {/^[AEIOU]/.test(s.name) ? "an" : "a"} {s.name} key <ExternalLink size={12} aria-hidden /></a>}>

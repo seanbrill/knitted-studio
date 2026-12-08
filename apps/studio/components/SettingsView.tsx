@@ -37,7 +37,7 @@ const PANES: Record<Pane, { label: string; title: string; lede: React.ReactNode 
   about: { label: "About", title: "About", lede: "This copy of knitted.studio, and the browser it knits with." },
   model: { label: "Model", title: "Model", lede: "Your own Anthropic key lets your model edit patterns and knit posts with you, in Ask, the side bar and the editor. It follows the same locks you do. Or connect Claude Code, at the end of this page." },
   spending: { label: "Spending", title: "Spending", lede: "What your Anthropic key has spent through knitted: every answer from your model, priced as it comes in. A limit stops your model before it spends more. Work done from Claude Code is billed to Claude Code, and not counted here." },
-  generate: { label: "Photos and video", title: "Make photos and video", lede: "With a key of your own, you and your model can make photos and short videos from a description and your own pictures, kept in Yarn. Each one is charged to your key, and counts toward your limits in Spending. Drawing as SVG and free stock need no key." },
+  generate: { label: "Photos and video", title: "Make photos, video and 3D models", lede: "With a key of your own, you and your model can make photos and short videos from a description and your own pictures, and 3D models of your characters, kept in Yarn. Each one is charged to your key, and counts toward your limits in Spending. Drawing as SVG and free stock need no key." },
   voice: { label: "Voice", title: "Voice", lede: "Voiceovers are made on your computer or a server you choose. Nothing is sent anywhere unless you point it there." },
   stock: { label: "Stock", title: "Free stock", lede: "Search free photos, videos and sounds on the Stock page, and add them to a project or the Library. Openverse works with no key. A free Pixabay key adds its photos and video. A key is only sent to its own site." },
   social: {
@@ -116,7 +116,7 @@ function useNotes(): Partial<Record<Pane, Note>> {
     const m = data.usage.month, l = data.usage.limits.monthly;
     out.spending = { text: l != null ? `$${Math.round(m)} of $${Math.round(l)}` : `$${Math.round(m)} this month`, tone: l != null && m >= l ? "warn" : undefined };
   }
-  if (data.gen) { const n = data.gen.sources.filter((s) => s.key.present).length; out.generate = n ? { text: keys(n), tone: "ok" } : { text: "No key yet" }; }
+  if (data.gen) { const n = [...data.gen.sources, ...(data.gen.models3d ?? [])].filter((s) => s.key.present).length; out.generate = n ? { text: keys(n), tone: "ok" } : { text: "No key yet" }; }
   if (data.voice) out.voice = { text: VOICE[data.voice.provider] ?? data.voice.provider };
   if (data.stock) { const n = data.stock.sources.filter((s) => s.key?.present).length; out.stock = n ? { text: `Openverse and ${keys(n)}`, tone: "ok" } : { text: "No key needed" }; }
   if (data.accounts) { const n = data.accounts.length; out.social = n ? { text: `${n} connected`, tone: "ok" } : { text: "None connected" }; }

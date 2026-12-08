@@ -1,12 +1,12 @@
 ---
 title: Yarn
 order: 4
-summary: Your photos, logos, video, audio, fonts, PDFs and copy, kept per project or in the Library for every project.
+summary: Your photos, logos, video, audio, fonts, PDFs, 3D models and copy, kept per project or in the Library for every project.
 status: shipped
 ---
 # Yarn
 
-Yarn is your raw material. Photos, logos, video, sound, fonts, PDFs and pieces of copy are all Yarn. Open a project's **Yarn** tab to see it.
+Yarn is your raw material. Photos, logos, video, sound, fonts, PDFs, 3D models and pieces of copy are all Yarn. Open a project's **Yarn** tab to see it.
 
 ## Where it lives
 
@@ -24,7 +24,7 @@ In the editor, the **Yarn** tool has its own **Upload** button. Click a file the
 
 ## Finding things
 
-Filter by kind (**Images**, **Video**, **Audio**, **Fonts**, **PDFs** or **Saved text**), search by name, or pick a tag.
+Filter by kind (**Images**, **Video**, **Audio**, **Fonts**, **PDFs**, **3D** or **Saved text**), search by name, or pick a tag.
 
 Show Yarn as a grid of pictures or as a list with more about each file, and sort it by when it was added, its name, its kind or its size. Each section remembers its own choice on this computer.
 
@@ -49,6 +49,15 @@ Sort Yarn into folders, like a folder for royalty free music with one inside it 
 Open a PDF to turn its pages, or choose **Read its words**. Open a picture or a PDF and choose **Cut out a part** to keep part of it as a new picture, such as a product from a brochure. The original stays as it is.
 
 Files about the business that are not for patterns, like a menu to read, belong in the [Brief](/docs/brief/)'s reference. **Move to the Brief** puts one there.
+
+## 3D models
+
+A 3D model is a .glb file: glTF 2.0 with its textures inside, as most 3D apps export it. Yarn keeps one up to 50 MB.
+
+- knitted draws its picture when it comes in, and its details say how many triangles it has, whether it is rigged, and its clips by name. A rig with Mixamo's bone names can be posed.
+- A model that loads files from beside it, like a .gltf with a separate .bin, is refused: export it again as one .glb.
+- Use it in a 3D scene, where its clips can play. Your model can look at one from the front, the side and the back with `view_yarn`.
+- Your character can be made a 3D model from its pictures: see [Characters](/docs/characters/).
 
 ## The Library
 

@@ -1,9 +1,9 @@
 ---
 title: Characters
 order: 4.5
-summary: Keep your mascot with its pictures and rules, have your model draw it in new poses that stay on-model, and cut pictures out of their background.
+summary: Keep your mascot with its pictures and rules, have your model draw it in new poses that stay on-model, make it a 3D model, and cut pictures out of their background.
 status: partial
-note: Characters, New pose, the on-model check and Cut out work through your model now. Their screens in the studio are being designed.
+note: Characters, New pose, the on-model check, 3D models and Cut out work through your model now. Their screens in the studio are being designed. Making a 3D model follows Tripo's and Meshy's published API and has not yet been tried with a real key.
 ---
 # Characters
 
@@ -35,6 +35,18 @@ With a clear background, OpenAI makes the try see-through itself. Google is aske
 
 Without an Anthropic key, the tries are still made, and you are told they were not checked.
 
+## A 3D model of it
+
+Your model can make your character a 3D model, to place in a 3D scene: from its front picture with Tripo, or from up to four of its pictures, front first, with Meshy. It uses your own key, which you add in **Settings**, **Photos and video**.
+
+- It is textured, and rigged with Mixamo's bones so it can be posed later, unless the provider says it cannot be rigged. Then it is kept without a rig, and you are told.
+- It costs about $0.55 with Tripo (a model and its rig), or about $0.72 with Meshy on its Pro plan, charged to your key. Your model can tell you the price first. Meshy's API needs its Pro plan or higher.
+- It takes a few minutes. It goes into Yarn, in **Characters**, your character's name, **3D**, and becomes your character's model.
+- It is drawn from the front, the side and the back, and checked against your character's pictures by Claude on your Anthropic key, as a new pose is. What the check said is kept with it.
+- It counts toward your limits in **Settings**, **Spending**, as **3D models**.
+
+A character drawn standing, arms a little out from its body, on a plain background, makes the best model.
+
 ## Cut out
 
 Your model can cut out a picture's background, kept as a new picture beside it. The original stays as it is.
@@ -45,4 +57,4 @@ Your model can cut out a picture's background, kept as a new picture beside it. 
 
 ## Your model
 
-Your model uses `list_characters`, `get_character`, `set_character`, `make_pose`, `keep_pose` and `cut_out`. `get_guide` with the topic `characters` has the habits that keep a character on-model. For a model on your own computer, `?tools=characters` is the set for this.
+Your model uses `list_characters`, `get_character`, `set_character`, `make_pose`, `keep_pose`, `make_3d_model` and `cut_out`. `get_guide` with the topic `characters` has the habits that keep a character on-model. For a model on your own computer, `?tools=characters` is the set for this.

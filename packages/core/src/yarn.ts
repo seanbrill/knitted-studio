@@ -26,6 +26,7 @@ import { readFont } from "./fonts.ts";
 import { cleanFolder, fileInto, folderNamed } from "./folders.ts";
 import { isInside } from "./folders-pure.ts";
 import { drawPdfPage, readPdf, PDF_MAX_SIDE } from "./pdf.ts";
+import { MODEL_MAX_BYTES, modelFacts, modelWords } from "./glb-pure.ts";
 
 const EXT: Record<string, { kind: YarnKind; mime: string }> = {
   ".png": { kind: "image", mime: "image/png" }, ".jpg": { kind: "image", mime: "image/jpeg" }, ".jpeg": { kind: "image", mime: "image/jpeg" },
@@ -37,11 +38,12 @@ const EXT: Record<string, { kind: YarnKind; mime: string }> = {
   ".ttf": { kind: "font", mime: "font/ttf" }, ".otf": { kind: "font", mime: "font/otf" }, ".woff": { kind: "font", mime: "font/woff" }, ".woff2": { kind: "font", mime: "font/woff2" },
   ".txt": { kind: "copy", mime: "text/plain" }, ".md": { kind: "copy", mime: "text/markdown" },
   ".pdf": { kind: "pdf", mime: "application/pdf" },
+  ".glb": { kind: "model", mime: "model/gltf-binary" }, ".gltf": { kind: "model", mime: "model/gltf+json" },
 };
-export const SUPPORTED = "PNG, JPG, WebP, GIF, AVIF, SVG, MP4, MOV, WebM, MP3, WAV, M4A, OGG, TTF, OTF, WOFF, WOFF2, PDF or a text file";
+export const SUPPORTED = "PNG, JPG, WebP, GIF, AVIF, SVG, MP4, MOV, WebM, MP3, WAV, M4A, OGG, TTF, OTF, WOFF, WOFF2, PDF, GLB or a text file";
 /** A shelf, as a person reads it. */
 export const SHELF_NAME: Record<Shelf, string> = { yarn: "Yarn", reference: "the reference" };
-const KIND_WORD: Record<YarnKind, string> = { image: "a picture", video: "a video", audio: "a sound", font: "a font", copy: "saved text", pdf: "a PDF" };
+const KIND_WORD: Record<YarnKind, string> = { image: "a picture", video: "a video", audio: "a sound", font: "a font", copy: "saved text", pdf: "a PDF", model: "a 3D model" };
 export function cleanShelf(s: unknown): Shelf {
   if (s === undefined || s === null || s === "" || s === "yarn") return "yarn";
   if (s === "reference") return "reference";
@@ -449,6 +451,14 @@ export async function importYarn(store: Store, projectId: string, tmpPath: strin
         meta.thumb = `${id}.webp`;
         meta.colors = (await dominantColors(img)).colors;
       } catch { warn("Its first page could not be drawn, so it has no picture here."); }
+    } else if (spec.kind === "model") {
+      if (bytes > MODEL_MAX_BYTES) throw new ValidationError(`That model is ${(bytes / 1024 ** 2).toFixed(0)} MB. knitted keeps 3D models up to ${MODEL_MAX_BYTES / 1024 ** 2} MB: ask its maker for fewer triangles or smaller textures.`);
+      let f;
+      try { f = modelFacts(await readFile(tmpPath)); } catch (e) { throw new ValidationError((e as Error).message); }
+      meta.model = { triangles: f.triangles, clips: f.clips, bones: f.bones, rigged: f.rigged, skeleton: f.skeleton };
+      if (!f.triangles) warn("This model has no triangles to draw.");
+      else if (f.triangles > 500_000) warn(`This model has ${modelWords(f).split(",")[0]}: it will be slow to draw and knit. About 50,000 is plenty for a post.`);
+      // Its picture is drawn by the engine, which has a browser: setModelThumb keeps it.
     }
     if (!meta.warnings!.length) delete meta.warnings;
 
@@ -486,6 +496,25 @@ export async function importYarn(store: Store, projectId: string, tmpPath: strin
     await rm(tmpPath, { force: true }).catch(() => {});
     throw e;
   }
+}
+
+/**
+ * A picture of a file that only the engine can draw (a 3D model, by its runtime), kept as its
+ * thumbnail. A see-through picture stays see-through, so the tile shows the model on its own.
+ */
+export async function setYarnThumb(store: Store, id: string, picture: Buffer): Promise<Yarn> {
+  const y = getYarn(store, id);
+  const dir = join(store.paths.yarnDir(y.projectId), ".thumbs");
+  await mkdir(dir, { recursive: true });
+  const thumb = `${y.id}.webp`;
+  const part = join(dir, `${thumb}.${Math.random().toString(36).slice(2)}.part`);
+  let tight = picture;
+  try { tight = await sharp(picture).trim({ threshold: 0 }).toBuffer(); } catch { /* nothing to trim to */ }
+  await sharp(tight).resize(304, 304, { fit: "inside" }).extend({ top: 8, bottom: 8, left: 8, right: 8, background: { r: 0, g: 0, b: 0, alpha: 0 } }).webp({ quality: 80 }).toFile(part);
+  await rename(part, join(dir, thumb));
+  const fresh = getYarn(store, id);
+  store.write(() => store.db.prepare("update yarn set meta = ? where id = ?").run(JSON.stringify({ ...fresh.meta, thumb }), id));
+  return getYarn(store, id);
 }
 
 // ── a PDF's pages and text ───────────────────────────────────────────────────

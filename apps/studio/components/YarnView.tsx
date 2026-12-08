@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, pdfPageUrl, uploadYarn, yarnFileUrl, yarnThumbUrl } from "@knitted/core/client";
-import { isInside, nameOf, needsCredit, GEN_SOURCES, LIBRARY_ID, STOCK_SOURCES, type CropBox, type Shelf, type Yarn, type YarnKind } from "@knitted/core";
+import { isInside, modelWords, nameOf, needsCredit, GEN_SOURCES, LIBRARY_ID, STOCK_SOURCES, type CropBox, type Shelf, type Yarn, type YarnKind } from "@knitted/core";
 import {
   Button, Chip, ConfirmDialog, ContextMenu, Dialog, Drawer, DropZone, EmptyState, Field, IconButton, Input, Menu, SegmentedControl, Select, SkeletonSection, Textarea,
   Tip, icons, useToast, type MenuItems,
@@ -21,15 +21,15 @@ import { MakeDialog, type MakeStart } from "./MakeDialog";
 import { PickBox, SelectionBar, TagDialog, picking, tagWords, useListKeys, useSelection } from "./Selection";
 import { keyText } from "./Shortcuts";
 
-const { Upload, Plus, Search, FileText, Music, Film, Type, Image: ImageIcon, X, AlertTriangle, Trash2, Download, Link2: LinkIcon, RotateCcw, FolderInput, FilePdf, Crop, BookOpen, Monitor, Smartphone, ChevronLeft, ChevronRight, Play, Library, Images, Copy, ExternalLink, Wand2, ChevronDown, Maximize2, MoreHorizontal, Pencil, Sparkles, Tag } = icons;
+const { Upload, Plus, Search, FileText, Music, Film, Type, Image: ImageIcon, X, AlertTriangle, Trash2, Download, Link2: LinkIcon, RotateCcw, FolderInput, FilePdf, Crop, BookOpen, Monitor, Smartphone, ChevronLeft, ChevronRight, Play, Library, Images, Copy, ExternalLink, Wand2, ChevronDown, Maximize2, MoreHorizontal, Pencil, Sparkles, Tag, Box } = icons;
 const spoken = (path: string) => path.split("/").join(" / ");
 
 const KINDS: { value: "all" | YarnKind; label: string }[] = [
   { value: "all", label: "All" }, { value: "image", label: "Images" }, { value: "video", label: "Video" },
-  { value: "audio", label: "Audio" }, { value: "font", label: "Fonts" }, { value: "pdf", label: "PDFs" }, { value: "copy", label: "Saved text" },
+  { value: "audio", label: "Audio" }, { value: "font", label: "Fonts" }, { value: "pdf", label: "PDFs" }, { value: "model", label: "3D" }, { value: "copy", label: "Saved text" },
 ];
-const KIND_ICON = { image: ImageIcon, video: Film, audio: Music, font: Type, copy: FileText, pdf: FilePdf } as const;
-const KIND_WORD: Record<YarnKind, string> = { image: "picture", video: "video", audio: "sound", font: "font", copy: "saved text", pdf: "PDF" };
+const KIND_ICON = { image: ImageIcon, video: Film, audio: Music, font: Type, copy: FileText, pdf: FilePdf, model: Box } as const;
+const KIND_WORD: Record<YarnKind, string> = { image: "picture", video: "video", audio: "sound", font: "font", copy: "saved text", pdf: "PDF", model: "3D model" };
 
 /** What each shelf is called, and what it says about itself. */
 const SHELF = {
@@ -38,7 +38,7 @@ const SHELF = {
 } as const;
 
 /** One line of what a file is: kind, size, length, pages. Shown and announced alike. */
-const factsOf = (y: Yarn) => `${y.kind === "pdf" ? "PDF" : y.kind}${y.width ? ` · ${y.width}x${y.height}` : ""}${y.durationMs ? ` · ${(y.durationMs / 1000).toFixed(1)}s` : ""}${y.kind === "pdf" ? ` · ${y.meta.pages ?? 1} page${(y.meta.pages ?? 1) === 1 ? "" : "s"}` : ""}`;
+const factsOf = (y: Yarn) => y.kind === "model" ? `3D model${y.meta.model ? ` · ${modelWords(y.meta.model)}` : ""}` : `${y.kind === "pdf" ? "PDF" : y.kind}${y.width ? ` · ${y.width}x${y.height}` : ""}${y.durationMs ? ` · ${(y.durationMs / 1000).toFixed(1)}s` : ""}${y.kind === "pdf" ? ` · ${y.meta.pages ?? 1} page${(y.meta.pages ?? 1) === 1 ? "" : "s"}` : ""}`;
 
 const YARN_SORTS: SortBy<Yarn>[] = [
   ...commonSorts<Yarn>(),
@@ -78,7 +78,7 @@ export function YarnThumb({ y, large, top }: { y: Yarn; large?: boolean; top?: b
     </div>
   );
   // A picture in a tile is a square made for it, sharp; the thumbnail is too small for a tall one.
-  if (y.meta.thumb) return <img src={y.kind === "image" && !large ? yarnThumbUrl(y, top ? "top" : "tile") : yarnThumbUrl(y)} alt="" loading="lazy" style={{ width: "100%", height: "100%", objectFit: large ? "contain" : "cover", objectPosition: top && !large ? "top" : undefined, background: "var(--surface-sunken)" }} />;
+  if (y.meta.thumb) return <img src={y.kind === "image" && !large ? yarnThumbUrl(y, top ? "top" : "tile") : yarnThumbUrl(y)} alt="" loading="lazy" style={{ width: "100%", height: "100%", objectFit: large || y.kind === "model" ? "contain" : "cover", objectPosition: top && !large ? "top" : undefined, background: "var(--surface-sunken)" }} />;
   if (y.kind === "font") return <div style={box}><span style={{ fontFamily: fontReady ? `yarn-${y.id}` : "var(--font-ui)", fontSize: large ? 96 : 44, lineHeight: 1 }}>Aa</span></div>;
   if (y.kind === "audio" && y.meta.peaks) return <div style={{ ...box, padding: 16 }}><Waveform peaks={y.meta.peaks} /></div>;
   if (y.kind === "copy") return <div style={{ ...box, padding: 12, alignItems: "start", overflow: "hidden" }}><p className="body-sm" style={{ margin: 0, color: "var(--ink-muted)", display: "-webkit-box", WebkitLineClamp: large ? 12 : 5, WebkitBoxOrient: "vertical", overflow: "hidden", whiteSpace: "pre-wrap" }}>{y.meta.text}</p></div>;
@@ -432,6 +432,8 @@ function YarnDrawer({ id, projectId, onClose, onChanged, onDelete, onMove, onCro
             <dt style={{ color: "var(--ink-muted)" }}>Size</dt><dd style={{ margin: 0 }}>{formatBytes(y.bytes)}</dd>
             {y.width && <><dt style={{ color: "var(--ink-muted)" }}>Dimensions</dt><dd style={{ margin: 0 }}>{y.width} x {y.height}</dd></>}
             {y.durationMs && <><dt style={{ color: "var(--ink-muted)" }}>Length</dt><dd style={{ margin: 0 }}>{(y.durationMs / 1000).toFixed(1)}s</dd></>}
+            {y.meta.model && <><dt style={{ color: "var(--ink-muted)" }}>Model</dt><dd style={{ margin: 0 }}>{modelWords(y.meta.model)}{y.meta.model.skeleton === "mixamo" ? ", with Mixamo's bones, so it can be posed" : y.meta.model.rigged ? ", with a rig whose bones are not Mixamo's" : ", not rigged"}</dd></>}
+            {y.meta.model?.clips.length ? <><dt style={{ color: "var(--ink-muted)" }}>Clips</dt><dd style={{ margin: 0 }}>{y.meta.model.clips.join(", ")}</dd></> : null}
             {y.meta.family && <><dt style={{ color: "var(--ink-muted)" }}>Family</dt><dd style={{ margin: 0 }}>{y.meta.family}</dd></>}
             {y.meta.colors && <><dt style={{ color: "var(--ink-muted)" }}>Colours</dt><dd style={{ margin: 0, display: "flex", gap: 4 }}>{y.meta.colors.map((c) => <span key={c} title={c} style={{ width: 18, height: 18, borderRadius: "50%", background: c, boxShadow: "0 0 0 1px var(--line-strong)" }} />)}</dd></>}
             <dt style={{ color: "var(--ink-muted)" }}>Added</dt><dd style={{ margin: 0 }}>{timeAgo(y.createdAt)}</dd>
