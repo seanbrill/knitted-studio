@@ -123,23 +123,32 @@ Yarn holds pictures, video, sound, fonts, PDFs and saved text. The Brief's refer
 When the person asks for icons, a mascot in a new pose, a badge, a sticker or a divider, draw it as SVG with draw_svg. It is kept in Yarn like an upload, and goes in a picture slot like any picture.
 
 Before drawing:
-1. Look at what it must match. view_yarn the reference (the mascot, the logo, the website), and get_brand_guidelines for the brand's colours. Draw in those colours.
-2. For a set, decide the system first and keep to it in every piece: the grid (24 for icons), the stroke (2), round or square caps and joins, the corner radius, line or solid, and how much of the box the art fills (about 20 of 24, centred). Say the system to the person in a line.
+1. Look at what it must match. view_yarn the reference (the mascot, the logo, the website), and get_brand_guidelines for the brand's colours.
+2. For a set, decide its style first and keep to it in every piece: the grid (24 for icons), the stroke (2), round or square caps and joins, the corner radius, line or solid, and how much of the box the art fills (about 20 of 24, centred). Give it once, with the set's first icon: draw_svg {set: "Icons/Cafe", style: {grid: 24, stroke: 2, cap: "round", join: "round", corner: 2}}. It is kept on the folder, and every icon drawn into the set is checked against it.
 
-Drawing well:
-- Always a viewBox: "0 0 24 24" for an icon, "0 0 512 512" for a mascot or an illustration. Width and height are not needed.
-- Plain shapes on the grid: circle, rect, line, path with arcs. Whole or half units. No stroke thinner than 1.5 on a 24 grid: it vanishes at small sizes.
-- Colour: an icon set for a website takes stroke="currentColor" or fill="currentColor", so the site colours it (it shows black here). For a pattern in knitted, use the brand's colour: a picture slot does not recolour a drawing. Ink that is dark disappears on a dark post: make a light version too ("Cup, light").
-- No <text>: it is drawn in whatever font the viewer has. Words go in the pattern. No pictures inside, no scripts (they are taken out).
-- A mascot: rebuild it from shapes, matching the reference's proportions, colours and face. Group its parts with ids (<g id="head">, <g id="arm-left">), so a new pose turns a part (transform="rotate(-35 210 260)") instead of drawing a new character. Draw one pose, compare it with the reference in view_sheet (give both ids), fix it, then draw the rest from the same markup.
-- Keep each one small: a few KB for an icon.
+Shapes first. Give shapes and knitted computes exact paths, so nothing comes out lumpy:
+- A star, a rounded hexagon, a ring, an arc gauge, an arrow, a speech bubble with its tail, a seal badge, a ribbon, a wave divider, a soft blob (from a seed, so it is the same every time), a smooth curve through points: each a few numbers. at is a shape's middle.
+- Words in the brand's own font, as outlines: {shape: "text", text: "SALE", at: [128, 120], size: 54, weight: 800}. Never <text>, which is drawn in whatever font the viewer has.
+- Ops over shapes, by their ids: union, subtract (the first minus the rest: a crescent, a cut-out), intersect, exclude, offset (an outline around a logo), outline (a stroke made a filled shape), smooth, mirror (draw the left eye, mirror it for the right), align and distribute.
+- Write markup only for what shapes do not cover, and mix the two: shapes go in after the markup.
+
+The brand's colours as roles:
+- fill "role:primary" (or secondary, accent, neutral, background, text) draws in the brand's colour now, and the drawing follows the brand when its Swatch changes. Use roles for anything of the brand's: a badge, a divider, its icons. roles: true turns paint already in the brand's exact colours into roles.
+- An icon set for a website can take currentColor instead, so the site colours it.
+- A dark drawing disappears on a dark post: draw a light version too ("Cup, light"), or use roles that suit.
+
+Changing a drawing: small edits, never the whole again.
+- Every element gets a readable id when it is saved (eye_left, arm_1; give your own with id). get_svg lists them, one a line, with paint and box.
+- edit_svg {yarnId, ops} changes it by id: recolor {from, to}, transform {select: "arm", rotate: -15}, set {select, attrs}, replace {select, svg}, insert, remove, order, rename. All or none. It keeps its id, so every pattern and page using it follows.
+- A mascot: build it from shapes and groups with ids (head, arm_left), so a new pose turns a part with edit_svg instead of drawing a new character. Draw one pose, compare it with the reference in view_sheet (give both ids), fix it, then make the rest from the same drawing.
 
 Checking, every time:
-- draw_svg shows it on white and on dark, and a square one at 16 to 64 pixels. Look before going on. Does it read at 24? Is it centred? Does it vanish on dark?
-- view_sheet shows a set side by side at one size: the same stroke weight, the same size in the box, the same corners. Fix the odd one out with draw_svg and redraw: its id. It keeps its id, so every pattern that uses it changes too.
-- Name each for what it shows ("Sunny, waving"; "Cup, steaming"), put a set in one folder ("Icons/Cafe"), and give from: the reference ids. Tags are added for you ("drawn").
+- Every save comes back drawn on white and on dark, and a square one at 16 to 64 pixels, with checks in words: too many points, details smaller than a pixel at 24, straight edges that fall between pixels (a line 2 wide sits on whole numbers, 1 wide on halves), strokes off the set's style, colours not the brand's, ids used twice, definitions never used. Fix each with edit_svg.
+- It is optimised on save, keeping ids and the viewBox; the answer says how much smaller.
+- view_sheet shows a set side by side at one size: the same stroke weight, the same size in the box, the same corners.
+- Name each for what it shows ("Sunny, waving"; "Cup, steaming"), put a set in its folder, and give from: the reference ids. Tags are added for you ("drawn").
 
-The person sees each drawing marked as drawn by their model, with what they asked for.`,
+The person sees each drawing marked as drawn by their model, with what they asked for. Their own files (an uploaded logo) are never changed: edit_svg keeps the change as a new drawing beside it.`,
 
   making: `# Making photos and video
 

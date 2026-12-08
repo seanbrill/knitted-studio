@@ -233,7 +233,7 @@
   },
   {
     "name": "draw_svg",
-    "summary": "DRAW a picture as SVG and keep it in Yarn: an icon, a set of icons for a website, a mascot in a new pose, a badge, a divider. Write the whole markup, with a viewBox. It is cleaned as an upload is, checked that it draws something, and drawn back to you on white and on dark (and, for a square one, at 16 to 64 pixels) so you SEE it before the person does: look, and draw it again if it is not right. redraw with its id draws it again in place, so every pattern that uses it shows the new one. from: the files it was drawn from, like the mascot's reference picture. Read get_guide drawing first.",
+    "summary": "DRAW a picture as SVG and keep it in Yarn: an icon, a set of icons for a website, a mascot in a new pose, a badge, a divider. Give shapes and knitted computes their exact paths (stars, polygons, rings, arcs, arrows, speech bubbles, badges, ribbons, waves, blobs, smooth curves through points, words in the brand's own font as outlines) and ops over them (union, subtract, intersect, exclude, offset, outline a stroke, smooth, mirror, align, distribute). Or write the markup (svg), or both: shapes go in after it. A colour can be a role of the brand, \"role:primary\": the drawing then follows the brand when its Swatch changes. Every element gets a readable id, for edit_svg. It is optimised, checked in words (too many points, edges between pixels at 24, strokes off the set's style, colours not the brand's) and drawn back on white and on dark, and at 16 to 64 pixels when square, so you SEE it before the person does. redraw with its id draws it again in place. Read get_guide drawing first.",
     "params": [
       {
         "name": "projectId",
@@ -242,10 +242,40 @@
         "description": "The project's id, like pj_01..., or its name"
       },
       {
+        "name": "shapes",
+        "type": "object[]",
+        "required": false,
+        "description": "Shapes in order, back to front. Each { shape, its numbers, id, fill, stroke, width, cap, join, opacity, rotate }, or { op, of, id }. at is a shape's middle [x, y], in the viewBox's units; angles are degrees, 0 up, clockwise. circle {at, r}; ellipse {at, rx, ry}; rect {at, w, h, round}; polygon {at, r, sides, round, turn}; star {at, r, points, inner (0 to 1), round, turn}; ring {at, r, thickness}; arc {at, r, from, to, thickness}; arrow {from, to, thickness, head}; bubble {at, w, h, round, tail: [x, y] outside it}; badge {at, r, bumps, depth, zigzag}; ribbon {at, w, h, notch}; wave {at, w, h, waves, amp, seed, fillTo: bottom|top|none}; blob {at, r, points, wobble, seed}; curve {points, closed, tension}; line {points, closed}; path {d}; text {text, at, size, font: display|body, weight, anchor: start|middle|end}. Ops: union, subtract, intersect, exclude {of: [ids]}; offset {of, by}; outline {of} (a stroke made a filled shape); smooth {of}; mirror {of, axis: x|y, about}; align {of: [ids], to: left|center|right|top|middle|bottom}; distribute {of: [ids], axis}. A shape an op uses is not drawn itself, unless keep: true."
+      },
+      {
+        "name": "size",
+        "type": "number[]",
+        "required": false,
+        "description": "[width, height] of the viewBox, for a drawing of shapes alone: [24, 24] for an icon, [512, 512] for a drawing"
+      },
+      {
         "name": "svg",
         "type": "string",
-        "required": true,
-        "description": "The whole SVG, from <svg to </svg>, with a viewBox like \"0 0 24 24\""
+        "required": false,
+        "description": "The whole SVG, from <svg to </svg>, with a viewBox like \"0 0 24 24\". Optional with shapes"
+      },
+      {
+        "name": "roles",
+        "type": "boolean",
+        "required": false,
+        "description": "Paint in the brand's exact colours becomes their roles, and follows the brand"
+      },
+      {
+        "name": "set",
+        "type": "string",
+        "required": false,
+        "description": "The icon set it belongs to: a Yarn folder, like \"Icons/Site\". It goes in that folder and is checked against the set's style"
+      },
+      {
+        "name": "style",
+        "type": "object",
+        "required": false,
+        "description": "With set: the set's style, kept on its folder, like { grid: 24, stroke: 2, cap: \"round\", join: \"round\", corner: 2 }. Give it with the set's first icon"
       },
       {
         "name": "name",
@@ -288,6 +318,54 @@
         "type": "boolean",
         "required": false,
         "description": "Into the Library, which every project shares, instead of this project's Yarn"
+      }
+    ]
+  },
+  {
+    "name": "edit_svg",
+    "summary": "CHANGE a drawing in Yarn by its elements, without sending it again: recolour, turn, move or size a part, replace one, put one in, take one out, reorder, rename. Name elements by their ids (get_svg lists them). All the ops are made, or none. A drawing a model made changes in place and keeps its id, so every pattern and page using it follows. The person's own file is never changed: the change is kept as a new drawing beside it. It comes back drawn, with its checks in words.",
+    "params": [
+      {
+        "name": "yarnId",
+        "type": "string",
+        "required": true,
+        "description": "The drawing: its Yarn id, or its name"
+      },
+      {
+        "name": "projectId",
+        "type": "string",
+        "required": false,
+        "description": "The project, to find the drawing by its name"
+      },
+      {
+        "name": "ops",
+        "type": "object[]",
+        "required": true,
+        "description": "In order. select is an id, a .class, or several with commas. set {select, attrs: {fill: \"role:accent\", \"stroke-width\": 2}} (null takes one off); recolor {from, to, select?} (to can be a role, \"role:primary\"); transform {select, rotate (degrees), scale (1.2, or [-1, 1] to mirror), move [dx, dy], origin?} (turned and sized about its middle); replace {select, svg} (new markup in its place, keeping its id); insert {svg, in?, at: front|back, before?}; remove {select}; order {select, to: front|back|forward|backward}; rename {select, to}"
+      }
+    ]
+  },
+  {
+    "name": "get_svg",
+    "summary": "READ a drawing in Yarn: its elements by id, one a line with its kind, paint (and the brand's role it follows) and box; its colours, size, icon set, and its checks in words. markup: true adds the whole SVG. Read it before edit_svg.",
+    "params": [
+      {
+        "name": "yarnId",
+        "type": "string",
+        "required": true,
+        "description": "The drawing: its Yarn id, or its name"
+      },
+      {
+        "name": "projectId",
+        "type": "string",
+        "required": false,
+        "description": "The project, to find the drawing by its name"
+      },
+      {
+        "name": "markup",
+        "type": "boolean",
+        "required": false,
+        "description": "The whole SVG as well"
       }
     ]
   },

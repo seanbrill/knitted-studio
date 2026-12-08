@@ -866,7 +866,8 @@ test("draw_svg: the model sees what it drew, the colours off the brand, and can 
   assert.equal(png.subarray(1, 4).toString(), "PNG");
   assert.match(r.caption, /^Ring \(yn_[^)]+\), kept in Yarn, in Icons\./);
   assert.match(r.caption, /Left: on white\. Right: on dark\. Below: at 16, 24, 32, 48 and 64 pixels\./);
-  assert.match(r.caption, /Not in the brand's swatch: #ff00aa/);
+  assert.match(r.caption, /Checks: #ff00aa is not among the brand's colours\./);
+  assert.match(r.caption, /Its elements:\nsvg fill none stroke #f0a, for every element that sets none\ncircle circle_1 at 4,4 16x16/);
   const again = await tools.draw_svg({ projectId: project.id, svg: svg.replace('stroke-width="2"', 'stroke-width="3"'), redraw: r.id });
   assert.equal(again.id, r.id);
   assert.match(again.caption, /drawn again in place/);
@@ -1494,4 +1495,35 @@ test("a model makes a 3D scene from a preset, changes it by name, and reads its 
   const noBrowser = { viewScene: async () => { throw new Error("knitted needs to download its browser before it can knit."); } };
   const words = await t.view_scene.handler({ partId: made.id }, { store, engine: noBrowser });
   assert.match(words.note, /could not be drawn or checked here/);
+});
+
+// ── Drawings (phase 10a): shapes knitted computes, changed by their ids, in the brand's roles ──
+test("a model draws from shapes in the brand's roles, changes one element by id, and reads it back", async () => {
+  const t = toolByName();
+  const drawn = await t.draw_svg.handler({ projectId: project.id, name: "Badge", size: [64, 64], shapes: [
+    { id: "seal", shape: "badge", at: [32, 32], r: 28, fill: "role:primary" },
+    { id: "word", shape: "text", text: "NEW", at: [32, 32], size: 14, weight: 800, fill: "#ffffff" },
+  ] }, { store });
+  assert.equal(drawn.mime, "image/png");
+  assert.match(drawn.caption, /^Badge \(yn_[^)]+\), kept in Yarn\./);
+  assert.match(drawn.caption, /Following the brand's primary\./);
+  assert.match(drawn.caption, /Optimised from [\d.]+ (bytes|KB) to [\d.]+ (bytes|KB)\./);
+  assert.match(drawn.caption, /\nIts elements:\npath seal fill #[0-9a-f]{6} \(primary\)/);
+  const id = drawn.id;
+  // By name, in its project; changed in place.
+  const changed = await t.edit_svg.handler({ yarnId: "Badge", projectId: project.id, ops: [{ op: "recolor", from: "#ffffff", to: "role:background" }, { op: "transform", select: "word", rotate: -8 }] }, { store });
+  assert.equal(changed.id, id);
+  assert.match(changed.caption, /changed in place\. 1 paint from #ffffff to role:background\. word: turned -8 degrees\./);
+  await assert.rejects(t.edit_svg.handler({ yarnId: id, ops: [{ op: "remove", select: "ribbon" }] }, { store }), /Nothing in the drawing is ribbon\. Its elements are seal, word\./);
+  await assert.rejects(t.edit_svg.handler({ yarnId: "Badge" }, { store }), /give projectId too, or its id/);
+  const read = await t.get_svg.handler({ yarnId: id }, { store });
+  assert.deepEqual(read.roles.sort(), ["background", "primary"]);
+  assert.ok(read.outline.some((l) => /^path word .*turned$/.test(l)), read.outline.join("\n"));
+  assert.equal(read.markup, undefined);
+  // A wrong shape is refused in words, and nothing is kept.
+  await assert.rejects(t.draw_svg.handler({ projectId: project.id, size: [24, 24], shapes: [{ shape: "hexagon", at: [12, 12] }] }, { store }), /Shape 1: There is no shape "hexagon"/);
+  await assert.rejects(t.draw_svg.handler({ projectId: project.id, shapes: [{ shape: "circle", at: [12, 12], r: 4 }] }, { store }), /Give size \[width, height\]/);
+  const { READ_ONLY, TOOL_SETS } = await import("@knitted/mcp/tools");
+  assert.ok(READ_ONLY.has("get_svg") && !READ_ONLY.has("edit_svg"));
+  assert.deepEqual(TOOL_SETS.drawing.filter((n) => !t[n]), [], "the drawing set names real tools");
 });

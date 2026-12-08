@@ -69,8 +69,13 @@ Your model can draw pictures as SVG and keep them in Yarn: an icon set for your 
 - Your model sees each drawing on white, on dark, and at icon sizes before you do, and puts a set side by side to check it belongs together.
 - A drawing is marked **Drawn by your model**, with what you asked for and what it was drawn from, and tagged *drawn*.
 - When your model draws one again, it keeps its place: every Pattern that uses it shows the new one. It never draws over a file you uploaded.
+- knitted computes the hard shapes for it: stars, rounded polygons, rings, arcs, arrows, speech bubbles, badges, ribbons, waves, soft blobs and smooth curves, cut-outs and outlines. Words are set in your brand's own font and turned into outlines, so they look the same everywhere.
+- A drawing can be in your brand's colours by role (primary, accent and the rest). Change your Swatch, or make another one active, and those drawings change with it. A download has the real colours written in.
+- Each part of a drawing has a name, so your model changes one part at a time: recolour the eyes, turn an arm, take a shape away. A change to a file you uploaded, like your logo, is kept as a new drawing beside it.
+- For an icon set, your model gives the set its style once (its grid, stroke width, line ends and corners) and every icon drawn into its folder is checked against it.
+- Every drawing is made smaller on save and checked: too many points, details too small to see at icon size, lines that fall between pixels and look soft, colours that are not your brand's. Your model is told, in words, what to fix.
 
-Your model uses `draw_svg` and `view_sheet` for this. Drawing makes SVG only; for photos and video, see the next section.
+Your model uses `draw_svg`, `edit_svg`, `get_svg` and `view_sheet` for this. Drawing makes SVG only; for photos and video, see the next section.
 
 ## Making photos and video
 

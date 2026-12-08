@@ -23,7 +23,7 @@ import { LIBRARY_ID, briefDiff, describeAutomation, isLinkedInPage, unstyledClas
 import { briefsWaiting, commitDraft, createAutomation, discardDraft, getRun, listAutomations, listDrafts, listRuns } from "@knitted/core/node";
 import { basename } from "node:path";
 import { resolveDesign } from "./resolve.mjs";
-import { nameSession, setYarnScope, activeSwatch, cancelPost, createPost, getAccount, getPost, listAccounts, listPosts, postInsights, validatePost, cleanFolder, cropToYarn, getBrief, pdfText, readWebsite, setProfile, viewVideo, viewYarn, createFolder, createPart, editPart, updatePart, partUsage, createSwatch, createSwatchFromProposal, folderCounts, getKnit, getPart, getYarn, setKnitFavorite, setKnitPost, setKnitTags, importYarn, importYarnFromPath, importYarnFromUrl, searchStock, addStock, saveDrawing, drawSheet, planGeneration, startGeneration, createCopy, createDesign, changeDesign, codeHash, getDesign, listDesigns, withPieces, listComments, replyComment, knitPath, listFolders, listKnits, countKnits, changedSince, withVersions, listParts, listYarn, moveAllToFolder, proposeFromWebsite, renameFolder, setCopyText, uploadTempPath, updateYarn, ensureBuiltinParts, SUPPORTED } from "@knitted/core/node";
+import { nameSession, setYarnScope, activeSwatch, cancelPost, createPost, getAccount, getPost, listAccounts, listPosts, postInsights, validatePost, cleanFolder, cropToYarn, getBrief, pdfText, readWebsite, setProfile, viewVideo, viewYarn, createFolder, createPart, editPart, updatePart, partUsage, createSwatch, createSwatchFromProposal, folderCounts, getKnit, getPart, getYarn, setKnitFavorite, setKnitPost, setKnitTags, importYarn, importYarnFromPath, importYarnFromUrl, searchStock, addStock, saveDrawing, editDrawing, readDrawing, drawSheet, planGeneration, startGeneration, createCopy, createDesign, changeDesign, codeHash, getDesign, listDesigns, withPieces, listComments, replyComment, knitPath, listFolders, listKnits, countKnits, changedSince, withVersions, listParts, listYarn, moveAllToFolder, proposeFromWebsite, renameFolder, setCopyText, uploadTempPath, updateYarn, ensureBuiltinParts, SUPPORTED } from "@knitted/core/node";
 
 const obj = (properties, required = []) => ({ type: "object", properties, required, additionalProperties: false });
 const str = (description) => ({ type: "string", description });
@@ -62,7 +62,7 @@ function into(store, projectId, library, reference) {
   return LIBRARY_ID;
 }
 
-export const READ_ONLY = new Set(["list_scene_presets", "view_scene", "get_guide", "get_studio_info", "set_session_name", "list_projects", "get_project", "list_yarn", "view_yarn", "get_brand_guidelines", "get_brief", "read_website", "list_patterns", "get_pattern", "describe_pattern", "list_parts", "list_presets", "list_voices", "preview_pattern", "check_pattern", "check_claims", "get_job", "list_knits", "list_folders", "list_social_accounts", "list_posts", "post_insights", "search_stock", "view_sheet", "list_designs", "get_design", "view_design", "export_design", "list_comments", "view_comment", "list_blocks", "list_automations", "get_automation_run"]);
+export const READ_ONLY = new Set(["get_svg", "list_scene_presets", "view_scene", "get_guide", "get_studio_info", "set_session_name", "list_projects", "get_project", "list_yarn", "view_yarn", "get_brand_guidelines", "get_brief", "read_website", "list_patterns", "get_pattern", "describe_pattern", "list_parts", "list_presets", "list_voices", "preview_pattern", "check_pattern", "check_claims", "get_job", "list_knits", "list_folders", "list_social_accounts", "list_posts", "post_insights", "search_stock", "view_sheet", "list_designs", "get_design", "view_design", "export_design", "list_comments", "view_comment", "list_blocks", "list_automations", "get_automation_run"]);
 
 // When the process answering started. A build made after it means an older copy is answering.
 const STARTED_AT = new Date(Date.now() - process.uptime() * 1000).toISOString();
@@ -272,6 +272,33 @@ async function sceneAnswer(engine, store, part, { projectId, draw = "full", said
   return { said, id: part.id, outline, ...(v ? { checks } : { note: why }), next };
 }
 /** A scene by its id, or by its name in the project (or the library). */
+/** A drawing in Yarn by its id, or by its name in the project. */
+function drawingNamed(store, ref, projectId) {
+  const r = String(ref ?? "").trim();
+  if (!r) throw new Error("Say which drawing, by yarnId: its id or its name.");
+  if (/^yn_/.test(r)) return getYarn(store, r);
+  if (!projectId) throw new Error(`To find "${r}" by its name, give projectId too, or its id: list_yarn lists a project's files.`);
+  const hits = listYarn(store, projectId, { kind: "image" }).filter((y) => y.mime === "image/svg+xml" && y.name.toLowerCase() === r.toLowerCase());
+  if (hits.length === 1) return hits[0];
+  if (hits.length > 1) throw new Error(`${hits.length} drawings are named "${r}": ${hits.map((y) => y.id).join(", ")}. Give the id.`);
+  throw new Error(`No drawing named "${r}" in this project. list_yarn with kind image lists its pictures; a drawing is an .svg one.`);
+}
+
+/** What a drawing's answer says: where it went, what is drawn, its colours, checks and ids. */
+function drawingSaid(r, o) {
+  const kb = (n) => (n < 1024 ? `${n} bytes` : `${(n / 1024).toFixed(1)} KB`);
+  return [
+    `${r.yarn.name} (${r.yarn.id}), ${o.verb}${o.library ? ", in the Library" : ""}${r.yarn.folder ? `, in ${r.yarn.folder}` : ""}.`,
+    ...(r.said ?? []),
+    `Left: on white. Right: on dark.${o.square ? " Below: at 16, 24, 32, 48 and 64 pixels." : ""}`,
+    r.colors.length ? `Colours: ${r.colors.join(", ")}.${r.roles.length ? ` Following the brand's ${r.roles.join(", ")}.` : ""}` : "",
+    `Optimised from ${kb(r.bytes.before)} to ${kb(r.bytes.after)}.`,
+    ...r.notes,
+    r.checks.length ? `Checks: ${r.checks.join(" ")}` : "Checks: none.",
+    r.outline.length ? `Its elements:\n${r.outline.slice(0, 60).join("\n")}${r.outline.length > 60 ? `\nand ${r.outline.length - 60} more (get_svg lists them all)` : ""}` : "",
+  ].filter(Boolean).join(" ").replace(/ Its elements:\n/, "\nIts elements:\n");
+}
+
 function sceneNamed(store, ref, projectId) {
   try { return getPart(store, ref); } catch (e) { if (e?.kind !== "not_found") throw e; }
   const rows = store.db.prepare("select id, project_id from parts where kind = 'scene' and lower(name) = lower(?)").all(String(ref).trim());
@@ -524,21 +551,33 @@ export const TOOLS = [
       tagList(tags);
       return added(store, await importYarnFromPath(store, into(store, projectId, library, reference), path, { name, tags, folder, shelf: reference ? "reference" : "yarn", actor: "model" }), tags);
     } },
-  { name: "draw_svg", description: "DRAW a picture as SVG and keep it in Yarn: an icon, a set of icons for a website, a mascot in a new pose, a badge, a divider. Write the whole markup, with a viewBox. It is cleaned as an upload is, checked that it draws something, and drawn back to you on white and on dark (and, for a square one, at 16 to 64 pixels) so you SEE it before the person does: look, and draw it again if it is not right. redraw with its id draws it again in place, so every pattern that uses it shows the new one. from: the files it was drawn from, like the mascot's reference picture. Read get_guide drawing first.", inputSchema: obj({ projectId: PROJECT, svg: str("The whole SVG, from <svg to </svg>, with a viewBox like \"0 0 24 24\""), name: str("What it shows, like \"Sunny, waving\" or \"Cup, steaming\""), prompt: str("What the person asked for, in their words"), from: { type: "array", items: { type: "string" }, description: "Yarn ids of what it was drawn from, like the reference picture of a mascot" }, redraw: str("A drawing's id, from an earlier draw_svg, to draw it again in place"), tags: { type: "array", items: { type: "string" }, description: "Tags to give it, like [\"icon\"]" }, folder: FOLDER("it"), library: { type: "boolean", description: "Into the Library, which every project shares, instead of this project's Yarn" } }, ["projectId", "svg"]),
-    async handler({ projectId, svg, name, prompt, from, redraw, tags, folder, library }, { store }) {
+  { name: "draw_svg", description: "DRAW a picture as SVG and keep it in Yarn: an icon, a set of icons for a website, a mascot in a new pose, a badge, a divider. Give shapes and knitted computes their exact paths (stars, polygons, rings, arcs, arrows, speech bubbles, badges, ribbons, waves, blobs, smooth curves through points, words in the brand's own font as outlines) and ops over them (union, subtract, intersect, exclude, offset, outline a stroke, smooth, mirror, align, distribute). Or write the markup (svg), or both: shapes go in after it. A colour can be a role of the brand, \"role:primary\": the drawing then follows the brand when its Swatch changes. Every element gets a readable id, for edit_svg. It is optimised, checked in words (too many points, edges between pixels at 24, strokes off the set's style, colours not the brand's) and drawn back on white and on dark, and at 16 to 64 pixels when square, so you SEE it before the person does. redraw with its id draws it again in place. Read get_guide drawing first.", inputSchema: obj({ projectId: PROJECT,
+    shapes: { type: "array", maxItems: 300, items: { type: "object" }, description: "Shapes in order, back to front. Each { shape, its numbers, id, fill, stroke, width, cap, join, opacity, rotate }, or { op, of, id }. at is a shape's middle [x, y], in the viewBox's units; angles are degrees, 0 up, clockwise. circle {at, r}; ellipse {at, rx, ry}; rect {at, w, h, round}; polygon {at, r, sides, round, turn}; star {at, r, points, inner (0 to 1), round, turn}; ring {at, r, thickness}; arc {at, r, from, to, thickness}; arrow {from, to, thickness, head}; bubble {at, w, h, round, tail: [x, y] outside it}; badge {at, r, bumps, depth, zigzag}; ribbon {at, w, h, notch}; wave {at, w, h, waves, amp, seed, fillTo: bottom|top|none}; blob {at, r, points, wobble, seed}; curve {points, closed, tension}; line {points, closed}; path {d}; text {text, at, size, font: display|body, weight, anchor: start|middle|end}. Ops: union, subtract, intersect, exclude {of: [ids]}; offset {of, by}; outline {of} (a stroke made a filled shape); smooth {of}; mirror {of, axis: x|y, about}; align {of: [ids], to: left|center|right|top|middle|bottom}; distribute {of: [ids], axis}. A shape an op uses is not drawn itself, unless keep: true." },
+    size: { type: "array", items: { type: "number" }, minItems: 2, maxItems: 2, description: "[width, height] of the viewBox, for a drawing of shapes alone: [24, 24] for an icon, [512, 512] for a drawing" },
+    svg: str("The whole SVG, from <svg to </svg>, with a viewBox like \"0 0 24 24\". Optional with shapes"),
+    roles: { type: "boolean", description: "Paint in the brand's exact colours becomes their roles, and follows the brand" },
+    set: str("The icon set it belongs to: a Yarn folder, like \"Icons/Site\". It goes in that folder and is checked against the set's style"),
+    style: { type: "object", properties: { grid: { type: "number" }, stroke: { type: "number" }, cap: { type: "string", enum: ["round", "butt", "square"] }, join: { type: "string", enum: ["round", "miter", "bevel"] }, corner: { type: "number" } }, description: "With set: the set's style, kept on its folder, like { grid: 24, stroke: 2, cap: \"round\", join: \"round\", corner: 2 }. Give it with the set's first icon" },
+    name: str("What it shows, like \"Sunny, waving\" or \"Cup, steaming\""), prompt: str("What the person asked for, in their words"), from: { type: "array", items: { type: "string" }, description: "Yarn ids of what it was drawn from, like the reference picture of a mascot" }, redraw: str("A drawing's id, from an earlier draw_svg, to draw it again in place"), tags: { type: "array", items: { type: "string" }, description: "Tags to give it, like [\"icon\"]" }, folder: FOLDER("it"), library: { type: "boolean", description: "Into the Library, which every project shares, instead of this project's Yarn" } }, ["projectId"]),
+    async handler({ projectId, svg, shapes, size, roles, set, style, name, prompt, from, redraw, tags, folder, library }, { store }) {
       tagList(tags);
       const to = into(store, projectId, library, false);
-      const r = await saveDrawing(store, to, { svg, name, prompt, from, replaceId: redraw, tags, folder, actor: "model" });
-      const brand = new Set(activeSwatch(store, projectId).colors.map((c) => c.hex.toLowerCase()));
-      const off = r.colors.filter((c) => !brand.has(c));
+      const r = await saveDrawing(store, to, { svg, shapes, size, roles, set, style, name, prompt, from, replaceId: redraw, tags, folder, actor: "model" });
       const square = r.yarn.width && r.yarn.height && Math.abs(r.yarn.width / r.yarn.height - 1) < 0.15;
-      const said = [
-        `${r.yarn.name} (${r.yarn.id}), ${redraw ? "drawn again in place" : r.existing ? "the same as one already in Yarn, so that one is kept" : "kept in Yarn"}${to === LIBRARY_ID ? ", in the Library" : ""}${r.yarn.folder ? `, in ${r.yarn.folder}` : ""}.`,
-        `Left: on white. Right: on dark.${square ? " Below: at 16, 24, 32, 48 and 64 pixels." : ""}`,
-        r.colors.length ? `Colours: ${r.colors.join(", ")}.${off.length ? ` Not in the brand's swatch: ${off.join(", ")}.` : ""}` : "",
-        ...r.notes,
-      ].filter(Boolean).join(" ");
-      return { __image: r.preview.toString("base64"), mime: "image/png", caption: said, id: r.yarn.id };
+      return { __image: r.preview.toString("base64"), mime: "image/png", caption: drawingSaid(r, { verb: redraw ? "drawn again in place" : r.existing ? "the same as one already in Yarn, so that one is kept" : "kept in Yarn", library: to === LIBRARY_ID, square }), id: r.yarn.id };
+    } },
+  { name: "edit_svg", description: "CHANGE a drawing in Yarn by its elements, without sending it again: recolour, turn, move or size a part, replace one, put one in, take one out, reorder, rename. Name elements by their ids (get_svg lists them). All the ops are made, or none. A drawing a model made changes in place and keeps its id, so every pattern and page using it follows. The person's own file is never changed: the change is kept as a new drawing beside it. It comes back drawn, with its checks in words.", inputSchema: obj({ yarnId: str("The drawing: its Yarn id, or its name"), projectId: { ...PROJECT, description: "The project, to find the drawing by its name" },
+    ops: { type: "array", minItems: 1, maxItems: 100, items: { type: "object", properties: { op: { type: "string", enum: ["set", "recolor", "transform", "replace", "insert", "remove", "order", "rename"] } }, required: ["op"] }, description: "In order. select is an id, a .class, or several with commas. set {select, attrs: {fill: \"role:accent\", \"stroke-width\": 2}} (null takes one off); recolor {from, to, select?} (to can be a role, \"role:primary\"); transform {select, rotate (degrees), scale (1.2, or [-1, 1] to mirror), move [dx, dy], origin?} (turned and sized about its middle); replace {select, svg} (new markup in its place, keeping its id); insert {svg, in?, at: front|back, before?}; remove {select}; order {select, to: front|back|forward|backward}; rename {select, to}" } }, ["yarnId", "ops"]),
+    async handler({ yarnId, projectId, ops }, { store }) {
+      const y = drawingNamed(store, yarnId, projectId);
+      const r = await editDrawing(store, y.id, ops, { actor: "model" });
+      const square = r.yarn.width && r.yarn.height && Math.abs(r.yarn.width / r.yarn.height - 1) < 0.15;
+      return { __image: r.preview.toString("base64"), mime: "image/png", caption: drawingSaid(r, { verb: r.yarn.id === y.id ? "changed in place" : "kept as a new drawing", library: r.yarn.projectId === LIBRARY_ID, square }), id: r.yarn.id };
+    } },
+  { name: "get_svg", description: "READ a drawing in Yarn: its elements by id, one a line with its kind, paint (and the brand's role it follows) and box; its colours, size, icon set, and its checks in words. markup: true adds the whole SVG. Read it before edit_svg.", inputSchema: obj({ yarnId: str("The drawing: its Yarn id, or its name"), projectId: { ...PROJECT, description: "The project, to find the drawing by its name" }, markup: { type: "boolean", description: "The whole SVG as well" } }, ["yarnId"]),
+    async handler({ yarnId, projectId, markup }, { store }) {
+      const y = drawingNamed(store, yarnId, projectId);
+      return readDrawing(store, y.id, { markup });
     } },
   { name: "generate_image", description: "MAKE photos with the person's own image provider (OpenAI or Google, set in Settings, Photos and video), and keep them in Yarn: a product on a new background, a scene for a post, a lifestyle shot. from: pictures in Yarn to work from, like the product or the mascot, so it is theirs and not an invented one. It COSTS the person money: estimate: true says the price without making anything; say it, and ask before spending more than a dollar in a go. It waits until they are made (a minute or two) and shows them to you. Read get_guide making first. For an icon or a flat drawing, draw_svg is free and sharper. For a real photo of something common, search_stock is free.", inputSchema: obj({ projectId: PROJECT, prompt: str("What to make: the subject, the setting, the light, the framing, what to keep from the pictures in from"), from: { type: "array", items: { type: "string" }, description: "Up to 6 Yarn ids of pictures to work from" }, count: { type: "number", description: "How many, 1 to 4 (1 if left out)" }, aspect: { type: "string", enum: ["1:1", "4:5", "9:16", "16:9", "3:2", "2:3"], description: "1:1 if left out. 4:5 for a feed post, 9:16 for a story" }, quality: { type: "string", enum: ["draft", "good", "best"], description: "good if left out. draft to try ideas cheaply; best costs several times more" }, transparent: { type: "boolean", description: "OpenAI only: a see-through background, for a cut-out" }, name: str("What to call it; a number is added to each of several"), tags: { type: "array", items: { type: "string" } }, folder: FOLDER("them"), library: { type: "boolean", description: "Into the Library instead" }, estimate: { type: "boolean", description: "Only say what it would make and cost" }, wait: { type: "boolean", description: "Default true: wait until they are made" } }, ["projectId", "prompt"]),
     async handler(a, { store }) { return generate(store, "image", a); } },
@@ -1278,6 +1317,8 @@ export const TOOL_SETS = {
   // Nothing open yet: finding the way to a pattern, a design or a knit.
   start: ["list_projects", "get_project", "list_patterns", "describe_pattern", "list_designs", "list_knits", "set_knit_post", "check_claims", "get_brief", "get_brand_guidelines", "get_guide"],
   // 3D scenes: made, changed and checked, then put in a pattern and knitted.
+  // Drawings: made from shapes, changed by their elements, checked, and seen as a set.
+  drawing: ["list_projects", "get_project", "get_guide", "get_brand_guidelines", "list_yarn", "list_folders", "view_yarn", "draw_svg", "edit_svg", "get_svg", "view_sheet"],
   "3d": ["list_projects", "get_project", "get_guide", "get_brand_guidelines", "list_yarn", "list_parts", "list_scene_presets", "create_scene", "edit_scene", "view_scene", "list_patterns", "insert_part", "preview_pattern", "knit_pattern"],
   "design-code": ["get_guide", "get_studio_info", "list_projects", "create_project", "get_project", "list_yarn", "view_yarn", "import_yarn", "import_yarn_file", "get_brand_guidelines", "propose_swatch", "get_brief", "set_profile", "read_website", "capture_website", "list_designs", "get_design", "create_design", "set_design_frame", "arrange_design", "view_design", "list_comments", "view_comment", "reply_comment"],
 };

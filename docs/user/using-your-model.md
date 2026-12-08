@@ -46,7 +46,7 @@ Each answer says which model gave it. In Auto, **What it did** says why it picke
 
 Then restart your model's app so it picks up the new tools.
 
-**For a model on your own computer.** A model is sent every tool's description with each request: about 24,000 tokens for all of knitted's tools, a lot for a small model. Add `?tools=design` to the address for the 18 tools that build a site from blocks, in shorter words, about 4,200 tokens: a whole page is one `add_page` call. `?tools=design-code` is the set for writing pages as HTML and CSS, with the Swatch and comment tools. `?tools=3d` is the set for 3D scenes: making one from a preset, changing it, checking it in words, and putting it in a Pattern. Or name the tools you want, separated by commas, like `?tools=design,list_patterns`. From a clone, give the stdio server `--tools=design`.
+**For a model on your own computer.** A model is sent every tool's description with each request: about 24,000 tokens for all of knitted's tools, a lot for a small model. Add `?tools=design` to the address for the 18 tools that build a site from blocks, in shorter words, about 4,200 tokens: a whole page is one `add_page` call. `?tools=design-code` is the set for writing pages as HTML and CSS, with the Swatch and comment tools. `?tools=3d` is the set for 3D scenes: making one from a preset, changing it, checking it in words, and putting it in a Pattern. `?tools=drawing` is the set for drawings: made from shapes, changed a part at a time, checked, and seen side by side. Or name the tools you want, separated by commas, like `?tools=design,list_patterns`. From a clone, give the stdio server `--tools=design`.
 
 ## What to ask
 

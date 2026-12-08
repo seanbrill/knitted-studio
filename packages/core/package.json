@@ -11,7 +11,14 @@
   "dependencies": {
     "@hyzyla/pdfium": "^3.0.0",
     "@knitted/fonts": "*",
+    "fontkit": "^3.0.0",
+    "paper": "^0.17.0",
+    "paperjs-offset": "^2.2.2",
     "sharp": "^0.35.5",
+    "svgo": "^4.1.0",
     "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/fontkit": "^2.0.9"
   }
 }

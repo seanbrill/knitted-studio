@@ -145,6 +145,18 @@ export function createSwatch(store: Store, projectId: string, input: { template?
   return getSwatch(store, id);
 }
 
+/**
+ * Told when a project's brand may look different: its active Swatch changed, or another was
+ * made active. Drawings in the brand's colour roles (draw.ts) write the new colours then. A
+ * listener runs after the change is saved, and its failure is not the change's.
+ */
+type SwatchListener = (store: Store, projectId: string) => void;
+const swatchListeners = new Set<SwatchListener>();
+export function onSwatchChange(fn: SwatchListener): () => void { swatchListeners.add(fn); return () => swatchListeners.delete(fn); }
+function swatchChanged(store: Store, projectId: string) {
+  for (const fn of swatchListeners) try { fn(store, projectId); } catch { /* a listener's failure is its own */ }
+}
+
 export function updateSwatch(store: Store, id: string, patch: Partial<SwatchData>): Swatch {
   const cur = getSwatch(store, id);
   const curData = dataOf(cur);
@@ -153,6 +165,7 @@ export function updateSwatch(store: Store, id: string, patch: Partial<SwatchData
     store.db.prepare("update swatches set name = ?, data = ?, updated_at = ? where id = ?").run(data.name, JSON.stringify(data), new Date().toISOString(), id);
     store.db.prepare("update projects set updated_at = ? where id = ?").run(new Date().toISOString(), cur.projectId);
   });
+  if (activeSwatch(store, cur.projectId).id === id) swatchChanged(store, cur.projectId);
   return getSwatch(store, id);
 }
 
@@ -167,6 +180,7 @@ export function setActiveSwatch(store: Store, projectId: string, swatchId: strin
   const s = getSwatch(store, swatchId);
   if (s.projectId !== projectId) throw new ValidationError("That swatch belongs to another project. Copy it here first.");
   store.updateProject(projectId, { swatchId });
+  swatchChanged(store, projectId);
 }
 
 export function deleteSwatch(store: Store, id: string): void {

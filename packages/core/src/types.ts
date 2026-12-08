@@ -87,6 +87,8 @@ export interface MadeBy {
   at: string;
   /** What it cost, in US dollars, where a provider charges. */
   costUsd?: number;
+  /** A drawing's colours given as the brand's roles: written again when its Swatch changes. */
+  roles?: ColorRole[];
 }
 
 export interface StockCredit {

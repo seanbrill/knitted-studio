@@ -51,7 +51,7 @@ test("a drawing is kept as Yarn, marked as drawn, and drawn back on light and da
 test("one that draws nothing, or will not draw, is refused with what to check", async () => {
   await assert.rejects(saveDrawing(store, p.id, { svg: '<svg viewBox="0 0 24 24"><path d="M1 1" fill="none"/></svg>' }), /draws nothing that shows/);
   await assert.rejects(saveDrawing(store, p.id, { svg: '<svg viewBox="0 0 24 24"><circle cx="40" cy="40" r="5" fill="red"/></svg>' }), /draws nothing that shows/, "drawn outside its viewBox");
-  await assert.rejects(saveDrawing(store, p.id, { svg: '<svg viewBox="0 0 24 24"><rect width="10" height="10" fill="red"><rect></svg>' }), /could not be drawn: .*tag mismatch.*Check every tag is closed/);
+  await assert.rejects(saveDrawing(store, p.id, { svg: '<svg viewBox="0 0 24 24"><rect width="10" height="10" fill="red"><rect></svg>' }), /<rect> is not closed before <\/svg>.*Check every tag is closed/);
 });
 
 test("scripts and links out are taken out, and it says so", async () => {
