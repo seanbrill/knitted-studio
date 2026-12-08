@@ -72,7 +72,7 @@ export async function POST(req: Request, { params }: Ctx) {
     // export_design's files, fetched under the same key (exports/[...path]/route.ts).
     exportsUrl: `http://${req.headers.get("host")}/api/mcp/${key}/exports`,
     // New pose's tries, checked by the person's Claude against the character's pictures.
-    checkPose: poseChecker(s),
+    checkPose: poseChecker(s, { baseUrl: process.env.KNITTED_ANTHROPIC_URL || undefined }),
   }));
   const messages: unknown[] = Array.isArray(msg) ? msg : [msg];
   const replies: unknown[] = [];
