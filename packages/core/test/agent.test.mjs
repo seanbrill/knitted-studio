@@ -68,19 +68,24 @@ test("a call whose process stopped without ending it reads as failed, not as wor
   assert.match(d.note, /stopped without saying how it went/);
 });
 
-test("two models of one name at work at once are told apart, each by a number and a colour of its own", () => {
+test("a model that has not named itself goes by the project it works in, never by its app, each in a colour of its own", () => {
   const store = openStore(file());
-  agentEnd(store, agentBegin(store, { ...call(), session: "a" }), { state: "done" });
-  agentEnd(store, agentBegin(store, { ...call(), session: "b" }), { state: "done" });
-  agentBegin(store, { ...call(), client: "Cursor", session: "c" });
+  const cafe = store.createProject({ name: "Corner Cafe" }).id, shop = store.createProject({ name: "Bike Shop" }).id;
+  const at = (projectId) => ({ ...call(), where: { projectId } });
+  // Before it works anywhere, it is a model; its first project names it, and its colour stays.
+  agentBegin(store, { ...call(), tool: "list_projects", where: {}, session: "a" });
+  agentEnd(store, agentBegin(store, { ...at(cafe), session: "a" }), { state: "done" });
+  agentEnd(store, agentBegin(store, { ...at(shop), session: "b" }), { state: "done" });
+  agentBegin(store, { ...at(cafe), client: "Cursor", session: "c" });
   const { calls, sessions } = agentState(store);
-  assert.deepEqual(calls.map((c) => c.client), ["Claude Code", "Claude Code 2", "Cursor"]);
-  assert.deepEqual(calls.map((c) => c.color), [0, 1, 2]);
-  assert.deepEqual(calls.map((c) => c.session), ["a", "b", "c"]);
+  assert.deepEqual(calls.map((c) => c.client), ["A model", "Corner Cafe work", "Bike Shop work", "Corner Cafe work 2"]);
+  assert.ok(!calls.some((c) => /Claude Code|Cursor/.test(c.client)), "never its app's name");
+  assert.deepEqual(calls.map((c) => c.color), [0, 0, 1, 2]);
+  assert.deepEqual(calls.map((c) => c.session), ["a", "a", "b", "c"]);
   assert.equal(sessions.length, 3);
-  // The first keeps its name and colour as it goes on.
-  agentBegin(store, { ...call(), session: "a" });
-  assert.equal(agentState(store).calls.at(-1).client, "Claude Code");
+  // It keeps its name and colour as it goes on, in another project too.
+  agentBegin(store, { ...at(shop), session: "a" });
+  assert.equal(agentState(store).calls.at(-1).client, "Corner Cafe work");
   assert.equal(agentState(store).calls.at(-1).color, 0);
   // A call with no session is named as it says, as before.
   agentBegin(store, call());

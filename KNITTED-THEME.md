@@ -76,7 +76,7 @@ Rules:
 ## Motifs
 
 - **The stitch chevron.** A V shape drawn with a thick stroke, stacked in columns like a knit swatch. Use it as a divider (a single row of 5–8 Vs), as an empty-state illustration, in the loading state (Vs filling in one by one) and as a pattern on large `ember` fields, drawn in `oxblood`.
-- **The logo.** Set the word "knitted" in lowercase Bricolage Grotesque 800, with ".studio" in Geist Mono at about 40% of the size in `ink-muted`. The mark is two interlocking V chevrons on an `ember` tile with `radius-md` corners. No logo files exist yet; until they do, use the type-only wordmark.
+- **The logo.** Set the word "knitted" in lowercase Bricolage Grotesque 800, with ".studio" in Geist Mono at about 40% of the size in `ink-muted`. The mark is a K on an `ember` tile with `radius-md` corners: a stem, and two V chevrons turned to point back to it, the second cutting a small gap out of the first. It is `apps/site/app/icon.svg`; the app's icons are drawn from it by `scripts/app-icons.mjs`.
 
 ## Components (guidance for building)
 

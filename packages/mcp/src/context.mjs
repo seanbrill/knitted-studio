@@ -16,7 +16,7 @@ export async function loadEngine(store) {
 
 /**
  * `session`: the connection the calls come in on (an MCP session), so two models of one name are
- * told apart in the studio ("Claude Code 2") and Follow can keep to one of them. A session names
+ * told apart in the studio, each by its own name, and Follow can keep to one of them. A session names
  * itself (set_session_name) before its first call. `stale`: its tools are an older knitted's,
  * without set_session_name, so it is not asked to.
  * `exportsUrl`: where export_design's files are fetched over HTTP, under the MCP key; none over stdio.

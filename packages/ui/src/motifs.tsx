@@ -42,13 +42,13 @@ export function StitchProgress({ total, done, label = "knitted" }: { total: numb
   );
 }
 
-/** Two interlocking V chevrons on an ember tile. */
+/** The mark: a K, a stem and two stitch chevrons pointing back to it, on an ember tile. */
 export function LogoMark({ size = 28 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 32 32" role="img" aria-label="knitted">
       <rect width="32" height="32" rx="8" fill="var(--ember)" />
-      <path d="M7 9.5L16 18L25 9.5" stroke="var(--on-ember)" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" fill="none" />
-      <path d="M7 16L16 24.5L25 16" stroke="var(--oxblood)" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" fill="none" />
+      <path d="M8 7V25M16.5 7 8 16 16.5 25" stroke="var(--on-ember)" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" fill="none" />
+      <path d="M24 7 15.5 16 24 25" stroke="var(--oxblood)" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" fill="none" />
     </svg>
   );
 }

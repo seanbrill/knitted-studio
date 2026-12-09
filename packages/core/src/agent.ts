@@ -42,9 +42,10 @@ export function agentState(store: Store): AgentState {
 }
 
 // ── sessions: each connection of a model, told apart ─────────────────────────
-// Two Claude Codes at once both call themselves "Claude Code". Each MCP connection has a
-// session of its own, so the second is "Claude Code 2", with its own colour, and Follow can
-// keep to one of them. A session is remembered past its last 30 calls, with the last place it
+// Each MCP connection has a session of its own, named for its work: by the model itself
+// ("Mothership app redesign"), or, until it does, by the project it works in ("Knitted.studio
+// work"), never by its app's name ("Claude Code 2" told the person nothing). Each has its own
+// colour, and Follow can keep to one of them. A session is remembered past its last 30 calls, with the last place it
 // worked or looked, for Follow to go to when it has stopped.
 
 // A name and a colour are held while the session has made a call in this long: one quiet longer lets them go.
@@ -58,12 +59,20 @@ function sessionsNow(store: Store): AgentSession[] {
 }
 const held = (x: AgentSession, now: number) => now - Date.parse(x.lastAt) < SESSION_HOLD_MS;
 
+/** What a model that has not named itself is called, from the project it works in: "Knitted.studio work". */
+function workName(store: Store, where?: AgentWhere): string | undefined {
+  if (!where?.projectId) return undefined;
+  try { return `${store.getProject(where.projectId).name} work`.slice(0, SESSION_NAME_MAX); } catch { return undefined; }
+}
+/** A model that has not named itself and has not yet worked in a project. */
+const UNNAMED = "A model";
+
 /**
  * The session a call comes in on, as it is after this call: made the first time, named for its
- * work when the model has named itself ("Mothership app redesign"), or else by its client
- * ("Claude Code"), with a number while another of that name is at work ("Claude Code 2"), and
- * given the first colour no other session holds. A session keeps its name and colour while it
- * is at work; naming itself again keeps its colour.
+ * work when the model has named itself ("Mothership app redesign"), or else for the first
+ * project it works in ("Knitted.studio work"), never by its app; a number only while another
+ * of that name is at work; and given the first colour no other session holds. A session keeps
+ * its name and colour while it is at work; naming itself, or a first project, keeps its colour.
  */
 function touchSession(store: Store, id: string, client: string, at: string, last?: AgentSession["last"], name?: string): AgentSession {
   const now = Date.parse(at);
@@ -72,15 +81,17 @@ function touchSession(store: Store, id: string, client: string, at: string, last
   const others = all.filter((x) => x.id !== id && held(x, now));
   const taken = (label: string) => others.some((x) => x.label === label);
   const renamed = name !== undefined && !!me && name !== me.name;
-  if (!me || renamed || (!held(me, now) && (taken(me.label) || others.some((x) => x.color === me!.color))) || me.client !== client) {
+  const auto = name === undefined && !me?.name ? (me?.auto ?? workName(store, last?.where)) : undefined;
+  const placedNow = !!me && !me.name && !me.auto && !!auto;
+  if (!me || renamed || placedNow || (!held(me, now) && (taken(me.label) || others.some((x) => x.color === me!.color))) || me.client !== client) {
     const named = name ?? me?.name;
-    const base = named ?? client;
+    const base = named ?? auto ?? UNNAMED;
     let label = base;
     for (let n = 2; taken(label); n++) label = `${base} ${n}`;
     let color = 0;
-    if (renamed && !others.some((x) => x.color === me!.color)) color = me!.color;
+    if ((renamed || placedNow) && !others.some((x) => x.color === me!.color)) color = me!.color;
     else while (color < MODEL_COLORS - 1 && others.some((x) => x.color === color)) color++;
-    me = { id, client, ...(named ? { name: named } : {}), label, color, firstAt: me?.firstAt ?? at, lastAt: at };
+    me = { id, client, ...(named ? { name: named } : auto ? { auto } : {}), label, color, firstAt: me?.firstAt ?? at, lastAt: at };
   }
   me = { ...me, lastAt: at, ...(last ? { last } : {}) };
   const rest = all.filter((x) => x.id !== id).sort((a, b) => Date.parse(b.lastAt) - Date.parse(a.lastAt)).slice(0, SESSIONS_KEPT - 1);
@@ -147,7 +158,7 @@ function updateIn(store: Store, fn: (calls: AgentCall[]) => AgentCall[]) {
 
 /**
  * A call starting. Returns its id, for agentEnd. With a `session`, the call is named and coloured
- * by its session ("Claude Code 2"), and the session remembers it as the last place it went.
+ * by its session ("Mothership app redesign"), and the session remembers it as the last place it went.
  */
 export function agentBegin(store: Store, call: Pick<AgentCall, "client" | "tool" | "summary" | "edits" | "where"> & { session?: string }): string {
   const id = newId("ac");

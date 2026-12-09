@@ -365,7 +365,7 @@ export interface AgentWhere {
 /** One call a model made, as the studio shows it: who, what, where, and how it ended. */
 export interface AgentCall {
   id: string;
-  /** Which model: "Claude Code", "Claude Code 2" when two are connected, or "Your model" for the studio's own. */
+  /** Which model: the name its session goes by ("Mothership app redesign", "Knitted.studio work"), its app's name for a call that came without a session, or "Your model" for the studio's own. */
   client: string;
   /** The connection it came in on (an MCP session), so two models with one name are told apart. */
   session?: string;
@@ -417,7 +417,9 @@ export interface AgentSession {
   client: string;
   /** What the model named itself for its work (set_session_name): "Mothership app redesign". */
   name?: string;
-  /** What the studio calls it: its name, or else its client's, with a number while another of that name is at work ("Claude Code 2"). */
+  /** Until it names itself, what the studio calls it from the first project it worked in: "Knitted.studio work". */
+  auto?: string;
+  /** What the studio calls it: its name, or else its auto name, or "A model" before either; a number only while another of that name is at work. */
   label: string;
   color: number;
   firstAt: string;

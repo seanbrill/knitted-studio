@@ -1,5 +1,12 @@
 {
   "note": "Newest first. Each version's entry is added when main gives the app that version: what is under next, or else the commits that changed the app (docs/RELEASING.md).",
+  "next": {
+    "title": "A new mark, and every model named for its work",
+    "items": [
+      "knitted's mark is a K now: a stem and two stitches pointing back to it, on the same ember tile. It is the app's icon, its menu bar icon, the site's and the corner of the studio.",
+      "A model that has not named itself is named for the project it works in, like Knitted.studio work, and never shown as Claude Code 2."
+    ]
+  },
   "entries": [
     {
       "version": "0.1.81",

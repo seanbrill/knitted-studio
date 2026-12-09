@@ -120,7 +120,7 @@ export function placeOf(s: AgentState | null, who: string): { to: string; call?:
 export interface Model {
   /** What Follow follows: the session, or a studio run's job. */
   who: string;
-  /** Its name as shown: "Claude Code", "Claude Code 2". */
+  /** Its name as shown: "Mothership app redesign", or "Knitted.studio work" until it names itself. */
   label: string;
   color: number;
   what: string;
