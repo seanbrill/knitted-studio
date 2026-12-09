@@ -1,13 +1,15 @@
 {
   "note": "Newest first. Each version's entry is added when main gives the app that version: what is under next, or else the commits that changed the app (docs/RELEASING.md).",
-  "next": {
-    "title": "Follow shows what a model last looked at",
-    "items": [
-      "Following a model that has stopped takes you to the last thing it looked at, kept outlined in its colour however long ago: the Yarn it searched, with what it found and the folder it is in opened, the Swatch it read, the patterns, knits, parts or designs it looked through.",
-      "A look at everything opens the page without outlining it all."
-    ]
-  },
   "entries": [
+    {
+      "version": "0.1.83",
+      "date": "2026-12-09",
+      "title": "Follow shows what a model last looked at",
+      "items": [
+        "Following a model that has stopped takes you to the last thing it looked at, kept outlined in its colour however long ago: the Yarn it searched, with what it found and the folder it is in opened, the Swatch it read, the patterns, knits, parts or designs it looked through.",
+        "A look at everything opens the page without outlining it all."
+      ]
+    },
     {
       "version": "0.1.82",
       "date": "2026-12-09",
