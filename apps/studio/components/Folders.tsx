@@ -10,10 +10,10 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "@knitted/core/client";
-import { folderNames, folderProblem, foldersIn, isInside, joinFolder, nameOf, parentOf, type FolderSection } from "@knitted/core";
+import { folderNames, folderProblem, foldersIn, isInside, joinFolder, nameOf, parentOf, type AgentCall, type FolderSection } from "@knitted/core";
 import { Button, ConfirmDialog, ContextMenu, Dialog, Field, IconButton, Input, Menu, icons, useToast, type Crumb, type MenuItems } from "@knitted/ui";
 import { useLive } from "@/lib/hooks";
-import { endedAt, leadOf, RECENT_MS, useAgent, useMarks, useNow, type Mark } from "@/lib/agent";
+import { endedAt, lastCall, leadOf, RECENT_MS, useAgent, useMarks, useNow, type Mark } from "@/lib/agent";
 import { useFollow } from "@/lib/follow";
 import { ModelMark } from "./ModelMark";
 import { RenameDialog } from "./ProjectsView";
@@ -117,7 +117,10 @@ export function useFolders(projectId: string, section: FolderSection, things: Fi
   const agent = useAgent();
   const following = useFollow((f) => f.on);
   const now = useNow((t) => (agent?.calls ?? []).some((c) => c.state === "running" || t - endedAt(c) < RECENT_MS));
-  const watch = following && inAddress ? [...(agent?.calls ?? [])].reverse().find((c) => c.where.projectId === projectId && c.where.section === section && c.where.folder !== undefined && (c.state === "running" || now - endedAt(c) < RECENT_MS)) : undefined;
+  const followed = useFollow((f) => (f.on ? f.who : null));
+  const inSection = (c: AgentCall | null | undefined) => !!c && c.where.projectId === projectId && c.where.section === section && c.where.folder !== undefined;
+  const last = followed ? lastCall(agent, followed) : null;
+  const watch = following && inAddress ? ([...(agent?.calls ?? [])].reverse().find((c) => inSection(c) && (c.state === "running" || now - endedAt(c) < RECENT_MS)) ?? (inSection(last) ? last! : undefined)) : undefined;
   const watchKey = watch ? `${watch.id}|${watch.state}|${watch.where.folder}` : "";
   const opened = useRef("");
   useEffect(() => {

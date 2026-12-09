@@ -80,6 +80,23 @@ test("two Claude Codes at once are two models, named for their work, and followi
   await page.getByRole("status", { name: "Following Coffee site 2" }).waitFor({ state: "detached" });
 });
 
+test("following a model that has stopped goes to what it last looked at, outlined, in its folder", async () => {
+  const look = await connect("claude-code", "Logo search");
+  await look("import_yarn", { projectId: b, text: "The mark, as a K", name: "Mark notes", folder: "Brand" });
+  await look("list_yarn", { projectId: b, q: "Mark notes" });
+  await page.goto(`${studio.url}/projects/${a}`);
+  await page.waitForTimeout(7000); // past the moment a mark of a finished call goes
+  // With others at work it is a row of the list; alone, its card's Follow.
+  await page.getByRole("button", { name: /^Follow Logo search: / }).or(page.getByRole("button", { name: "Follow", exact: true })).first().click();
+  // To the Yarn of the project it looked in, the folder what it found is in opened.
+  await page.waitForURL(new RegExp(`/projects/${b}/yarn.*folder=Brand`));
+  const found = page.getByRole("listitem").filter({ hasText: "Mark notes" }).getByTestId("model-on");
+  await found.waitFor();
+  assert.match(await found.innerText(), /Logo search\s*Last here: Looking through Follow two.s Yarn/);
+  assert.deepEqual(await axeProblems(page), []);
+  await page.getByRole("status", { name: "Following Logo search" }).getByRole("button", { name: "Stop" }).click();
+});
+
 test("a model working out of sight on a sheet is an arrow at the edge away, and the arrow goes there", async () => {
   const two = await connect("cursor", "Price list");
   const site = await two("create_design", { projectId: b, name: "Far sheet", start: "brand" });

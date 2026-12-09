@@ -28,7 +28,7 @@ import { ModelPresence } from "./ModelPresence";
 import { DraftBar, draftsHref } from "./Drafts";
 import { ModelAtWork } from "./ModelAtWork";
 import { ModelMark } from "./ModelMark";
-import { leadOf, modelColor, placeOf, useAgent, useMarks, type Mark } from "@/lib/agent";
+import { leadOf, modelColor, useMarks, type Mark } from "@/lib/agent";
 import { useFollow } from "@/lib/follow";
 import { ZoomControls } from "./ZoomControls";
 import { keyText } from "./Shortcuts";
@@ -419,20 +419,10 @@ export function DesignBoard({ projectId, initial, swatch, initialTab }: { projec
     }, 20);
   }, [design.id, metaOf]);
 
-  // The frames a model is designing or looking at, outlined; following it, the newest is brought into view.
-  const marked = useMarks((w) => (w.designId === initial.id ? w.frameIds : null));
-  // Following one model, where it last was on this sheet stays outlined after its call ends, so a
-  // model that stopped to think, or has finished, still shows the person where it was.
+  // The frames a model is designing or looking at, outlined; following it, the newest is brought into
+  // view, and where it last was stays outlined after its call ends (useMarks).
+  const marks = useMarks((w) => (w.designId === initial.id ? w.frameIds : null));
   const followWho = useFollow((f) => (f.on ? f.who : null));
-  const agent = useAgent();
-  const lastHere = followWho ? placeOf(agent, followWho)?.call : undefined;
-  const marks = useMemo(() => {
-    if (!lastHere || lastHere.where.designId !== initial.id || !lastHere.where.frameIds?.length) return marked;
-    const out = new Map(marked);
-    const color = agent?.sessions?.find((x) => x.id === followWho)?.color ?? lastHere.color ?? 0;
-    for (const id of lastHere.where.frameIds) if (!out.has(id)) out.set(id, { who: lastHere.client, by: followWho!, color, what: `Last here: ${lastHere.summary}`, running: false, at: Date.parse(lastHere.startedAt) });
-    return out;
-  }, [marked, lastHere, followWho, agent, initial.id]);
   const leadFrame = leadOf(marks, followWho);
   // The followed model's newest frame: on another tab, the board goes there with it.
   const followTab = useMemo(() => {

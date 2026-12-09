@@ -164,6 +164,15 @@ function framesOf(name, a) {
 
 // The calls that work on the Brief, whose page Follow opens.
 const BRIEF_TOOLS = new Set(["get_brief", "set_profile", "capture_website"]);
+// A look through one section: the page Follow opens, and what it found there is outlined.
+const LOOKS = { list_yarn: "yarn", get_brand_guidelines: "swatches", list_patterns: "patterns", list_knits: "knits", list_parts: "parts" };
+// What a look found, by id. Only a few are outlined: a look at everything points at nothing.
+const FOUND_SHOWN = 8;
+function foundIds(name, out) {
+  const list = name === "list_knits" ? out?.knits : name === "list_designs" ? out?.designs : out;
+  const ids = Array.isArray(list) ? list.map((x) => x?.id).filter((x) => typeof x === "string") : [];
+  return ids.length && ids.length <= FOUND_SHOWN ? ids : [];
+}
 
 /** Before a call: what it is doing, in words, and where. */
 export function describeCall(name, a, store) {
@@ -183,14 +192,15 @@ export function describeCall(name, a, store) {
   const stitchIds = p ? stitchesOf(name, a, p) : [];
   // A call on folders works in one section: the page Follow opens. Moving things of several kinds, the first.
   const section = (name === "move_to_folder" ? moving(a)[0]?.[0] : undefined) ?? ((name === "move_to_folder" || name === "list_folders" || (name === "rename" && a.folder)) && HOLDS[a.section] ? a.section : undefined)
-    ?? (BRIEF_TOOLS.has(name) || (a.reference && (name === "list_yarn" || name.startsWith("import_yarn"))) || yarn?.shelf === "reference" ? "reference" : undefined);
+    ?? (BRIEF_TOOLS.has(name) || (a.reference && (name === "list_yarn" || name.startsWith("import_yarn"))) || yarn?.shelf === "reference" ? "reference" : undefined)
+    ?? LOOKS[name];
   let frameIds = design ? framesOf(name, a) : [];
   // Reading or looking at one section: its frames, so the board outlines them and Follow goes there.
   if (design && !frameIds.length && a.sectionId && (name === "view_design" || name === "get_design")) frameIds = safe(() => findSection(design.sections, a.sectionId).frames.map((f) => f.id)) ?? [];
   // Filing or renaming, the folder it works on, the one to open to watch it, and what it moves.
   const path = typeof a.folder === "string" ? safe(() => folderNames(a.folder).join("/")) : undefined;
   const folders = (name === "move_to_folder" && path) || (name === "rename" && a.folder && path) ? [path] : undefined;
-  const folder = name === "move_to_folder" && path !== undefined ? path : name === "rename" && a.folder && path ? parentOf(path) : undefined;
+  const folder = name === "move_to_folder" && path !== undefined ? path : name === "rename" && a.folder && path ? parentOf(path) : name === "list_yarn" && path ? path : undefined;
   const thingIds = name === "move_to_folder" ? Object.keys(IDS_OF).flatMap((k) => (Array.isArray(a[k]) ? a[k] : [])) : [];
   // Changing a page of layers, the layers it names by path: the board outlines them in the model's colour.
   const layers = name === "edit_frame" ? layersOf(a) : [];
@@ -213,6 +223,16 @@ export function endOf(name, a, out, store) {
   else if (name === "make_3d_model" && out?.jobId) where.jobId = out.jobId;
   if ((name === "import_yarn" || name === "import_yarn_file" || name === "crop_to_yarn") && out?.id) { where.yarnId = out.id; where.section = out.in === "reference" || a.reference ? "reference" : undefined; }
   if (name === "propose_swatch" && out?.id) where.swatchId = out.id;
+  // What a look found, outlined where it is: in Yarn, the folders it is in too, and the one folder they share opened.
+  if (LOOKS[name] || name === "list_designs") {
+    const found = foundIds(name, out);
+    if (found.length) where.thingIds = found;
+    if (name === "list_yarn" && found.length && typeof a.folder !== "string") {
+      const folders = [...new Set(found.map((id) => safe(() => getYarn(store, id).folder) ?? ""))];
+      if (folders.some(Boolean)) where.folders = folders.filter(Boolean);
+      if (folders.length === 1 && folders[0]) where.folder = folders[0];
+    }
+  }
   if ((name === "create_part" || name === "create_scene") && out?.id) where.partId = out.id;
   if (name === "create_design" && out?.id) where.designId = out.id;
   // Committed, it is on the sheet it went into; discarded, there is nowhere to follow it to.

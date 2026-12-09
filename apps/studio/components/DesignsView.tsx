@@ -50,7 +50,7 @@ export function DesignsView({ projectId }: { projectId: string }) {
   const { data: project } = useLive(() => api.projects.get(projectId), [projectId]);
   const swatch = swatches?.find((s) => s.id === project?.swatchId) ?? swatches?.[0];
   // What a model is changing or looking at, outlined on its card.
-  const marks = useMarks((w) => w.designId);
+  const marks = useMarks((w) => [w.designId, ...(w.thingIds ?? [])]);
   const lead = leadOf(marks);
   const [creating, setCreating] = useState(false);
   // Open comments on each sheet.

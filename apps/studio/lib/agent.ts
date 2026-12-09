@@ -8,6 +8,7 @@ import { useEffect, useState } from "react";
 import { create } from "zustand";
 import { api, subscribeAgent } from "@knitted/core/client";
 import { MODEL_COLORS, type AgentCall, type AgentState, type AgentWhere, type FolderSection } from "@knitted/core";
+import { useFollow } from "./follow.ts";
 
 /** How long a finished call is still "just now" on the canvas: long enough to see, short enough to be true. */
 export const RECENT_MS = 6000;
@@ -85,6 +86,7 @@ export function pathFor(c: AgentCall): string | null {
   const pj = `/projects/${w.projectId}`;
   if (c.tool === "knit_pattern") return `${pj}/knits`;
   if (c.tool === "get_brief" || c.tool === "set_profile" || c.tool === "capture_website") return `${pj}/brief`;
+  if (c.tool === "list_designs") return `${pj}/designs`;
   if (w.section) return pj + SECTION_PATH[w.section];
   if (w.patternId) return `${pj}/patterns/${w.patternId}`;
   if (w.designId) return `${pj}/designs/${w.designId}`;
@@ -202,11 +204,41 @@ export function marksBy(s: AgentState | null, of: (w: AgentWhere, c: AgentCall) 
 export const leadOf = (marks: Map<string, Mark>, who?: string | null): string | null =>
   [...marks].filter(([, m]) => !who || m.by === who).sort((a, b) => b[1].at - a[1].at)[0]?.[0] ?? null;
 
-/** marksBy, kept current: a mark goes a moment after the call it is for ends. */
+/**
+ * The last place one model worked or looked, as a call: its newest call there, or, once its calls
+ * have scrolled away, what its session remembers.
+ */
+export function lastCall(s: AgentState | null, who: string): AgentCall | null {
+  const p = placeOf(s, who);
+  if (p?.call) return p.call;
+  const x = s?.sessions?.find((y) => y.id === who);
+  if (!x?.last) return null;
+  return { id: `last-${x.id}`, client: x.label, session: x.id, color: x.color, tool: x.last.tool, summary: x.last.summary, edits: x.last.edits, where: x.last.where, state: "done", startedAt: x.last.at, endedAt: x.last.at };
+}
+
+/**
+ * Following one model, the last thing it worked on or looked at stays outlined after its call
+ * ends, however long ago, so a model that has stopped still shows the person where it was.
+ */
+export function withLastHere(s: AgentState | null, marks: Map<string, Mark>, of: Parameters<typeof marksBy>[1], who: string): Map<string, Mark> {
+  const last = lastCall(s, who);
+  if (!last || last.state === "refused") return marks;
+  const got = of(last.where, last);
+  const ids = (Array.isArray(got) ? got : [got]).filter((x): x is string => !!x && !marks.has(x));
+  if (!ids.length) return marks;
+  const out = new Map(marks);
+  const x = s?.sessions?.find((y) => y.id === who);
+  for (const id of ids) out.set(id, { who: x?.label ?? last.client, by: who, color: x?.color ?? last.color ?? 0, what: `Last here: ${last.summary}`, running: false, at: Date.parse(last.startedAt) });
+  return out;
+}
+
+/** marksBy, kept current: a mark goes a moment after the call it is for ends, but for the model followed. */
 export function useMarks(of: Parameters<typeof marksBy>[1]): Map<string, Mark> {
   const s = useAgent();
   const now = useNow((t) => (s?.calls ?? []).some((c) => c.state !== "running" && t - endedAt(c) < RECENT_MS));
-  return marksBy(s, of, now);
+  const followed = useFollow((f) => (f.on ? f.who : null));
+  const marks = marksBy(s, of, now);
+  return followed ? withLastHere(s, marks, of, followed) : marks;
 }
 
 // The conversations on screen now, so a run that ends in one the person is watching is not announced.

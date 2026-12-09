@@ -361,6 +361,22 @@ test("the tools marked read-only change nothing, so a pause that lets them throu
   assert.equal(store.rev(), rev);
 });
 
+test("a look says the page it looks at, and the few things it found, in the folder they share, for Follow", async () => {
+  const p = store.createProject({ name: "Looks" });
+  const mark = await tools.import_yarn({ projectId: p.id, text: "The mark, as a K", name: "Zebra mark notes", folder: "Brand" });
+  await tools.import_yarn({ projectId: p.id, text: "Other words", name: "Other notes" });
+  await tools.list_yarn({ projectId: p.id, q: "Zebra mark" });
+  assert.deepEqual(lastCall().where, { projectId: p.id, section: "yarn", thingIds: [mark.id], folders: ["Brand"], folder: "Brand" });
+  await tools.list_yarn({ projectId: p.id, folder: "Brand" });
+  assert.deepEqual(lastCall().where, { projectId: p.id, section: "yarn", folder: "Brand", thingIds: [mark.id] });
+  await tools.get_brand_guidelines({ projectId: p.id });
+  assert.deepEqual(lastCall().where, { projectId: p.id, section: "swatches" });
+  // A look at many points at none of them: it only opens the page.
+  for (let i = 0; i < 9; i++) await tools.import_yarn({ projectId: p.id, text: `Note ${i}`, name: `Zebra note ${i}` });
+  await tools.list_yarn({ projectId: p.id, q: "Zebra" });
+  assert.deepEqual(lastCall().where, { projectId: p.id, section: "yarn" });
+});
+
 test("a call on a design sheet says which frames it works on, so the board outlines them", async () => {
   const { changeDesign } = await import("@knitted/core/node");
   const { endOf } = await import("../packages/mcp/src/activity.mjs");
