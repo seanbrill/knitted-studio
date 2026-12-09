@@ -19,9 +19,9 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, net, Notification, powerMonitor, session, shell, Tray } from "electron";
 import { randomBytes } from "node:crypto";
 import { spawn } from "node:child_process";
-import { createWriteStream, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { createWriteStream, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
-import { delimiter, dirname, join } from "node:path";
+import { basename, delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createBackground } from "./background.mjs";
 import { stopLocalModel } from "./local-model.mjs";
@@ -106,6 +106,18 @@ const serverDir = packaged ? join(process.resourcesPath, "app-server/apps/studio
 const binDir = packaged ? join(process.resourcesPath, "bin") : join(repo, "build/bin");
 const token = randomBytes(32).toString("hex");
 
+/**
+ * What runs the server as Node. On a Mac, the app's Helper: macOS keeps it out of the Dock
+ * (its LSUIElement), where the app's own program, run a second time, showed as another app
+ * with a blank "exec" icon. Elsewhere, and if the Helper is not there, the app's own program.
+ */
+function nodeProgram(exe = process.execPath, platform = process.platform) {
+  if (platform !== "darwin") return exe;
+  const name = basename(exe);
+  const helper = join(dirname(exe), "..", "Frameworks", `${name} Helper.app`, "Contents", "MacOS", `${name} Helper`);
+  return existsSync(helper) ? helper : exe;
+}
+
 function startServer(port) {
   // The bundled ffmpeg goes FIRST on the path: the app never depends on what is installed on the machine.
   const env = {
@@ -117,7 +129,7 @@ function startServer(port) {
   const cmd = prod
     ? [join(serverDir, "server.js")]
     : [join(repo, "node_modules/next/dist/bin/next"), "dev", "-p", String(port), "-H", "127.0.0.1"];
-  const child = spawn(process.execPath, cmd, {
+  const child = spawn(nodeProgram(), cmd, {
     cwd: prod ? serverDir : join(repo, "apps/studio"),
     env,
     stdio: ["ignore", "pipe", "pipe"],
