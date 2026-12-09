@@ -1,12 +1,14 @@
 {
   "note": "Newest first. Each version's entry is added when main gives the app that version: what is under next, or else the commits that changed the app (docs/RELEASING.md).",
-  "next": {
-    "title": "One knitted in the Dock",
-    "items": [
-      "On a Mac, knitted shows once in the Dock: the part of it that does the work no longer shows beside it as a second app with a blank icon."
-    ]
-  },
   "entries": [
+    {
+      "version": "0.1.81",
+      "date": "2026-12-09",
+      "title": "One knitted in the Dock",
+      "items": [
+        "On a Mac, knitted shows once in the Dock: the part of it that does the work no longer shows beside it as a second app with a blank icon."
+      ]
+    },
     {
       "version": "0.1.80",
       "date": "2026-12-08",
