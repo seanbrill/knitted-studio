@@ -51,7 +51,9 @@ export function OAuthHandoff() {
       {tried && to && <p><a className="btn btn-primary" href={to}>Try again</a></p>}
       <p>{tried ? "Or copy this" : "If knitted does not open in a few seconds, copy this"} and paste it into knitted, in Settings, Social, where it asks for a code:</p>
       <div className="code-wrap">
-        <pre ref={codeRef} aria-label="The code to paste into knitted" style={{ whiteSpace: "pre-wrap", wordBreak: "break-all" }}>{search}</pre>
+        {/* The Copy button sits in the top-right corner and its label gets longer when copying fails,
+            so the top padding keeps the first line of code clear of it at any width. */}
+        <pre ref={codeRef} aria-label="The code to paste into knitted" style={{ whiteSpace: "pre-wrap", wordBreak: "break-all", paddingTop: "var(--space-10)" }}>{search}</pre>
         <button type="button" className="copy-btn" onClick={async () => {
           try {
             await navigator.clipboard.writeText(search);
