@@ -6,7 +6,8 @@
       "A download from a design sheet shows that it is being made, and saves the file when it is done. One that fails says why, in the server's own words, instead of doing nothing.",
       "A sheet too big for one picture says so and offers a picture of each section, zipped. Everything leaves out the pictures that do not fit and says so in its README.",
       "A picture that takes more than a few minutes is stopped with a message, and the export_design tool tells a model why an export failed.",
-      "If the docs search could not load its index, clicking the search box again tries once more, instead of staying unavailable until the page is reloaded."
+      "If the docs search could not load its index, clicking the search box again tries once more, instead of staying unavailable until the page is reloaded.",
+      "If your browser will not copy the sign-in code, the page now says so and selects the code for you."
     ]
   },
   "entries": [
