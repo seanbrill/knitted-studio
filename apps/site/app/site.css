@@ -119,7 +119,9 @@ body { font-size: 15px; }
 }
 .hero-facts { margin: var(--space-5) 0 0; font-family: var(--font-mono); font-size: 12px; opacity: 0.85; }
 /* The studio itself, in a window, with two real knits laid over its corner and the
- * model's outline on it, as it looks while a model works. */
+ * model's outline on it, as it looks while a model works. The window overhangs its
+ * column on purpose (128% wide), and it is capped at the viewport so its right edge
+ * and ring stay visible instead of being clipped by .field-ember's overflow: hidden. */
 .hero-shot { min-height: 440px; }
 .shot-window { position: relative; width: 128%; max-width: calc(100% + var(--space-6) + max(0px, (100vw - 1160px) / 2) - 8px - var(--space-2)); border-radius: var(--radius-lg); overflow: hidden; box-shadow: 0 0 0 8px var(--rail), 0 40px 80px -30px rgba(23, 17, 11, 0.7); transform: rotate(-2deg); transform-origin: left center; }
 .shot-window img { display: block; width: 100%; height: auto; }
