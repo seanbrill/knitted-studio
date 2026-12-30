@@ -33,6 +33,7 @@ export function DocsSearch() {
   async function load() {
     if (index || loading.current) return;
     loading.current = true;
+    setFailed(false);
     try {
       const r = await fetch("/docs/search-index.json");
       const body: unknown = r.ok ? await r.json() : null;
@@ -43,6 +44,10 @@ export function DocsSearch() {
       setIndex(body);
     } catch {
       setFailed(true);
+    } finally {
+      // Reset in finally so a later focus can retry after a failure. The guard above
+      // still stops a second fetch while one is in flight.
+      loading.current = false;
     }
   }
 
@@ -76,10 +81,14 @@ export function DocsSearch() {
         placeholder="Try: locked, voice, MCP"
         autoComplete="off"
         onFocus={load}
-        onChange={(e) => setQ(e.target.value)}
+        onClick={load}
+        onChange={(e) => {
+          setQ(e.target.value);
+          if (!index) void load();
+        }}
       />
       <div aria-live="polite" className="search-results">
-        {failed ? <p className="body-sm muted">Search is unavailable right now. Reload the page to try again.</p> : null}
+        {failed ? <p className="body-sm muted">Search is unavailable right now. Click the search box again to retry.</p> : null}
         {terms.length > 0 && index && results.length === 0 ? <p className="body-sm muted">Nothing found. Try another word.</p> : null}
         {results.length > 0 ? (
           <ul>
