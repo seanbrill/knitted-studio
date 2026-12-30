@@ -90,6 +90,8 @@ npm run desktop:dev    # the studio as a desktop app
 npm test               # unit and guard tests; no browser needed
 npm run test:render    # needs Chromium and ffmpeg
 npm run test:e2e       # the real studio in a real browser
+npm run test:e2e:built # builds the app first, then tests the built server (links)
+KNITTED_E2E_PROD=1 npm run test:e2e   # same, against the built server (run npm run build:app first): faster and steadier under load
 npm run desktop:pack   # an unpacked desktop app for this machine, in dist/desktop
 ```
 

@@ -5,12 +5,11 @@
 
 import assert from "node:assert/strict";
 import test, { after, before } from "node:test";
-import { execFileSync } from "node:child_process";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import sharp from "sharp";
-import { axeProblems, launchBrowser, serverHas, startStudio } from "./harness.mjs";
+import { axeProblems, launchBrowser, serverHas, startStudio, zipNames, zipRead } from "./harness.mjs";
 
 let studio, browser, page, projectId, designId, mcpPath;
 const j = async (method, path, body) => {
@@ -274,7 +273,7 @@ test("the sheet downloads as a picture and as code", async () => {
   assert.match(zip.headers.get("content-disposition"), /filename="website\.zip"/);
   const file = join(mkdtempSync(join(tmpdir(), "knitted-design-zip-")), "w.zip");
   writeFileSync(file, Buffer.from(await zip.arrayBuffer()));
-  const names = execFileSync("unzip", ["-Z1", file], { encoding: "utf8" }).trim().split("\n");
+  const names = zipNames(file);
   // A folder for each tab, and in it one for each section.
   for (const n of ["website/tokens.css", "website/index.html", "website/README.md", "website/01-foundations/01-foundations/01-colours.html", "website/02-pages/01-pages/01-home.html", "website/02-pages/02-shop/02-menu.html"]) assert.ok(names.includes(n), `${n} in ${names.join(", ")}`);
   assert.ok(names.some((n) => /^website\/fonts\/.+\.woff2$/.test(n)), "with the brand's fonts");
@@ -287,20 +286,20 @@ test("everything downloads together: the pictures, the code, its fonts and image
   assert.equal(download.suggestedFilename(), "website.zip");
   const file = join(mkdtempSync(join(tmpdir(), "knitted-design-all-")), "w.zip");
   await download.saveAs(file);
-  const names = execFileSync("unzip", ["-Z1", file], { encoding: "utf8" }).trim().split("\n");
+  const names = zipNames(file);
   // A picture of each tab.
   for (const n of ["website/tabs/01-foundations.png", "website/tabs/02-pages.png", "website/style-guide.html", "website/style-guide.png", "website/tokens.css", "website/tokens.json", "website/index.html", "website/README.md", "website/02-pages/01-pages/01-home.html"]) assert.ok(names.includes(n), `${n} in ${names.join(", ")}`);
   assert.ok(!names.includes("website/sheet.png"), "a tab at a time, not all of them in one");
   assert.ok(names.some((n) => /^website\/sections\/\d\d-.+\.png$/.test(n)), "each section as a picture");
   assert.ok(names.some((n) => /^website\/fonts\/.+\.woff2$/.test(n)), "with the brand's fonts");
   assert.ok(!names.some((n) => n.includes(".render.")), "and not the page it was drawn from");
-  const guide = execFileSync("unzip", ["-p", file, "website/style-guide.html"], { encoding: "utf8" });
+  const guide = zipRead(file, "website/style-guide.html").toString("utf8");
   for (const words of ["Colours", "var(--color-primary)", "Fonts", "var(--font-display)", "Type sizes", "Corners", "var(--radius)", "Spacing"]) assert.ok(guide.includes(words), `the style guide shows ${words}`);
   assert.match(guide, /src:url\("fonts\//, "its fonts from the folder beside it");
-  const tokens = JSON.parse(execFileSync("unzip", ["-p", file, "website/tokens.json"], { encoding: "utf8" }));
+  const tokens = JSON.parse(zipRead(file, "website/tokens.json").toString("utf8"));
   assert.match(tokens.colors["color-primary"], /^#[0-9a-f]{6}$/);
   assert.ok(tokens.fonts["font-display"]);
-  const sheet = await sharp(execFileSync("unzip", ["-p", file, "website/tabs/02-pages.png"], { maxBuffer: 1 << 28 })).metadata();
+  const sheet = await sharp(zipRead(file, "website/tabs/02-pages.png")).metadata();
   assert.ok(sheet.width > 1440, `the whole tab, ${sheet.width} wide`);
 });
 
@@ -311,15 +310,15 @@ test("a section downloads on its own: everything in it with a style guide, or it
     const [download] = await Promise.all([page.waitForEvent("download", { timeout: 120000 }), page.getByRole("menuitem", { name: item }).click()]);
     const file = join(mkdtempSync(join(tmpdir(), "knitted-section-")), "s.zip");
     await download.saveAs(file);
-    return { name: download.suggestedFilename(), file, names: execFileSync("unzip", ["-Z1", file], { encoding: "utf8" }).trim().split("\n") };
+    return { name: download.suggestedFilename(), file, names: zipNames(file) };
   };
   const all = await grab("Download everything, with a style guide");
   assert.equal(all.name, "website-pages.zip");
   for (const n of ["website-pages/section.png", "website-pages/style-guide.html", "website-pages/style-guide.png", "website-pages/tokens.json", "website-pages/index.html", "website-pages/01-pages/01-home.html"]) assert.ok(all.names.includes(n), `${n} in ${all.names.join(", ")}`);
   assert.ok(!all.names.some((n) => n.includes("/sections/") || n.endsWith("/sheet.png")), "not the rest of the sheet");
   assert.deepEqual([...new Set(all.names.filter((n) => n.endsWith(".html") && n.split("/").length === 3).map((n) => n.split("/")[1]))], ["01-pages"], "only the frames of that section");
-  assert.match(execFileSync("unzip", ["-p", all.file, "website-pages/style-guide.html"], { encoding: "utf8" }), /Website, Pages<small>Style guide[^<]*what this section is drawn with/);
-  const picture = await sharp(execFileSync("unzip", ["-p", all.file, "website-pages/section.png"], { maxBuffer: 1 << 28 })).metadata();
+  assert.match(zipRead(all.file, "website-pages/style-guide.html").toString("utf8"), /Website, Pages<small>Style guide[^<]*what this section is drawn with/);
+  const picture = await sharp(zipRead(all.file, "website-pages/section.png")).metadata();
   assert.ok(picture.width > 0);
   const code = await grab("Download its code");
   assert.equal(code.name, "website-pages.zip");

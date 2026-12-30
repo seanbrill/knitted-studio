@@ -1,4 +1,4 @@
-// A small public website, for the BUILT studio server (links.e2e.mjs loads this with
+// A small public website, for the BUILT studio server (built/links.built.mjs loads this with
 // `--import`). It answers for one public documentation address, 203.0.113.9, and hands
 // every other request to the real fetch. The address guard still runs on every hop, as
 // it does for anyone: nothing here relaxes it, and nothing in a release loads this file.

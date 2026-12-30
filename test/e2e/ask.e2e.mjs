@@ -124,6 +124,9 @@ test("asking from the editor edits the pattern, and Undo all puts it back", asyn
   assert.equal(await headline(), "Written by the model");
   assert.equal(await convo.getByText("write a headline").count(), 1, "what was asked stays in the conversation");
   // Each step in words, and once done, as done: what it did, and on which pattern.
+  // The steps are open while the run goes and fold when it ends; a click on the summary before then
+  // would close them for good. Undo all comes with the finished answer.
+  await page.getByRole("button", { name: "Undo all" }).waitFor();
   await convo.getByText(/^What it did/).last().click();
   await convo.getByText(`Filled headline on ${(await pattern()).name}`).last().waitFor();
   await undoAll(was);
@@ -285,6 +288,9 @@ test("with the chat closed, the canvas shows what your model thinks as it thinks
   await bubble.getByText("First I will read").waitFor({ timeout: 15000 });
   assert.ok(!(await bubble.innerText()).includes("short and warm"), "the note shows as it is written, before it is finished");
   assert.match(await bubble.innerText(), /Thinking/);
+  // Said once the note is finished, and only until the answer replaces it: a short window, so it is checked
+  // here, while the note is being written, and not after the reload below, which can land after it has closed.
+  await page.locator('[aria-live="polite"]').filter({ hasText: "Your model thought: First I will read" }).waitFor();
   assert.deepEqual((await axeProblems(page)).filter((p) => !p.startsWith("scrollable-region")), []);
 
   // Small, it is a dot, and stays one after a reload; the dot opens it again.
@@ -294,7 +300,6 @@ test("with the chat closed, the canvas shows what your model thinks as it thinks
   await page.reload();
   await page.getByTestId("model-bubble-dot").click();
   await bubble.getByText(/short and warm\./).waitFor({ timeout: 15000 });
-  await page.locator('[aria-live="polite"]').filter({ hasText: "Your model thought: First I will read" }).waitFor();
 
   // The stitch it changes is outlined with its name, and the answer comes in, then it says it is finished.
   const head = (await pattern()).stitches.find((s) => s.slot === "headline");

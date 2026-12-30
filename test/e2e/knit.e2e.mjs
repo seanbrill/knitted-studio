@@ -203,6 +203,8 @@ test("keys act on the knit in focus: F favourites it, T tags it, M moves it, Del
   await first.focus();
   await page.keyboard.press("f");
   await fav(true);
+  // A second press goes by what the list shows, as a person's would: wait for the star to fill first.
+  await page.getByRole("button", { name: `Favourite ${label}`, pressed: true }).waitFor({ state: "attached" });
   await page.keyboard.press("f");
   await fav(false);
 

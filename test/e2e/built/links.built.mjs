@@ -9,8 +9,8 @@ import test, { after, before } from "node:test";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { ROOT } from "../lib/scan.mjs";
-import { startStudio } from "./harness.mjs";
+import { ROOT } from "../../lib/scan.mjs";
+import { startStudio } from "../harness.mjs";
 
 let studio, projectId;
 const j = async (method, path, body) => {
@@ -19,8 +19,8 @@ const j = async (method, path, body) => {
 };
 
 before(async () => {
-  assert.ok(existsSync(join(ROOT, "dist/app/apps/studio/server.js")), "This tests the built server: run npm run build:app first.");
-  const net = pathToFileURL(join(import.meta.dirname, "fixtures/public-net.mjs")).href;
+  assert.ok(existsSync(join(ROOT, "dist/app/apps/studio/server.js")), "This tests the built server: run npm run test:e2e:built, which builds it.");
+  const net = pathToFileURL(join(import.meta.dirname, "../fixtures/public-net.mjs")).href;
   studio = await startStudio({ prod: true, env: { NODE_OPTIONS: `--import=${net}` } });
   projectId = (await j("POST", "/api/projects", { name: "Links" })).body.id;
 });

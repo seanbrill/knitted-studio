@@ -6,6 +6,8 @@
 // of `npm test` because it needs Chromium installed.
 
 import { spawn } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { inflateRawSync } from "node:zlib";
 import { createServer } from "node:net";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -20,7 +22,7 @@ function freePort() {
   });
 }
 
-export async function startStudio({ prod = false, env: extra = {} } = {}) {
+export async function startStudio({ prod = process.env.KNITTED_E2E_PROD === "1", env: extra = {} } = {}) {
   const home = await mkdtemp(join(tmpdir(), "knitted-e2e-"));
   const port = await freePort();
   // Secrets go to a folder of the test's own, never to the Keychain of whoever runs it.
@@ -79,9 +81,46 @@ export async function serverHas(studio, path, check, { timeout = 30_000 } = {}) 
   }
 }
 
+/**
+ * Wait until the page has hydrated: the app sets data-hydrated on <html> once React has attached
+ * its handlers. Before that a button is on screen and a click on it does nothing.
+ */
+export async function hydrated(page) {
+  await page.waitForFunction(() => document.documentElement.dataset.hydrated === "true");
+}
+
+/**
+ * goto and reload wait for hydration when the answer is an app page, so the first action on
+ * every page is safe. A test that opens something that is not the app (a file, JSON) is left alone.
+ */
+function waitsForHydration(page) {
+  for (const name of ["goto", "reload"]) {
+    const original = page[name].bind(page);
+    page[name] = async (...args) => {
+      const response = await original(...args);
+      if (response?.ok() && (response.headers()["content-type"] ?? "").includes("text/html") && !page.url().startsWith("about:")) {
+        const isApp = await page.evaluate(() => document.documentElement.hasAttribute("data-theme"));
+        if (isApp) await hydrated(page);
+      }
+      return response;
+    };
+  }
+  return page;
+}
+
 export async function launchBrowser() {
   const { chromium } = await import("playwright");
-  return chromium.launch();
+  const browser = await chromium.launch();
+  const newContext = browser.newContext.bind(browser);
+  browser.newContext = async (...args) => {
+    const context = await newContext(...args);
+    const newPage = context.newPage.bind(context);
+    context.newPage = async () => waitsForHydration(await newPage());
+    return context;
+  };
+  const newPage = browser.newPage.bind(browser);
+  browser.newPage = async (...args) => waitsForHydration(await newPage(...args));
+  return browser;
 }
 
 /** Serious and critical axe violations on the current page, as readable strings. */
@@ -124,3 +163,35 @@ export async function drag(page, from, to) {
   for (const [dx, dy] of [[-4, -2], [3, 1], [0, 0]]) await page.mouse.move(x + dx, y + dy, { steps: 2 });
   await page.mouse.up();
 }
+
+/**
+ * The names in a zip file and the bytes of one of them, read in Node: the sandbox has no `unzip`.
+ * Reads the central directory, so it works on a zip written with data descriptors too.
+ */
+export function zipEntries(file) {
+  const buf = readFileSync(file);
+  let end = buf.length - 22;
+  while (end >= 0 && buf.readUInt32LE(end) !== 0x06054b50) end--;
+  if (end < 0) throw new Error(`${file} is not a zip file`);
+  const count = buf.readUInt16LE(end + 10);
+  let at = buf.readUInt32LE(end + 16);
+  const entries = new Map();
+  for (let i = 0; i < count; i++) {
+    if (buf.readUInt32LE(at) !== 0x02014b50) throw new Error(`${file}: a broken central directory`);
+    const method = buf.readUInt16LE(at + 10), size = buf.readUInt32LE(at + 20);
+    const nameLen = buf.readUInt16LE(at + 28), extraLen = buf.readUInt16LE(at + 30), noteLen = buf.readUInt16LE(at + 32);
+    const local = buf.readUInt32LE(at + 42);
+    const name = buf.toString("utf8", at + 46, at + 46 + nameLen);
+    const start = local + 30 + buf.readUInt16LE(local + 26) + buf.readUInt16LE(local + 28);
+    const packed = buf.subarray(start, start + size);
+    entries.set(name, () => (method === 0 ? packed : inflateRawSync(packed)));
+    at += 46 + nameLen + extraLen + noteLen;
+  }
+  return entries;
+}
+export const zipNames = (file) => [...zipEntries(file).keys()];
+export const zipRead = (file, name) => {
+  const read = zipEntries(file).get(name);
+  if (!read) throw new Error(`${file} has no ${name}`);
+  return read();
+};

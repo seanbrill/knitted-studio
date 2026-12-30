@@ -65,7 +65,7 @@ test("rename, duplicate, archive and restore work from the card menu", async () 
   await page.getByRole("menuitem", { name: "Archive" }).click();
   await page.getByRole("link", { name: "Open Autumn sale copy" }).waitFor({ state: "detached" });
   await page.getByRole("radio", { name: "Archived" }).click();
-  await page.getByText("Autumn sale copy").waitFor();
+  await page.getByText("Autumn sale copy", { exact: true }).waitFor();
 });
 
 test("delete shows an Undo that really restores the project", async () => {
