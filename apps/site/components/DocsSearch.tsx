@@ -5,9 +5,28 @@ import { useRef, useState } from "react";
 
 interface Entry { slug: string; title: string; summary: string; text: string }
 
+function isEntry(v: unknown): v is Entry {
+  return (
+    typeof v === "object" &&
+    v !== null &&
+    "slug" in v && typeof v.slug === "string" &&
+    "title" in v && typeof v.title === "string" &&
+    "summary" in v && typeof v.summary === "string" &&
+    "text" in v && typeof v.text === "string"
+  );
+}
+
+// The index is a static file, so a missing or misrouted one can come back as HTML
+// or a partial object. Checking the shape here keeps a bad body from being treated
+// as a real index, where it would show "Nothing found" for every query.
+function isEntryList(v: unknown): v is Entry[] {
+  return Array.isArray(v) && v.every(isEntry);
+}
+
 /** Client-side search over the JSON index built from the markdown. Loaded on first focus. */
 export function DocsSearch() {
   const [index, setIndex] = useState<Entry[] | null>(null);
+  const [failed, setFailed] = useState(false);
   const [q, setQ] = useState("");
   const loading = useRef(false);
 
@@ -16,9 +35,14 @@ export function DocsSearch() {
     loading.current = true;
     try {
       const r = await fetch("/docs/search-index.json");
-      setIndex((await r.json()) as Entry[]);
+      const body: unknown = r.ok ? await r.json() : null;
+      if (!isEntryList(body)) {
+        setFailed(true);
+        return;
+      }
+      setIndex(body);
     } catch {
-      setIndex([]);
+      setFailed(true);
     }
   }
 
@@ -55,6 +79,7 @@ export function DocsSearch() {
         onChange={(e) => setQ(e.target.value)}
       />
       <div aria-live="polite" className="search-results">
+        {failed ? <p className="body-sm muted">Search is unavailable right now. Reload the page to try again.</p> : null}
         {terms.length > 0 && index && results.length === 0 ? <p className="body-sm muted">Nothing found. Try another word.</p> : null}
         {results.length > 0 ? (
           <ul>
