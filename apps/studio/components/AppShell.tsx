@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { api } from "@knitted/core/client";
-import { CommandPalette, IconButton, LogoMark, Wordmark, icons, useTheme, type CommandAction } from "@knitted/ui";
+import { CommandPalette, IconButton, LogoMark, Skeleton, SkeletonSection, Wordmark, icons, useTheme, type CommandAction } from "@knitted/ui";
 import { useLive } from "@/lib/hooks";
 import { ModelAtWork } from "./ModelAtWork";
 import { ModelPresence } from "./ModelPresence";
@@ -148,6 +148,28 @@ export function PageHeader({ eyebrow, title, children }: { eyebrow?: string; tit
       </div>
       {children && <div style={{ display: "flex", gap: "var(--space-2)", alignItems: "center" }}>{children}</div>}
     </header>
+  );
+}
+
+type SectionSkeleton = React.ComponentProps<typeof SkeletonSection>;
+
+type PageLoadingProps = { eyebrow?: string; title: string; children?: React.ReactNode } & (
+  | { section: SectionSkeleton; height?: never }
+  | { height: number | string; section?: never }
+);
+
+/**
+ * Pages whose views read the URL with useSearchParams bail out of the prerender
+ * to their Suspense boundary, so the server HTML is this fallback until hydration.
+ * It stays free of hooks and browser APIs so it can render on the server.
+ */
+export function PageLoading({ eyebrow, title, children, ...skeleton }: PageLoadingProps) {
+  return (
+    <div className="page">
+      <PageHeader eyebrow={eyebrow} title={title} />
+      {children}
+      {skeleton.section ? <SkeletonSection {...skeleton.section} /> : <div role="status" aria-label="Loading"><Skeleton height={skeleton.height} /></div>}
+    </div>
   );
 }
 
