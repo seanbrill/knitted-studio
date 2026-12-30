@@ -1471,6 +1471,11 @@ test("drafts: made for a proposal, out of Designs until committed, one change on
   assert.match(ex.said, /^Saved the frame f1, "Home", at version 3 of the sheet: 2880 by 1800 pixels, PNG\. The link works for a day/);
   assert.equal((await t.export_design.handler({ designId: site.id, sectionId: "Pages" }, { store, engine })).url, undefined);
   await assert.rejects(t.export_design.handler({ designId: site.id }, { store, engine }), /Give frameId for one frame, or sectionId/);
+  // An export that fails says what was asked, why, and what to do instead; never an empty answer.
+  const failing = (kind, message) => ({ exportDesign: async () => { throw Object.assign(new Error(message), { kind }); } });
+  await assert.rejects(t.export_design.handler({ designId: site.id, sectionId: "Pages" }, { store, engine: failing("picture_too_big", "This section is 9000 by 40000 pixels. One picture of it would have to be drawn at 40% of its size, too small to read. Export a picture of each of its frames instead, or its code.") }), /Could not export the section Pages: This section is 9000 by 40000 pixels.*Export a picture of each of its frames instead/);
+  await assert.rejects(t.export_design.handler({ designId: site.id, frameId: "f1" }, { store, engine: failing("export_timed_out", "Drawing the frame took longer than 240 seconds and was stopped.") }), /Could not export the frame f1: Drawing the frame took longer than 240 seconds/);
+  await assert.rejects(t.export_design.handler({ designId: site.id, frameId: "f1" }, { store, engine: failing(undefined, "Page.screenshot: Target crashed") }), /Could not export the frame f1: Page.screenshot: Target crashed/);
   const { READ_ONLY } = await import("@knitted/mcp/tools");
   assert.ok(READ_ONLY.has("export_design") && !READ_ONLY.has("commit_draft") && !READ_ONLY.has("discard_draft"));
 });

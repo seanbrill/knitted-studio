@@ -1,6 +1,6 @@
 import { zipStream } from "@knitted/core/node";
 import { designBundle } from "@knitted/engine";
-import { fail, route, store } from "@/lib/server";
+import { exportFailure, route, store } from "@/lib/server";
 
 export const dynamic = "force-dynamic";
 
@@ -15,7 +15,8 @@ export const GET = route(async (req: Request, { params }: { params: Promise<{ di
     const { name, entries } = await designBundle(store(), (await params).did, { sectionId });
     return new Response(zipStream(entries), { headers: { "content-type": "application/zip", "cache-control": "no-store", "content-disposition": `attachment; filename="${name}"` } });
   } catch (e) {
-    if ((e as { kind?: string }).kind === "renderer_unavailable") return fail(503, "renderer_unavailable", (e as Error).message);
+    const failed = exportFailure(e);
+    if (failed) return failed;
     throw e;
   }
 });

@@ -17,6 +17,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { api, ApiError, subscribeChanges, yarnFileUrl, yarnPictureUrl, yarnThumbUrl } from "@knitted/core/client";
 import { DESIGN_DEVICES, BOARD, PIECE_NAMES, SIZES, addPlace, findLayer, layerById, deviceOf, dropIndex, frameRev, frameSize, guessHeight, labelColors, calloutLine, labelSize, layoutDesign, layoutLabels, lintDesignCode, nextStatus, reviewStops, sectionsOn, snapToGrid, stillMs, styleOf, withLabels, asksForReview, type BoardLayout, type DesignLabel, type LabelStyle, type ReviewStop, type TabColor, type DesignDevice, type DesignFrame, type DesignMeta, type DesignOp, type FrameCode, type FrameMeta, type LaidFrame, type LaidSection, type Part, type Pattern, type PieceKind, type PieceNow, type SectionMeta, type Swatch, type Yarn, type LayerDevice } from "@knitted/core";
 import { pageFor } from "@knitted/render/pure";
+import { useDesignExport, type Downloader } from "./useDesignExport";
 import { Button, ConfirmDialog, Dialog, Field, IconButton, Input, Menu, SegmentedControl, Select, TabPanel, Tabs, Textarea, Tip, icons, useTheme, useToast, type MenuItems } from "@knitted/ui";
 import { useLive } from "@/lib/hooks";
 import { brandKey, frameDoc, frameHeight, framePicUrl, hashOf } from "@/lib/design";
@@ -318,6 +319,7 @@ export function DesignBoard({ projectId, initial, swatch, initialTab }: { projec
   const { design, put } = useSheet(initial);
   const { data: project } = useLive(() => api.projects.get(projectId), [projectId]);
   const [selected, setSelected] = useState<string | null>(null);
+  const { run: download, status: downloading } = useDesignExport();
 
   // ── the tab open: a board of its own, with its own sections, labels, place and zoom ──
   const tabs = design.tabs;
@@ -1447,9 +1449,9 @@ export function DesignBoard({ projectId, initial, swatch, initialTab }: { projec
       "separator",
       { label: "A new tab", icon: <Plus size={14} />, onSelect: () => { const name = newTabName(tabs); void change([{ op: "addTab", name }, { op: "moveSection", section: s.id, tab: name }], `Moved ${s.name} to a new tab, ${name}`); } },
     ] },
-    { label: "Download as a picture", icon: <Download size={14} />, disabled: !s.frames.length, onSelect: () => { window.location.href = api.designs.pictureUrl(design.id, { section: s.id }); } },
-    { label: "Download its code", icon: <FileCode size={14} />, disabled: !s.frames.length, onSelect: () => { window.location.href = api.designs.codeUrl(design.id, { section: s.id }); } },
-    { label: "Download everything, with a style guide", icon: <Package size={14} />, disabled: !s.frames.length, onSelect: () => { toast(`Putting ${s.name} together. It takes a moment to draw.`); window.location.href = api.designs.bundleUrl(design.id, { section: s.id }); } },
+    { label: "Download as a picture", icon: <Download size={14} />, disabled: !s.frames.length, onSelect: () => void download(design.id, { kind: "picture", section: s.id }, `Drawing ${s.name} as a picture`) },
+    { label: "Download its code", icon: <FileCode size={14} />, disabled: !s.frames.length, onSelect: () => void download(design.id, { kind: "code", section: s.id }, `Putting together the code of ${s.name}`) },
+    { label: "Download everything, with a style guide", icon: <Package size={14} />, disabled: !s.frames.length, onSelect: () => void download(design.id, { kind: "bundle", section: s.id }, `Putting together everything in ${s.name}`) },
     { label: "Delete the section", icon: <Trash2 size={14} />, danger: true, onSelect: () => (s.frames.length ? setAsking({ kind: "delete-section", section: s }) : void change([{ op: "removeSection", section: s.id }], `Deleted ${s.name}`)) },
   ];
   const catching = cs.picking && !cs.draft;
@@ -1556,12 +1558,14 @@ export function DesignBoard({ projectId, initial, swatch, initialTab }: { projec
         </div>
         <div className="editor-group roomy">
           <AskModelButton size="sm" barWords about={aboutDesign(projectId, design)} />
+          {downloading}
           <Menu trigger={<IconButton label="Download"><Download size={16} /></IconButton>} items={[
             tabs.length > 1
-              ? { label: `This tab, ${tab.name}, as a picture`, onSelect: () => { window.location.href = api.designs.pictureUrl(design.id, { tab: tab.id }); } }
-              : { label: "The sheet, as a picture", onSelect: () => { window.location.href = api.designs.pictureUrl(design.id); } },
-            { label: "The code: a page for each frame", onSelect: () => { window.location.href = api.designs.codeUrl(design.id); } },
-            { label: tabs.length > 1 ? "Everything, every tab: pictures, code, fonts, images and a style guide" : "Everything: pictures, code, fonts, images and a style guide", onSelect: () => { toast("Putting it together. A big sheet takes a moment to draw."); window.location.href = api.designs.bundleUrl(design.id); } },
+              ? { label: `This tab, ${tab.name}, as a picture`, onSelect: () => void download(design.id, { kind: "picture", tab: tab.id }, `Drawing ${tab.name} as a picture`, { spec: { kind: "pictures", tab: tab.id }, label: "A picture of each section" }) }
+              : { label: "The sheet, as a picture", onSelect: () => void download(design.id, { kind: "picture" }, "Drawing the sheet as a picture", { spec: { kind: "pictures" }, label: "A picture of each section" }) },
+            { label: "The code: a page for each frame", onSelect: () => void download(design.id, { kind: "code" }, "Putting together the code") },
+            { label: "A picture of each section, zipped", onSelect: () => void download(design.id, tabs.length > 1 ? { kind: "pictures", tab: tab.id } : { kind: "pictures" }, "Drawing a picture of each section") },
+            { label: tabs.length > 1 ? "Everything, every tab: pictures, code, fonts, images and a style guide" : "Everything: pictures, code, fonts, images and a style guide", onSelect: () => void download(design.id, { kind: "bundle" }, "Putting everything together") },
           ]} />
           <IconButton label={theme === "day" ? "Switch to Night" : "Switch to Day"} hint="The studio's own colours. Your frames stay in your brand." onClick={() => setTheme(theme === "day" ? "night" : "day")}>
             {theme === "day" ? <Moon size={16} /> : <Sun size={16} />}
@@ -1732,7 +1736,7 @@ export function DesignBoard({ projectId, initial, swatch, initialTab }: { projec
               {where && (
                 <TabPanel value="frame" className="design-panel">
                   {where.frame.piece ? (
-                    <PiecePane key={where.frame.id} design={design} projectId={projectId} section={where.section} frame={where.frame as FrameMeta & { piece: PieceNow }} things={things} change={change} onSelect={setSelected} />
+                    <PiecePane key={where.frame.id} design={design} projectId={projectId} section={where.section} frame={where.frame as FrameMeta & { piece: PieceNow }} things={things} change={change} onSelect={setSelected} download={download} />
                   ) : pickedAt && pageLayers && pageMeta && picked ? (
                     <LayerPane key={`${pageId}:${picked}`} page={pageLayers} pageName={pageMeta.name} picked={picked} onPick={pickLayer} edit={editLayers} swatch={swatch}
                       device={layerDevice} onDevice={setLayerDevice} versionName={versionAt(layerDevice)}
@@ -1740,7 +1744,7 @@ export function DesignBoard({ projectId, initial, swatch, initialTab }: { projec
                       onPickPicture={(key) => setLayerPicking({ kind: "yarn", title: `A picture for ${pickedAt.layer.name}`, then: (id) => editLayers([{ op: "set", path: `#${pickedAt.layer.id}`, [key]: `yarn:${id}` }]) })}
                       onOpenPanel={() => setPanel({ open: true })} panelOpen={panel.open} />
                   ) : draft && full ? (
-                    <Inspector key={where.frame.id} design={design} projectId={projectId} section={where.section} frame={full} draft={draft} setDraft={setDraft} dirty={dirty}
+                    <Inspector key={where.frame.id} download={download} design={design} projectId={projectId} section={where.section} frame={full} draft={draft} setDraft={setDraft} dirty={dirty}
                       onSave={save} onDiscard={() => { forget(where.frame.id); setPreview(null); }} change={change} onSelect={setSelected} onMoveTo={moveFrameTo}
                       onShowLayers={panel.open ? null : () => setPanel({ open: true })} onRebuild={() => setRebuilding(true)} />
                   ) : <>
@@ -1929,8 +1933,8 @@ function PiecePage({ pattern, ctx, w, h, scale, title }: { pattern: Pattern; ctx
 }
 
 /** A piece, picked: what it is, where to change it, and what to do with it on the sheet. */
-function PiecePane({ design, projectId, section, frame, things, change, onSelect }: {
-  design: DesignMeta; projectId: string; section: SectionMeta; frame: FrameMeta & { piece: PieceNow }; things: Things | null;
+function PiecePane({ design, projectId, section, frame, things, change, onSelect, download }: {
+  download: Downloader; design: DesignMeta; projectId: string; section: SectionMeta; frame: FrameMeta & { piece: PieceNow }; things: Things | null;
   change: (ops: DesignOp[], said?: string) => Promise<unknown>; onSelect: (id: string | null) => void;
 }) {
   const router = useRouter();
@@ -1992,7 +1996,7 @@ function PiecePane({ design, projectId, section, frame, things, change, onSelect
       {note !== (frame.note ?? "") && <div><Button size="sm" variant="primary" onClick={() => void change([{ op: "setFrame", section: section.id, frameId: frame.id, note }])}>Save the note</Button></div>}
       <div style={{ display: "grid", gap: "var(--space-2)", borderTop: "1px solid var(--line)", paddingTop: "var(--space-4)" }}>
         <div style={{ display: "flex", gap: "var(--space-2)", flexWrap: "wrap" }}>
-          <a className="btn btn-sm" href={api.designs.pictureUrl(design.id, { frame: frame.id, scale: 2 })}><Download size={14} aria-hidden /> Picture</a>
+          <button type="button" className="btn btn-sm" onClick={() => void download(design.id, { kind: "picture", frame: frame.id, scale: 2 }, `Drawing ${frame.name} as a picture`)}><Download size={14} aria-hidden /> Picture</button>
           <Button size="sm" variant="ghost" tip={`The ${kind === "yarn" ? "file" : kind} itself stays where it is.`}
             onClick={async () => { onSelect(null); await change([{ op: "removeFrame", frameId: frame.id }], `Took ${frame.name} off the sheet`); }}><Trash2 size={14} aria-hidden /> Take it off the sheet</Button>
         </div>
@@ -2096,8 +2100,8 @@ function PieceDialog({ adding, things, thumbs, swatch, projectId, onClose, onPic
   );
 }
 
-function Inspector({ design, projectId, section, frame, draft, setDraft, dirty, onSave, onDiscard, change, onSelect, onMoveTo, onShowLayers, onRebuild }: {
-  design: DesignMeta; projectId: string; section: SectionMeta; frame: DesignFrame; draft: Draft; setDraft: (d: Draft) => void; dirty: boolean;
+function Inspector({ design, projectId, section, frame, draft, setDraft, dirty, onSave, onDiscard, change, onSelect, onMoveTo, onShowLayers, onRebuild, download }: {
+  download: Downloader; design: DesignMeta; projectId: string; section: SectionMeta; frame: DesignFrame; draft: Draft; setDraft: (d: Draft) => void; dirty: boolean;
   onSave: () => void; onDiscard: () => void; change: (ops: DesignOp[], said?: string) => Promise<{ made: { frames: string[] } } | null>; onSelect: (id: string | null) => void;
   /** Moves it to a section, on this tab or another. */
   onMoveTo: (frameId: string, sectionId: string) => Promise<void>;
@@ -2181,7 +2185,7 @@ function Inspector({ design, projectId, section, frame, draft, setDraft, dirty, 
               <Layers size={14} aria-hidden /> Rebuild with layers
             </Button>
           )}
-          <a className="btn btn-sm" href={api.designs.pictureUrl(design.id, { frame: frame.id, scale: 2 })}><Download size={14} aria-hidden /> Picture</a>
+          <button type="button" className="btn btn-sm" onClick={() => void download(design.id, { kind: "picture", frame: frame.id, scale: 2 }, `Drawing ${frame.name} as a picture`)}><Download size={14} aria-hidden /> Picture</button>
           <Button size="sm" variant="ghost" onClick={async () => { onSelect(null); await change([{ op: "removeFrame", frameId: frame.id }], `Deleted ${frame.name}`); }}><Trash2 size={14} aria-hidden /> Delete</Button>
         </div>
         {design.sections.length > 1 && (

@@ -1,6 +1,6 @@
 import { getDesign } from "@knitted/core/node";
 import { renderDesign } from "@knitted/engine";
-import { fail, route, store } from "@/lib/server";
+import { exportFailure, route, store } from "@/lib/server";
 
 export const dynamic = "force-dynamic";
 
@@ -21,7 +21,8 @@ export const GET = route(async (req: Request, { params }: { params: Promise<{ di
     const png = await renderDesign(s, did, { frameId: frame, sectionId: section, tab, scale: q.get("scale") === "2" ? 2 : 1 });
     return new Response(new Uint8Array(png), { headers: { "content-type": "image/png", "cache-control": "no-store", "content-disposition": `attachment; filename="${fileName(label ? `${d.name} - ${label}` : d.name)}.png"` } });
   } catch (e) {
-    if ((e as { kind?: string }).kind === "renderer_unavailable") return fail(503, "renderer_unavailable", (e as Error).message);
+    const failed = exportFailure(e);
+    if (failed) return failed;
     throw e;
   }
 });

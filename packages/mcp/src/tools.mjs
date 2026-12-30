@@ -1470,7 +1470,12 @@ export const TOOLS = [
   { name: "export_design", description: "SAVE a frame, or a whole section, as a picture file, to show or send: PNG, or WebP (lossless), at 1x, 2x or 3x, drawn as the person sees it on the sheet and never shrunk (view_design is for looking, and shrinks a big picture to what a model can take). Answers with the file's path on this computer and, over HTTP, a link on knitted's own address that works for a day. A draft's frames can be shown this way before it is committed.", inputSchema: obj({ designId: DESIGN, frameId: str("A frame's id or name, for that frame"), sectionId: str("A section's id or name, for the whole section in one picture"), scale: { type: "number", enum: [1, 2, 3], description: "1 (the default), 2 or 3 times the frame's own size" }, format: { type: "string", enum: ["png", "webp"], description: "png (the default) or webp, both lossless" } }, ["designId"]),
     async handler({ designId, frameId, sectionId, scale = 1, format = "png" }, { store, engine, exportsUrl }) {
       if (!frameId === !sectionId) throw new Error("Give frameId for one frame, or sectionId for a whole section: one of the two.");
-      const x = await engine.exportDesign(store, designId, { frameId, sectionId, scale: Number(scale), format });
+      const x = await engine.exportDesign(store, designId, { frameId, sectionId, scale: Number(scale), format }).catch((e) => {
+        // Said with what was asked and why it failed; the engine's message already says what to do instead.
+        const why = e?.kind === "renderer_unavailable" ? " knitted's browser is not available, so nothing can be drawn until it is." : "";
+        const kind = e?.kind;
+        throw Object.assign(new Error(`Could not export the ${frameId ? "frame" : "section"} ${frameId ?? sectionId}: ${e?.message ?? e}${why}`), { kind: kind ?? "export_failed" });
+      });
       const url = exportsUrl ? `${exportsUrl}/designs/${designId}/${basename(x.file)}` : null;
       const smaller = x.scale < x.asked ? ` It is ${x.scale}x, not ${x.asked}x: at ${x.asked}x a side would pass 16,000 pixels.` : "";
       return { said: `Saved the ${x.what} ${x.id}, "${x.name}", at version ${x.version} of the sheet: ${x.width} by ${x.height} pixels, ${x.format.toUpperCase()}.${smaller}${url ? " The link works for a day; export it again for a new one." : ""}`,

@@ -166,6 +166,11 @@ export const api = {
     pictureUrl: (id: string, o: { section?: string; frame?: string; tab?: string; scale?: 1 | 2 } = {}) => `/api/designs/${id}/picture?${new URLSearchParams(Object.entries(o).filter(([, v]) => v != null).map(([k, v]) => [k, String(v)]))}`,
     codeUrl: (id: string, o: { section?: string } = {}) => `/api/designs/${id}/code${o.section ? `?section=${encodeURIComponent(o.section)}` : ""}`,
     bundleUrl: (id: string, o: { section?: string } = {}) => `/api/designs/${id}/bundle${o.section ? `?section=${encodeURIComponent(o.section)}` : ""}`,
+    /** A download as a job: start it, watch the job, and when it is done save its file. */
+    startExport: (id: string, b: { kind: "picture" | "pictures" | "code" | "bundle"; tab?: string; section?: string; frame?: string; scale?: 1 | 2 }) => call<ExportJob>("POST", `/api/designs/${id}/exports`, b),
+    exportJob: (jobId: string, signal?: AbortSignal) => call<ExportJob>("GET", `/api/jobs/${jobId}`, undefined, signal),
+    cancelExport: (jobId: string) => call<ExportJob>("DELETE", `/api/jobs/${jobId}`),
+    exportFileUrl: (jobId: string) => `/api/jobs/${jobId}/file`,
   },
   voice: {
     config: () => call<VoiceConfig>("GET", "/api/voice/config"),
@@ -401,6 +406,12 @@ export interface SyncJob {
   id: string; kind: "sync"; status: JobItem["status"]; projectId: string | null; error: string | null;
   progress: { current: SyncStep | "done"; steps: Record<SyncStep, SyncStepState>; pages: { url: string; title: string }[]; shots: { done: number; total: number }; live: string; chars: number } | null;
   result: { brief: Brief; swatchId: string | null; pictures: number; skipped: number; notes: string[] } | null; createdAt: string; finishedAt: string | null;
+}
+/** A download of a design sheet, as a job: its progress, then the file (`result`) or why not (`error`, and `result.kind`: picture_too_big, export_timed_out or export_failed). */
+export interface ExportJob {
+  id: string; kind: "design-export"; status: "queued" | "running" | "done" | "failed" | "cancelled" | "interrupted"; error: string | null;
+  progress: { done: number; total: number; current: string } | null;
+  result: { name?: string; mime?: string; bytes?: number; kind?: string } | null;
 }
 export interface KnitParams { sizes?: Size[]; format?: "png" | "jpeg" | "webp" | "mp4"; scale?: 1 | 2; fps?: 30 | 60; rows?: Record<string, string>[]; reuse?: boolean; }
 export interface JobItem {

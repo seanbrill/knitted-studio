@@ -99,3 +99,9 @@ export async function waitForJob(store, jobId, { files = (id) => id, timeoutMs =
     issues: (j.progress?.units ?? []).flatMap((u) => u.issues.map((i) => ({ unit: u.label, level: i.level, message: i.message }))), error: j.error,
   };
 }
+
+/** Let cancelJob stop a job that runs on its own; returns what to call when it ends. */
+export function trackJob(jobId, controller) {
+  state.controllers.set(jobId, controller);
+  return () => state.controllers.delete(jobId);
+}

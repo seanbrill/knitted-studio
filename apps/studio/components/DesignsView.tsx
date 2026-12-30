@@ -16,6 +16,7 @@ import { ModelMark } from "./ModelMark";
 import { brandKey, frameDoc, framePicUrl } from "@/lib/design";
 import { AskModelButton, aboutDesign } from "./AskModel";
 import { CommitDraft, DiscardedDrafts } from "./Drafts";
+import { useDesignExport } from "./useDesignExport";
 
 const { Plus, MessageSquare, MoreHorizontal, Copy, Trash2, Download, GitMerge } = icons;
 const START = [
@@ -36,6 +37,7 @@ export const counts = (d: Pick<DesignMeta, "sections"> & { tabs?: unknown[] }) =
 
 export function DesignsView({ projectId }: { projectId: string }) {
   const toast = useToast();
+  const { run: download, status: downloading } = useDesignExport();
   const router = useRouter();
   const path = usePathname();
   const withDrafts = useSearchParams().get("drafts") === "1";
@@ -72,6 +74,7 @@ export function DesignsView({ projectId }: { projectId: string }) {
             Drafts{drafts?.open.length ? <span className="muted">{drafts.open.length}</span> : null}
           </label>
         )}
+        {downloading}
         <AskModelButton about={aboutDesign(projectId)} />
         <Button variant="primary" onClick={() => setCreating(true)}><Plus size={14} aria-hidden /> New design</Button>
       </div>
@@ -93,8 +96,8 @@ export function DesignsView({ projectId }: { projectId: string }) {
                     { label: "Discard", icon: <Trash2 size={14} />, danger: true, onSelect: () => void act(() => api.designs.discard(d.id), `Discarded ${d.name}. It is in the Trash, below.`, () => api.designs.restore(d.id)) },
                   ] : [
                     { label: "Make a copy", icon: <Copy size={14} />, onSelect: () => void act(() => api.designs.duplicate(d.id), `Copied ${d.name}`) },
-                    { label: "Download the code", icon: <Download size={14} />, onSelect: () => { window.location.href = api.designs.codeUrl(d.id); } },
-                    { label: "Download everything, with a style guide", icon: <Download size={14} />, onSelect: () => { window.location.href = api.designs.bundleUrl(d.id); } },
+                    { label: "Download the code", icon: <Download size={14} />, onSelect: () => void download(d.id, { kind: "code" }, `Putting together the code of ${d.name}`) },
+                    { label: "Download everything, with a style guide", icon: <Download size={14} />, onSelect: () => void download(d.id, { kind: "bundle" }, `Putting together everything in ${d.name}`) },
                     { label: "Delete", icon: <Trash2 size={14} />, danger: true, onSelect: () => void act(() => api.designs.remove(d.id), `Deleted ${d.name}`, () => api.designs.restore(d.id)) },
                   ]} />
                 </span>

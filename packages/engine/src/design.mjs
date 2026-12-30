@@ -25,6 +25,52 @@ const MAX_SIDE = 16_000;
  * undrawn (a whole sheet of 13,000 by 24,000 came out blank), so a sheet is drawn in tiles.
  */
 const TILE = 4096;
+/** The most pixels one picture holds (a side is held to MAX_SIDE as well): past it the tiles together do not fit in memory. */
+const MAX_PIXELS = 120_000_000;
+
+/**
+ * Why an export did not finish, in words for a person. `kind` is picture_too_big (one picture
+ * cannot hold it: ask for a picture of each section), export_timed_out or export_failed.
+ */
+export class ExportError extends Error {
+  constructor(kind, message) { super(message); this.name = "ExportError"; this.kind = kind; }
+}
+/**
+ * What one picture is held to. `minScale`: the smallest a picture is drawn, in pixels to a CSS
+ * pixel. At a tenth a 1440 pixel frame is 144 pixels wide: the board is still an overview you can
+ * tell the frames apart on, though no text reads. Below that the frames are specks, and a picture
+ * of each section serves better, so the sheet is refused (picture_too_big). A real 150 frame sheet
+ * (about 4800 by 103,000 pixels, frames 1800 tall) is drawn at 16%. `ms`: how long one picture may
+ * take before it is stopped; that sheet drew in about 20 seconds in Chromium (measured in review),
+ * so four minutes is for a slow machine, not a usual one.
+ */
+export const PICTURE_LIMITS = { minScale: 0.1, ms: 240_000 };
+
+/** What to do instead, by what was asked for: a picture of each section only helps a sheet or a tab. */
+const INSTEAD = { sheet: "Export a picture of each section instead (a zip), or the code.", section: "Export a picture of each of its frames instead, or its code.", frame: "Export its code instead.", guide: "The rest of the zip is made without it." };
+
+/** The words for a picture that would have to be drawn too small to read. */
+function tooBig(size, fit, kind, what) {
+  return new ExportError("picture_too_big", `${what} is ${size.width} by ${size.height} pixels. One picture of it would have to be drawn at ${Math.max(1, Math.round(fit * 100))}% of its size, too small to read. ${INSTEAD[kind]}`);
+}
+
+/** `work` as it is, or an ExportError saying it took longer than `ms`. A browser that fails says so in words, not in its own. */
+export async function within(work, ms, what, kind, stop, signal) {
+  let timer, onAbort;
+  const stopped = new Promise((_, reject) => {
+    onAbort = () => reject(Object.assign(new Error("Stopped."), { name: "AbortError" }));
+    if (signal?.aborted) onAbort(); else signal?.addEventListener("abort", onAbort, { once: true });
+  });
+  stopped.catch(() => {});
+  const late = new Promise((_, reject) => { timer = setTimeout(() => reject(new ExportError("export_timed_out", `Drawing ${what} took longer than ${Math.max(1, Math.round(ms / 1000))} second${Math.round(ms / 1000) > 1 ? "s" : ""} and was stopped. ${kind === "sheet" ? "Export a picture of each section instead, or fewer frames at a time." : INSTEAD[kind]}`)), ms); });
+  work.catch(() => {});
+  try { return await Promise.race([work, late, stopped]); } catch (e) {
+    // A drawing that was given up on keeps its page in the shared browser until it is closed.
+    stop?.();
+    if (e?.kind || e?.name === "AbortError") throw e;
+    throw new ExportError("export_failed", `Drawing ${what} failed: ${String(e?.message ?? e).split("\n")[0].trim()}`);
+  } finally { clearTimeout(timer); signal?.removeEventListener("abort", onAbort); }
+}
 /**
  * A page file of its own for one drawing. Named by the time, two drawings of one sheet in the
  * same millisecond shared a file: each drew whichever frame was written last, and the first to
@@ -337,7 +383,8 @@ function keepHeights(store, designId, frames, heights) {
  * time: the window is a tile, scrolled across and down the page, and the tiles put together.
  */
 async function capture(page, size, s) {
-  const tile = Math.max(1, Math.floor(TILE / s));
+  // A window past 4096 CSS pixels fails to capture at a small scale ("Unable to capture screenshot"), so a small scale takes more tiles, not bigger ones.
+  const tile = Math.max(1, Math.floor(TILE / Math.max(s, 1)));
   const vw = Math.min(size.width, tile), vh = Math.min(size.height, tile);
   await page.setViewportSize({ width: vw, height: vh });
   if (size.width <= tile && size.height <= tile) return page.screenshot({ type: "png", clip: { x: 0, y: 0, width: size.width, height: size.height } });
@@ -379,12 +426,13 @@ async function capture(page, size, s) {
  * @param {string} designId
  * `checks`: given what each frame drawn live measured (measureFrames), for a model that reads
  * words: a sheet drawn from its kept pictures measures nothing.
- * @param {{ sectionId?: string, frameId?: string, scale?: number, renderer?: any, model?: boolean, checks?: (m: Record<string, any>) => void }} [opts]
+ * @param {{ sectionId?: string, frameId?: string, scale?: number, renderer?: any, model?: boolean, checks?: (m: Record<string, any>) => void, limits?: object, signal?: AbortSignal }} [opts]
  * @returns {Promise<Buffer>}
  */
-export async function renderDesign(store, designId, { sectionId, frameId, tab, scale = 1, renderer: injected, model = false, checks } = {}) {
+export async function renderDesign(store, designId, { sectionId, frameId, tab, scale = 1, renderer: injected, model = false, checks, limits, signal } = {}) {
   const design = getDesign(store, designId);
   const picked = pick(design, { sectionId, frameId, tab });
+  const max = { ...PICTURE_LIMITS, ...limits };
   const labels = picked.labels;
   // One section is drawn on its own, from the top left, wherever it is on the board.
   const sections = sectionId ? picked.sections.map(({ x: _x, y: _y, ...s }) => s) : picked.sections;
@@ -393,7 +441,11 @@ export async function renderDesign(store, designId, { sectionId, frameId, tab, s
   const files = filesFor(store, design.projectId, swatch);
   const ctx = { swatch, fontFaces: files.fontFaces, yarnUrl: files.yarnUrl };
   if (model && !one && seenSmall(store, designId, sections)) return drawPictures(store, design, sections, labels, { swatch, files, ctx, renderer: injected });
-  const pieces = piecePages(store, design.projectId, sections.flatMap((s) => s.frames), swatch, files);
+  const all = sections.flatMap((s) => s.frames);
+  const kind = frameId ? "frame" : sectionId ? "section" : "sheet";
+  const what = frameId ? "This frame" : sectionId ? "This section" : picked.tab && design.tabs.length > 1 ? `The tab ${picked.tab.name}` : "This sheet";
+  const open = new Set();
+  const pieces = piecePages(store, design.projectId, all, swatch, files);
   const { html, frames } = boardPage(design, sections, { ctx, captions: !one, pieces, labels });
   const dir = join(store.paths.projectDir(design.projectId), ".pages");
   await mkdir(dir, { recursive: true });
@@ -401,14 +453,21 @@ export async function renderDesign(store, designId, { sectionId, frameId, tab, s
   await writeFile(file, html, "utf8");
   const renderer = injected ?? (await openRenderer());
   const draw = async (s) => {
+    if (signal?.aborted) throw Object.assign(new Error("Stopped."), { name: "AbortError" });
     const page = await renderer.newPage({ width: one ? sections[0].frames[0].width : 1600, height: 900, scale: s });
+    open.add(page);
     try {
       await page.goto(pathToFileURL(file).href);
       let size = frames ? await settle(page, frames) : await page.evaluate(() => ({ width: document.body.scrollWidth, height: document.body.scrollHeight }));
       if (frames) keepHeights(store, designId, sections.flatMap((x) => x.frames), size.heights);
       if (checks && frames) checks(await page.evaluate(measureFrames).catch(() => ({})));
       if (!one) size = await placeBoard(page, design, sections, labels, size.heights ?? {});
-      if (Math.max(size.width, size.height) * s > MAX_SIDE) return { again: MAX_SIDE / Math.max(size.width, size.height) };
+      // The biggest it can be drawn at, measured from the page itself: past that it is drawn smaller, or refused when that is too small to read.
+      const fit = Math.min(MAX_SIDE / Math.max(size.width, size.height), Math.sqrt(MAX_PIXELS / (size.width * size.height)));
+      if (s > fit) {
+        if (fit < max.minScale) throw tooBig(size, fit, kind, what);
+        return { again: fit };
+      }
       if (one) {
         // The frame asked for, and no other: a picture of another frame is worse than none.
         const drawn = await page.locator("iframe").getAttribute("data-id");
@@ -417,11 +476,13 @@ export async function renderDesign(store, designId, { sectionId, frameId, tab, s
         return { png: await capture(page, { width: Math.ceil(r.width), height: Math.ceil(r.height) }, s) };
       }
       return { png: await capture(page, size, s) };
-    } finally { await page.close(); }
+    } finally { open.delete(page); await page.close(); }
   };
   try {
-    const first = await draw(scale);
-    return first.png ?? (await draw(Math.floor(first.again * 100) / 100)).png;
+    return await within((async () => {
+      const first = await draw(scale);
+      return first.png ?? (await draw(Math.floor(first.again * 100) / 100)).png;
+    })(), max.ms, kind === "sheet" ? "the sheet" : `the ${kind}`, kind, () => { for (const page of open) page.close().catch(() => {}); }, signal);
   } finally { await rm(file, { force: true }); if (!injected) await renderer.close(); }
 }
 

@@ -741,6 +741,7 @@ body:has(.dialog, .viewer) .toasts { top: var(--space-4); bottom: auto; }
    the same size on screen at any zoom, as they do in a design tool. */
 .design-page { display: flex; flex-direction: column; height: 100vh; }
 .design-body { flex: 1; display: flex; min-height: 0; }
+.design-export { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--ink-muted); padding: 0 8px; white-space: nowrap; }
 .design-view { flex: 1; min-height: 0; overflow: auto; background: var(--canvas); position: relative; }
 .design-stage { flex: 1; min-width: 0; position: relative; display: flex; flex-direction: column; }
 /* The grid's dots, 40 board pixels apart or a multiple, from the board's 0, 0 (set with the zoom). */

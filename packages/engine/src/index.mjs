@@ -8,6 +8,7 @@ export * from "./capture.mjs";
 export * from "./footage.mjs";
 export * from "./design.mjs";
 export * from "./design-bundle.mjs";
+export * from "./design-export-job.mjs";
 export * from "./comments.mjs";
 export * from "./scene.mjs";
 export * from "./trace.mjs";

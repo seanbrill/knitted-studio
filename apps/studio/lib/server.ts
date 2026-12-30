@@ -78,3 +78,14 @@ export function route<A extends unknown[]>(fn: (...args: A) => Promise<Response>
     }
   };
 }
+
+/** An export that did not finish, as the response that says why: the kind a program can branch on and the sentence a person reads. Null for any other error. */
+export function exportFailure(e: unknown): Response | null {
+  const kind = (e as { kind?: string } | null)?.kind;
+  const message = (e as Error).message;
+  if (kind === "renderer_unavailable") return fail(503, kind, message);
+  if (kind === "picture_too_big") return fail(413, kind, message);
+  if (kind === "export_timed_out") return fail(504, kind, message);
+  if (kind === "export_failed") return fail(500, kind, message);
+  return null;
+}
