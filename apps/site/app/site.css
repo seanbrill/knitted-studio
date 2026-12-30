@@ -101,7 +101,7 @@ body { font-size: 15px; }
 .changelog-entry { scroll-margin-top: var(--space-6); }   /* the Download page links to each version */
 
 /* ── Home hero ──────────────────────────────────────────────────────────── */
-.hero { min-height: min(100dvh, 920px); display: flex; flex-direction: column; }
+.hero { min-height: min(100dvh, 920px); display: flex; flex-direction: column; container-type: inline-size; }
 .hero::before {
   /* The heat gradient, as a glow behind the visual only: never behind text. */
   content: ""; position: absolute; right: -12%; bottom: -30%; width: 70%; aspect-ratio: 1; border-radius: 50%;
@@ -121,9 +121,11 @@ body { font-size: 15px; }
 /* The studio itself, in a window, with two real knits laid over its corner and the
  * model's outline on it, as it looks while a model works. The window overhangs its
  * column on purpose (128% wide), and it is capped at the viewport so its right edge
- * and ring stay visible instead of being clipped by .field-ember's overflow: hidden. */
+ * and ring stay visible instead of being clipped by .field-ember's overflow: hidden.
+ * The cap uses 100cqw of .hero (a size container, as wide as the page without a classic
+ * scrollbar) because 100vw includes the scrollbar and would let the ring overhang. */
 .hero-shot { min-height: 440px; }
-.shot-window { position: relative; width: 128%; max-width: calc(100% + var(--space-6) + max(0px, (100vw - 1160px) / 2) - 8px - var(--space-2)); border-radius: var(--radius-lg); overflow: hidden; box-shadow: 0 0 0 8px var(--rail), 0 40px 80px -30px rgba(23, 17, 11, 0.7); transform: rotate(-2deg); transform-origin: left center; }
+.shot-window { position: relative; width: 128%; max-width: calc(100% + var(--space-6) + max(0px, (100cqw - 1160px) / 2) - 8px - var(--space-2)); border-radius: var(--radius-lg); overflow: hidden; box-shadow: 0 0 0 8px var(--rail), 0 40px 80px -30px rgba(23, 17, 11, 0.7); transform: rotate(-2deg); transform-origin: left center; }
 .shot-window img { display: block; width: 100%; height: auto; }
 .hero-knit { position: absolute; width: 27%; height: auto; border-radius: var(--radius-md); box-shadow: 0 24px 48px -16px rgba(23, 17, 11, 0.6); }
 .hero-knit-1 { left: -6%; bottom: -14%; transform: rotate(-6deg); }
