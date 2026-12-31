@@ -29,10 +29,12 @@ export function DocsSearch() {
   const [failed, setFailed] = useState(false);
   const [q, setQ] = useState("");
   const loading = useRef(false);
+  const tried = useRef(false);
 
   async function load() {
     if (index || loading.current) return;
     loading.current = true;
+    tried.current = true;
     setFailed(false);
     try {
       const r = await fetch("/docs/search-index.json");
@@ -81,10 +83,10 @@ export function DocsSearch() {
         placeholder="Try: locked, voice, MCP"
         autoComplete="off"
         onFocus={load}
-        onClick={load}
         onChange={(e) => {
           setQ(e.target.value);
-          if (!index) void load();
+          // Typing never retries: a failed load waits for the next focus.
+          if (!tried.current) void load();
         }}
       />
       <div aria-live="polite" className="search-results">
