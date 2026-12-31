@@ -7,6 +7,7 @@
 // anywhere else, and this page keeps nothing. If the browser will not go there, the person
 // copies what came back and pastes it into the app.
 
+import Link from "next/link";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 const none = () => () => {};
@@ -43,6 +44,7 @@ export function OAuthHandoff() {
     <>
       <p className="lead">This page finishes connecting an account to knitted.</p>
       <p>Open knitted, go to Settings, Social, and press Connect. The platform sends you back here, and this page hands you on to knitted.</p>
+      <p>New to knitted? <Link className="link" href="/download/">Get knitted</Link>, <Link className="link" href="/docs/social/">read how connecting works</Link>, or go to the <Link className="link" href="/">knitted.studio home page</Link>.</p>
     </>
   );
   return (
