@@ -88,8 +88,8 @@ export function DocsSearch() {
         }}
       />
       <div aria-live="polite" className="search-results">
-        {failed ? <p className="body-sm muted">Search is unavailable right now. Click the search box again to retry.</p> : null}
-        {terms.length > 0 && index && results.length === 0 ? <p className="body-sm muted">Nothing found. Try another word.</p> : null}
+        {failed && terms.length > 0 ? <p className="body-sm muted">Search is unavailable right now. The list of docs pages still works.</p> : null}
+        {!failed && index && terms.length > 0 && results.length === 0 ? <p className="body-sm muted">Nothing found. Try another word.</p> : null}
         {results.length > 0 ? (
           <ul>
             {results.map(({ e }) => (
