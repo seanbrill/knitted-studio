@@ -1,5 +1,11 @@
 {
   "note": "Newest first. Each version's entry is added when main gives the app that version: what is under next, or else the commits that changed the app (docs/RELEASING.md).",
+  "next": {
+    "title": "Library and Insights show a placeholder while they load",
+    "items": [
+      "The Library and Insights pages show their heading and a loading placeholder at once, instead of a blank page, while they load."
+    ]
+  },
   "entries": [
     {
       "version": "0.1.84",
